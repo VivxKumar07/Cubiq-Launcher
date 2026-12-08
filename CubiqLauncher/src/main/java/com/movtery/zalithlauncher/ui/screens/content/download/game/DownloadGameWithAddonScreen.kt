@@ -99,6 +99,7 @@ private class AddonsViewModel(
     val currentAddon = CurrentAddon()
     var refreshIcon by mutableStateOf(false)
         private set
+    var optimizeForMobile by mutableStateOf(true)
 
     fun refreshIcon() {
         refreshIcon = !refreshIcon
@@ -294,7 +295,8 @@ fun DownloadGameWithAddonScreen(
                             quiltAPI = viewModel.currentAddon.quiltAPIVersion.value
                                 .takeIf { loaderSupports.isQuiltSupports },
                             cleanroom = viewModel.currentAddon.cleanroomVersion.value
-                                .takeIf { loaderSupports.isCleanroomSupports }
+                                .takeIf { loaderSupports.isCleanroomSupports },
+                            optimizeForMobile = viewModel.optimizeForMobile
                         )
                     )
                 }
@@ -307,6 +309,43 @@ fun DownloadGameWithAddonScreen(
                 isVisible = isVisible
             ) { scope ->
                 Spacer(Modifier)
+
+                AnimatedItem(scope) { yOffset ->
+                    androidx.compose.material3.Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp)
+                            .offset { IntOffset(x = 0, y = yOffset.roundToPx()) },
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = cardColor(),
+                        contentColor = onCardColor(),
+                        onClick = { viewModel.optimizeForMobile = !viewModel.optimizeForMobile }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Optimize for Mobile",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = "Auto-tune render & simulation distance, particles, and Sodium config for smoother FPS.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = onCardColor().copy(alpha = 0.75f)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            androidx.compose.material3.Switch(
+                                checked = viewModel.optimizeForMobile,
+                                onCheckedChange = { viewModel.optimizeForMobile = it }
+                            )
+                        }
+                    }
+                }
 
                 AnimatedItem(scope) { yOffset ->
                     OptiFineList(

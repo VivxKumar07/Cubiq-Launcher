@@ -44,4 +44,6 @@ data class GameDownloadInfo(
     val quilt: QuiltVersion? = null,
     val quiltAPI: ModVersion? = null,
     val cleanroom: CleanroomVersion? = null,
+    /** 是否在安装完成后应用移动端性能优化预设 */
+    val optimizeForMobile: Boolean = true,
 )

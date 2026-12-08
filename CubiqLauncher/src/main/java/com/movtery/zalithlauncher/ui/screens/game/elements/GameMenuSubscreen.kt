@@ -24,20 +24,27 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SecondaryScrollableTabRow
@@ -50,7 +57,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -116,6 +125,7 @@ fun GameMenuSubscreen(
     onRefreshWindowSize: () -> Unit,
     onInputMethod: () -> Unit,
     onSendKeycode: () -> Unit,
+    onOpenRadialWheel: () -> Unit = {},
     onReplacementControl: () -> Unit,
     onEditLayout: () -> Unit,
     onShowToast: (AndroidStringText, Int) -> Unit
@@ -131,29 +141,48 @@ fun GameMenuSubscreen(
             }
 
             Column {
-                //顶贴标签栏
-                SecondaryScrollableTabRow(
-                    selectedTabIndex = controlMenuTabIndex,
-                    edgePadding = 0.dp,
-                    minTabWidth = 58.dp,
-                    containerColor = cardTitleColor(),
+                //Evenly fitted 5-tab bar (Overview, Mouse, Gamepad, Gesture, Rotate/Gyro)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .background(cardTitleColor()),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     controlTabs.forEachIndexed { index, iconTab ->
-                        Tab(
-                            selected = index == controlMenuTabIndex,
-                            onClick = {
-                                onControlMenuTabChange(index)
-                            },
-                            icon = {
+                        val selected = index == controlMenuTabIndex
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clickable { onControlMenuTabChange(index) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
                                 Icon(
                                     modifier = Modifier.size(iconTab.iconSize),
                                     painter = painterResource(iconTab.iconRes),
-                                    contentDescription = null
+                                    contentDescription = null,
+                                    tint = if (selected) MaterialTheme.colorScheme.primary else onCardColor().copy(alpha = 0.72f)
                                 )
+                                if (selected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(top = 4.dp)
+                                            .width(20.dp)
+                                            .height(2.5.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                }
                             }
-                        )
+                        }
                     }
                 }
+                HorizontalDivider(modifier = Modifier.fillMaxWidth())
 
                 HorizontalPager(
                     state = pagerState,
@@ -169,6 +198,7 @@ fun GameMenuSubscreen(
                                 closeScreen = closeScreen,
                                 onInputMethod = onInputMethod,
                                 onSendKeycode = onSendKeycode,
+                                onOpenRadialWheel = onOpenRadialWheel,
                                 onReplacementControl = onReplacementControl,
                                 onEditLayout = onEditLayout
                             )
@@ -258,6 +288,30 @@ private fun GameActionContent(
                 contentColor = contentColor
             )
         }
+        item {
+            val micContext = androidx.compose.ui.platform.LocalContext.current
+            val micOn by com.movtery.zalithlauncher.utils.microphone.CubiqMicManager.micEnabledState
+            MenuSwitchButton(
+                modifier = Modifier.fillMaxWidth(),
+                text = "In-Game Microphone (Voice Chat)",
+                switch = micOn,
+                onSwitch = { enabled ->
+                    if (enabled && !com.movtery.zalithlauncher.utils.microphone.CubiqMicManager.hasMicPermission(micContext)) {
+                        (micContext as? android.app.Activity)?.let { act ->
+                            androidx.core.app.ActivityCompat.requestPermissions(
+                                act,
+                                arrayOf(android.Manifest.permission.RECORD_AUDIO),
+                                9042
+                            )
+                        }
+                    } else {
+                        com.movtery.zalithlauncher.utils.microphone.CubiqMicManager.setMicEnabled(micContext, enabled)
+                    }
+                },
+                color = color,
+                contentColor = contentColor
+            )
+        }
 
 
 
@@ -323,6 +377,36 @@ private fun GameActionContent(
                 color = color,
                 contentColor = contentColor,
                 enabled = AllSettings.showMenuBall.state
+            )
+        }
+        //设备温度与电量显示
+        item {
+            MenuSwitchButton(
+                modifier = Modifier.fillMaxWidth(),
+                text = "Show Temp & Battery HUD",
+                switch = AllSettings.showThermalHud.state,
+                onSwitch = { AllSettings.showThermalHud.save(it) },
+                color = color,
+                contentColor = contentColor,
+                enabled = AllSettings.showMenuBall.state
+            )
+        }
+        //性能与功耗预设
+        item {
+            MenuListLayout(
+                modifier = Modifier.fillMaxWidth(),
+                title = "Power & Thermal Profile",
+                items = com.movtery.zalithlauncher.setting.enums.PowerProfile.entries,
+                currentItem = AllSettings.powerProfile.state,
+                onItemChange = { profile ->
+                    com.movtery.zalithlauncher.setting.enums.PowerProfileManager.apply(
+                        profile = profile,
+                        updateMcOptions = true
+                    )
+                },
+                getItemText = { "${it.displayName} (${it.maxFps} FPS • ${it.resolutionRatio}%)" },
+                color = color,
+                contentColor = contentColor
             )
         }
 
@@ -475,6 +559,7 @@ private fun ControlOverview(
     closeScreen: () -> Unit,
     onInputMethod: () -> Unit,
     onSendKeycode: () -> Unit,
+    onOpenRadialWheel: () -> Unit = {},
     onReplacementControl: () -> Unit,
     onEditLayout: () -> Unit
 ) {
@@ -517,6 +602,19 @@ private fun ControlOverview(
             Spacer(modifier = Modifier.height(8.dp))
         }
 
+        //快捷轮盘
+        item {
+            MenuTextButton(
+                modifier = Modifier.fillMaxWidth(),
+                text = "Quick Action Wheel (Mod Keys)",
+                onClick = {
+                    closeScreen()
+                    onOpenRadialWheel()
+                },
+                color = color,
+                contentColor = contentColor,
+            )
+        }
         //发送键值
         item {
             MenuTextButton(
@@ -608,8 +706,7 @@ private fun ControlMouse(
                 switch = AllSettings.hideMouse.state,
                 onSwitch = { AllSettings.hideMouse.save(it) },
                 color = color,
-                contentColor = contentColor,
-                enabled = AllSettings.mouseControlMode.state == MouseControlMode.CLICK
+                contentColor = contentColor
             )
         }
         //触控板式操作
@@ -633,6 +730,24 @@ private fun ControlMouse(
                 currentItem = AllSettings.mouseControlMode.state,
                 onItemChange = { AllSettings.mouseControlMode.save(it) },
                 getItemText = { stringResource(it.nameRes) },
+                color = color,
+                contentColor = contentColor,
+            )
+        }
+        //自定义鼠标指针样式
+        item {
+            val presets = com.movtery.zalithlauncher.ui.control.mouse.CursorStylePreset.entries
+            val currentPreset = com.movtery.zalithlauncher.ui.control.mouse.CursorStylePreset.fromId(AllSettings.customCursorPack.state)
+            MenuListLayout(
+                modifier = Modifier.fillMaxWidth(),
+                title = "Cursor Style Design",
+                items = presets,
+                currentItem = currentPreset,
+                onItemChange = { preset ->
+                    runCatching { com.movtery.zalithlauncher.ui.control.mouse.arrowPointerFile.delete() }
+                    AllSettings.customCursorPack.save(preset.id)
+                },
+                getItemText = { it.id },
                 color = color,
                 contentColor = contentColor,
             )

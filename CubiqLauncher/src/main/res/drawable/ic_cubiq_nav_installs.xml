@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Minecraft Crafting Table / Chest Grid -->
+    <path android:fillColor="#A16B3E" android:pathData="M3,4c0,-0.55 0.45,-1 1,-1h16c0.55,0 1,0.45 1,1v16c0,0.55 -0.45,1 -1,1H4c-0.55,0 -1,-0.45 -1,-1V4z" />
+    <path android:fillColor="#D49B63" android:pathData="M4,4h16v4H4z" />
+    <path android:fillColor="#5D3A1A" android:pathData="M5,5h4v2H5zM10,5h4v2h-4zM15,5h4v2h-4z" />
+    <path android:fillColor="#7C4D25" android:pathData="M4,9h16v11H4z" />
+    <path android:fillColor="#3C3F46" android:pathData="M5.5,11h5v4h-5zM13.5,11h5v4h-5z" />
+    <path android:fillColor="#38BDF8" android:pathData="M15,15v2h-2v1.5h2v2h1.5v-2h2V17h-2v-2z" />
+</vector>

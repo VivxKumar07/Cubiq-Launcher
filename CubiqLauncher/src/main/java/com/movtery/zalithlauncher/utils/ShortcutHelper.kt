@@ -35,7 +35,7 @@ object ShortcutHelper {
                 IconCompat.createWithResource(context, R.mipmap.ic_launcher)
             }
 
-            val label = if (isRust) "Minecraft Rust" else versionName
+            val label = if (isRust) "Minecraft Cubiq" else versionName
             val shortcutId = "cubiq_shortcut_${if (isRust) "rust" else versionName.replace(" ", "_")}"
 
             val shortcut = ShortcutInfoCompat.Builder(context, shortcutId)

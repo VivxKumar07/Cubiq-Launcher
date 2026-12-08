@@ -341,7 +341,7 @@ private fun EditWidgetNavigation(
             backStack = backStack,
             onBack = { /* 忽略 */ },
             transitionSpec = rememberTransitionSpec(),
-            popTransitionSpec = rememberTransitionSpec(),
+            popTransitionSpec = rememberTransitionSpec(reverse = true),
             entryProvider = entryProvider {
                 entry<EditWidgetCategory.Info> { key ->
                     EditWidgetInfo(

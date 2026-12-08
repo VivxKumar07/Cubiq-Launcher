@@ -621,45 +621,55 @@ fun ZalithLauncherTheme(
     val customColorInt = AllSettings.launcherCustomColor.state
     val customColor = Color(customColorInt)
     val customPaletteStyle = AllSettings.launcherCustomPaletteStyle.state
+    val cubiqState = CubiqCustomizationManager.state
+    val cubiqColors = remember(
+        cubiqState.themePackId,
+        cubiqState.accentId,
+        cubiqState.customAccentHex
+    ) {
+        cubiqState.resolveColors()
+    }
 
     val context = LocalContext.current
 
-    val targetColorScheme = remember(darkTheme, dynamicColor, colorTheme, customColor, customPaletteStyle) {
-        when {
-            dynamicColor && colorTheme == ColorThemeType.DYNAMIC && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            }
-
-            darkTheme -> when (colorTheme) {
-                ColorThemeType.EMBERMIRE -> verdantFieldDark
-                ColorThemeType.VELVET_ROSE -> velvetRoseDark
-                ColorThemeType.MISTWAVE -> mistwaveDark
-                ColorThemeType.GLACIER -> glacierDark
-                ColorThemeType.VERDANTFIELD -> verdantFieldDark
-                ColorThemeType.URBAN_ASH -> urbanAshDark
-                ColorThemeType.VERDANT_DAWN -> verdantDawnDark
-                ColorThemeType.CUSTOM -> customDark(
-                    color = customColor,
-                    style = customPaletteStyle
-                )
-                else -> verdantFieldDark
-            }
-
-            else -> when (colorTheme) {
-                ColorThemeType.EMBERMIRE -> verdantFieldLight
-                ColorThemeType.VELVET_ROSE -> velvetRoseLight
-                ColorThemeType.MISTWAVE -> mistwaveLight
-                ColorThemeType.GLACIER -> glacierLight
-                ColorThemeType.VERDANTFIELD -> verdantFieldLight
-                ColorThemeType.URBAN_ASH -> urbanAshLight
-                ColorThemeType.VERDANT_DAWN -> verdantDawnLight
-                ColorThemeType.CUSTOM -> customLight(
-                    color = customColor,
-                    style = customPaletteStyle
-                )
-                else -> verdantFieldLight
-            }
-        }
+    val targetColorScheme = remember(
+        darkTheme,
+        dynamicColor,
+        colorTheme,
+        customColor,
+        customPaletteStyle,
+        cubiqColors
+    ) {
+        val generated = dynamicColorScheme(
+            primary = cubiqColors.accent,
+            isDark = cubiqColors.dark,
+            style = PaletteStyle.TonalSpot
+        )
+        generated.copy(
+            primary = cubiqColors.accent,
+            onPrimary = cubiqColors.onAccent,
+            primaryContainer = blendSrgb(cubiqColors.accent, cubiqColors.surface2, 0.35f),
+            onPrimaryContainer = cubiqColors.fg,
+            secondary = cubiqColors.accentText,
+            onSecondary = cubiqColors.onAccent,
+            secondaryContainer = cubiqColors.surface2,
+            onSecondaryContainer = cubiqColors.fg,
+            tertiary = cubiqColors.pedestalAccent,
+            background = cubiqColors.bg,
+            onBackground = cubiqColors.fg,
+            surface = cubiqColors.surface,
+            onSurface = cubiqColors.fg,
+            surfaceVariant = cubiqColors.surface2,
+            onSurfaceVariant = cubiqColors.fgMuted,
+            surfaceContainerLowest = cubiqColors.inset,
+            surfaceContainerLow = cubiqColors.bg,
+            surfaceContainer = cubiqColors.surface,
+            surfaceContainerHigh = cubiqColors.surface2,
+            surfaceContainerHighest = cubiqColors.raised,
+            outline = cubiqColors.borderStrong,
+            outlineVariant = cubiqColors.border,
+            error = cubiqColors.danger,
+        )
     }
 
     var currentDarkTheme by remember { mutableStateOf(darkTheme) }

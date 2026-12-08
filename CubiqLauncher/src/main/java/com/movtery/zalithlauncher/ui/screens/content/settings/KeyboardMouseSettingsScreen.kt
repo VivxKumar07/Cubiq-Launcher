@@ -475,32 +475,20 @@ fun KeyboardMouseSettingsScreen(
                     )
 
                     SettingsCardColumn(modifier = Modifier.fillMaxWidth()) {
-                        val cursorPacks = listOf(
-                            "Default Classic",
-                            "Modern Obsidian",
-                            "Precision Crosshair",
-                            "Bedrock Arrow",
-                            "Chroma Emerald"
-                        )
+                        val cursorPresets = com.movtery.zalithlauncher.ui.control.mouse.CursorStylePreset.entries
 
-                        cursorPacks.forEachIndexed { idx, pack ->
-                            val isSelected = selectedCursorPack == pack
-                            val pos = when {
-                                idx == 0 -> CardPosition.Top
-                                idx == cursorPacks.size - 1 -> CardPosition.Middle
-                                else -> CardPosition.Middle
-                            }
+                        cursorPresets.forEachIndexed { idx, preset ->
+                            val isSelected = selectedCursorPack == preset.id
+                            val pos = if (idx == 0) CardPosition.Top else CardPosition.Middle
                             SettingsCard(
                                 position = pos,
-                                title = pack + if (isSelected) "  (Active)" else "",
-                                summary = if (isSelected) "Currently selected cursor pack" else "Click to activate pack",
+                                title = preset.id + if (isSelected) "  (Active)" else "",
+                                summary = if (isSelected) "Currently active cursor design" else "Tap to use this cursor style",
                                 onClick = {
-                                    selectedCursorPack = pack
-                                    AllSettings.customCursorPack.save(pack)
-                                    if (pack == "Default Classic") {
-                                        com.movtery.zalithlauncher.ui.control.mouse.arrowPointerFile.delete()
-                                    }
-                                    Toast.makeText(context, "Cursor pack: $pack activated", Toast.LENGTH_SHORT).show()
+                                    selectedCursorPack = preset.id
+                                    AllSettings.customCursorPack.save(preset.id)
+                                    runCatching { com.movtery.zalithlauncher.ui.control.mouse.arrowPointerFile.delete() }
+                                    Toast.makeText(context, "Cursor style: ${preset.id}", Toast.LENGTH_SHORT).show()
                                 }
                             )
                         }
@@ -518,11 +506,11 @@ fun KeyboardMouseSettingsScreen(
                         // Cursor Size Slider
                         IntSliderSettingsCard(
                             position = CardPosition.Bottom,
-                            title = "Cursor Scale: ${cursorScale.toInt()}%",
-                            summary = "Adjust on-screen virtual pointer scale",
-                            valueRange = 50f..200f,
-                            unit = AllSettings.mouseCaptureSensitivity,
-                            suffix = "%",
+                            title = "Cursor Size: ${AllSettings.mouseSize.state} Dp",
+                            summary = "Adjust on-screen virtual pointer size",
+                            valueRange = AllSettings.mouseSize.floatRange,
+                            unit = AllSettings.mouseSize,
+                            suffix = "Dp",
                             fineTuningControl = true
                         )
                     }

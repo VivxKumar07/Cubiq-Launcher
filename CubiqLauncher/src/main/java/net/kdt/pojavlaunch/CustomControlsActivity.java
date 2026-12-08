@@ -7,6 +7,9 @@ import android.widget.FrameLayout;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.drawerlayout.widget.DrawerLayout;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.movtery.zalithlauncher.databinding.ActivityZl1CustomControlsBinding;
 import com.movtery.zalithlauncher.databinding.ViewZl1ControlMenuBinding;
@@ -23,9 +26,25 @@ public class CustomControlsActivity extends AppCompatActivity implements EditorE
 	private ActivityZl1CustomControlsBinding binding;
 	private String mControlPath = null;
 
+	private void setImmersiveFullscreen() {
+		WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+		WindowInsetsControllerCompat controller = new WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView());
+		controller.hide(WindowInsetsCompat.Type.systemBars());
+		controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+	}
+
+	@Override
+	public void onWindowFocusChanged(boolean hasFocus) {
+		super.onWindowFocusChanged(hasFocus);
+		if (hasFocus) {
+			setImmersiveFullscreen();
+		}
+	}
+
 	@Override
 	protected void onCreate(Bundle savedInstanceState) {
 		super.onCreate(savedInstanceState);
+		setImmersiveFullscreen();
 		Tools.updateWindowSize(this);
 		parseBundle();
 		binding = ActivityZl1CustomControlsBinding.inflate(getLayoutInflater());

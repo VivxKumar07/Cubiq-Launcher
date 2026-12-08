@@ -26,7 +26,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import android.view.WindowManager
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
@@ -809,6 +814,85 @@ fun ProgressDialog(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
             }
+        }
+    }
+}
+
+/**
+ * Authentic Cubiq / Minecraft Open Link Confirmation Dialog
+ */
+@Composable
+fun OpenLinkDialog(
+    link: String,
+    onConfirm: () -> Unit,
+    onCopy: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    MinecraftDialogContainer(
+        onDismissRequest = onDismiss
+    ) {
+        Text(
+            text = stringResource(R.string.generic_open_link),
+            fontFamily = MinecraftFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            color = Color.White
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color(0xFF141416))
+                .border(BorderStroke(1.dp, Color(0xFF2E3038)), RoundedCornerShape(3.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            val scrollState = rememberScrollState()
+            Text(
+                text = link,
+                color = Color(0xFF60A5FA),
+                fontFamily = MinecraftFontFamily,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier
+                    .verticalScroll(scrollState)
+                    .heightIn(max = 120.dp)
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MinecraftButton(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(36.dp),
+                onClick = onCopy,
+                style = MinecraftButtonStyle.STONE,
+                text = stringResource(R.string.generic_copy).uppercase(),
+                fontSize = 11.5.sp
+            )
+
+            MinecraftButton(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(36.dp),
+                onClick = onDismiss,
+                style = MinecraftButtonStyle.STONE,
+                text = stringResource(R.string.generic_cancel).uppercase(),
+                fontSize = 11.5.sp
+            )
+
+            MinecraftButton(
+                modifier = Modifier
+                    .weight(1.2f)
+                    .height(36.dp),
+                onClick = onConfirm,
+                style = MinecraftButtonStyle.GREEN,
+                text = stringResource(R.string.generic_confirm).uppercase(),
+                fontSize = 11.5.sp
+            )
         }
     }
 }

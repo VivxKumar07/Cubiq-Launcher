@@ -66,8 +66,9 @@ fun FavoriteToggleLabel(
     style: TextStyle = TextStyle(fontFamily = MinecraftFontFamily, fontSize = 10.sp),
     shape: Shape = RoundedCornerShape(2.dp)
 ) {
+    val themeAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
     val tint = if (isFavorite) {
-        Color(0xFF55FF55)
+        themeAccent
     } else {
         Color(0xFFAAAAAA)
     }
@@ -109,13 +110,14 @@ fun FavoriteIdentifier(
     textStyle: TextStyle = TextStyle(fontFamily = MinecraftFontFamily, fontSize = 10.sp),
     showText: Boolean = true
 ) {
+    val themeAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
     val color = if (isFavorite) {
-        Color(0xFF3C8527)
+        androidx.compose.ui.graphics.lerp(themeAccent, Color.Black, 0.42f)
     } else {
         Color(0xFF262628)
     }
     val contentColor = if (isFavorite) {
-        Color(0xFF55FF55)
+        themeAccent
     } else {
         Color(0xFFCCCCCC)
     }

@@ -72,8 +72,12 @@ private const val TAG = "AssetsCommonElements"
 @Composable
 fun InstalledModBadge(
     modifier: Modifier = Modifier,
-    color: Color = Color(0xFF3C8527),
-    checkColor: Color = Color(0xFF55FF55),
+    color: Color = androidx.compose.ui.graphics.lerp(
+        com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
+        Color.Black,
+        0.4f
+    ),
+    checkColor: Color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
     size: Dp = 14.dp
 ) {
     Box(
@@ -150,7 +154,7 @@ fun ClassesIdentifier(
     modifier: Modifier = Modifier,
     iconSize: Dp = 12.dp,
     color: Color = Color(0xFF262628),
-    contentColor: Color = Color(0xFF55FF55),
+    contentColor: Color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
     shape: Shape = RoundedCornerShape(2.dp),
     textStyle: TextStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontFamily = com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily)
 ) {

@@ -1,6 +1,31 @@
 package com.movtery.zalithlauncher.ui.screens.content
 
 import com.movtery.zalithlauncher.setting.AllSettings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.Dp
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.movtery.zalithlauncher.social.CubiqSessionStore
+import com.movtery.zalithlauncher.ui.theme.CardStyleMode
+import com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager
+import com.movtery.zalithlauncher.ui.theme.SidebarSide
+import com.movtery.zalithlauncher.ui.theme.StageBackdrop
 
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.pager.HorizontalPager
@@ -577,393 +602,283 @@ fun LandscapeLauncherLayout(
 
 
 
+    val customState = CubiqCustomizationManager.state
+    val customColors = remember(customState.themePackId, customState.accentId, customState.customAccentHex) {
+        customState.resolveColors()
+    }
+    val sidebarWidth by animateDpAsState(
+        targetValue = if (customState.sidebarCollapsed) 58.dp else 198.dp,
+        animationSpec = tween(durationMillis = 180, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        label = "sidebarWidth"
+    )
+    val surfaceAlpha = (customState.cardOpacityPct.coerceIn(40, 100) / 100f)
+
     Row(
-
-
-
         modifier = Modifier
-
-
-
             .fillMaxSize()
-
-
-
-            .background(Color(0xFF0F1012))
-
-
-
+            .background(
+                if (customState.backdrop != StageBackdrop.NONE || customState.isSeasonalEnabled)
+                    Color.Transparent
+                else customColors.bg
+            )
     ) {
-
-
-
-        // 1. Left Vertical Navigation Sidebar
-
-
-
+        // 1. Vertical Navigation Sidebar (Floating rounded dock when collapsed, full panel when expanded)
+        val collapsedShape = RoundedCornerShape(16.dp)
+        val sidebarContent: @Composable () -> Unit = {
         Column(
-
-
-
             modifier = Modifier
-
-
-
-                .width(210.dp)
-
-
-
-                .fillMaxHeight()
-
-
-
-                .background(Color(0xFF141517))
-
-
-
-                .border(BorderStroke(1.dp, Color(0xFF232528)))
-
-
-
-                .padding(vertical = 10.dp, horizontal = 8.dp)
-
-
-
+                .then(
+                    if (customState.sidebarCollapsed) {
+                        Modifier
+                            .padding(
+                                start = if (customState.sidebarSide == SidebarSide.LEFT) 8.dp else 4.dp,
+                                end = if (customState.sidebarSide == SidebarSide.RIGHT) 8.dp else 4.dp,
+                                top = 8.dp,
+                                bottom = 8.dp,
+                            )
+                            .width(sidebarWidth)
+                            .fillMaxHeight()
+                            .clip(collapsedShape)
+                            .background(customColors.surface.copy(alpha = surfaceAlpha.coerceAtLeast(0.88f)), collapsedShape)
+                            .border(BorderStroke(1.dp, customColors.borderStrong), collapsedShape)
+                            .padding(vertical = 8.dp, horizontal = 6.dp)
+                    } else {
+                        Modifier
+                            .width(sidebarWidth)
+                            .fillMaxHeight()
+                            .background(customColors.surface.copy(alpha = surfaceAlpha))
+                            .border(BorderStroke(1.dp, customColors.borderStrong))
+                            .padding(vertical = 8.dp, horizontal = 8.dp)
+                    }
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-
-
-
             // User Header Profile Pill
-
-
-
             Row(
-
-
-
                 modifier = Modifier
-
-
-
                     .fillMaxWidth()
-
-
-
                     .clip(RoundedCornerShape(6.dp))
-
-
-
-                    .clickable { onSelectTab(3, -1) } // Go to profile
-
-
-
-                    .padding(horizontal = 8.dp, vertical = 7.dp),
-
-
-
+                    .clickable { onSelectTab(3, -1) }
+                    .padding(horizontal = if (customState.sidebarCollapsed) 2.dp else 8.dp, vertical = if (customState.sidebarCollapsed) 2.dp else 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
-
-
-
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-
-
-
+                horizontalArrangement = if (customState.sidebarCollapsed) Arrangement.Center else Arrangement.spacedBy(10.dp)
             ) {
-
-
-
-                val skinFile = account?.getSkinFile()
-
-                if (account != null && skinFile != null && skinFile.exists()) {
-
-                    PlayerFace(account = account, avatarSize = 34.dp)
-
-                } else {
-
-                    Image(
-
-                        painter = painterResource(if (account != null) R.drawable.ic_mc_steve_head else R.drawable.ic_mc_pc_profile),
-
-                        contentDescription = "Player Face",
-
+                val cubiqSess = CubiqSessionStore.session.value
+                if (account != null) {
+                    PlayerFace(account = account, avatarSize = 28.dp)
+                } else if (cubiqSess != null && cubiqSess.username.isNotBlank()) {
+                    coil3.compose.AsyncImage(
+                        model = "https://mc-heads.net/avatar/${cubiqSess.username}/64",
+                        contentDescription = cubiqSess.username,
+                        error = painterResource(R.drawable.ic_cubiq_player_head),
+                        placeholder = painterResource(R.drawable.ic_cubiq_player_head),
                         modifier = Modifier
-
-                            .size(34.dp)
-
-                            .clip(RoundedCornerShape(4.dp)),
-
-                        contentScale = ContentScale.Fit
-
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(4.dp))
                     )
-
+                } else {
+                    Image(
+                        painter = painterResource(R.drawable.ic_cubiq_player_head),
+                        contentDescription = "Player Profile",
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                    )
                 }
 
-                Column(modifier = Modifier.weight(1f)) {
-
-                    Text(
-
-                        text = account?.username ?: "Player",
-
-                        color = Color.White,
-
-                        fontFamily = MinecraftFontFamily,
-
-                        fontWeight = FontWeight.Bold,
-
-                        fontSize = 12.5.sp,
-
-                        maxLines = 1,
-
-                        overflow = TextOverflow.Ellipsis
-
-                    )
-
-                    Text(
-
-                        text = account?.let { "(${getAccountTypeName(it)})" } ?: "(No Active Account)",
-
-
-
-                        color = Color(0xFFAAAAAA),
-
-
-
-                        fontFamily = MinecraftFontFamily,
-
-
-
-                        fontSize = 10.sp
-
-
-
-                    )
-
-
-
+                if (!customState.sidebarCollapsed) {
+                    val activeAccountTitle = account?.username ?: CubiqSessionStore.session.value?.username ?: "Player"
+                    val activeAccountSub = account?.let { "(${getAccountTypeName(it)})" }
+                        ?: CubiqSessionStore.session.value?.let { "(Cubiq ID)" }
+                        ?: "(No Active Account)"
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = activeAccountTitle,
+                            color = Color.White,
+                            fontFamily = MinecraftFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = activeAccountSub,
+                            color = Color(0xFFAAAAAA),
+                            fontFamily = MinecraftFontFamily,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                            CubiqCustomizationManager.update { it.copy(sidebarCollapsed = true) }
+                        },
+                        modifier = Modifier.size(26.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                if (customState.sidebarSide == SidebarSide.RIGHT) R.drawable.ic_arrow_right_rounded
+                                else R.drawable.ic_arrow_left_rounded
+                            ),
+                            contentDescription = "Compress Sidebar",
+                            tint = customColors.fgMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
-
-
-
             }
 
+            Spacer(modifier = Modifier.height(if (customState.sidebarCollapsed) 8.dp else 6.dp))
 
+            // Navigation rail — all 7 items stay visible at once without scrolling
+            val railAccentRight = customState.sidebarSide == SidebarSide.LEFT
 
-
-
-
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-
-
-
-
-
-
-            // Navigation Items List with Scroll Slider
-
-
-
-            val sidebarScrollState = rememberScrollState()
-
-
-
-            Column(
-
-
-
+            BoxWithConstraints(
                 modifier = Modifier
-
-
-
                     .weight(1f)
-
-
-
-                    .verticalScrollWithBar(sidebarScrollState),
-
-
-
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-
-
-
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
             ) {
+                val navCount = 7
+                val railGap = if (maxHeight < 250.dp) 2.dp else 4.dp
+                val railTile = ((maxHeight - railGap * (navCount - 1)) / navCount)
+                    .coerceIn(26.dp, 42.dp)
 
-
-
-                // Group 1: Game & Customization
-
-
-
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(railGap, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                 LandscapeNavButton(
-
-
-
                     label = "Play",
-
-
-
-                    iconRes = R.drawable.ic_mc_pc_versions,
-
-
-
+                    iconRes = R.drawable.ic_play_arrow_filled,
+                    iconTint = Color(0xFF34D399),
                     isActive = activeLandscapeIndex == 0,
-
-
-
+                    collapsed = customState.sidebarCollapsed,
+                    collapsedTile = railTile,
+                    expandedHeight = railTile,
+                    railAccentRight = railAccentRight,
+                    accentColor = customColors.accent,
                     onClick = { onSelectTab(1, -1) }
-
-
-
                 )
 
-
-
                 LandscapeNavButton(
-
-
-
                     label = "Installations",
-
-
-
-                    iconRes = R.drawable.block_crafting_table,
-
-
-
+                    iconRes = R.drawable.ic_dashboard_filled,
+                    iconTint = Color(0xFF38BDF8),
                     isActive = activeLandscapeIndex == 1,
-
-
-
+                    collapsed = customState.sidebarCollapsed,
+                    collapsedTile = railTile,
+                    expandedHeight = railTile,
+                    railAccentRight = railAccentRight,
+                    accentColor = customColors.accent,
                     onClick = { onSelectTab(1, 0) }
-
-
-
                 )
 
-
-
                 LandscapeNavButton(
-
-
-
                     label = "Skins",
-
-
-
-                    iconRes = R.drawable.ic_mc_steve_head,
-
-
-
+                    iconRes = R.drawable.ic_checkroom,
+                    iconTint = Color(0xFFC084FC),
                     isActive = activeLandscapeIndex == 2,
-
-
-
+                    collapsed = customState.sidebarCollapsed,
+                    collapsedTile = railTile,
+                    expandedHeight = railTile,
+                    railAccentRight = railAccentRight,
+                    accentColor = customColors.accent,
                     onClick = { onSelectTab(1, 1) }
-
-
-
                 )
 
-
-
                 LandscapeNavButton(
-
-
-
                     label = "Patch Notes",
-
-
-
-                    iconRes = R.drawable.ic_mc_book_and_quill,
-
-
-
+                    iconRes = R.drawable.ic_list_alt_check_outlined,
+                    iconTint = Color(0xFFFBBF24),
                     isActive = activeLandscapeIndex == 3,
-
-
-
+                    collapsed = customState.sidebarCollapsed,
+                    collapsedTile = railTile,
+                    expandedHeight = railTile,
+                    railAccentRight = railAccentRight,
+                    accentColor = customColors.accent,
                     onClick = { onSelectTab(1, 2) }
-
-
-
                 )
 
-
-
-
-
-
-
-                // Group 2: Community & Launcher Settings
-
-
-
                 LandscapeNavButton(
-
-
-
                     label = "News",
-
-
-
-                    iconRes = R.drawable.ic_mc_pc_news,
-
-
-
+                    iconRes = R.drawable.ic_article_outlined,
+                    iconTint = Color(0xFFFB7185),
                     isActive = activeLandscapeIndex == 4,
-
-
-
+                    collapsed = customState.sidebarCollapsed,
+                    collapsedTile = railTile,
+                    expandedHeight = railTile,
+                    railAccentRight = railAccentRight,
+                    accentColor = customColors.accent,
                     onClick = { onSelectTab(0, -1) }
-
-
-
                 )
-
-
 
                 LandscapeNavButton(
-
-
-
                     label = "Mods",
-
-
-
-                    iconRes = R.drawable.ic_mc_pc_mods,
-
-
-
+                    iconRes = R.drawable.ic_extension_outlined,
+                    iconTint = Color(0xFF2DD4BF),
                     isActive = activeLandscapeIndex == 5,
-
-
-
+                    collapsed = customState.sidebarCollapsed,
+                    collapsedTile = railTile,
+                    expandedHeight = railTile,
+                    railAccentRight = railAccentRight,
+                    accentColor = customColors.accent,
                     onClick = { onSelectTab(2, -1) }
-
-
-
                 )
-
-
 
                 LandscapeNavButton(
                     label = "Settings",
-                    iconRes = R.drawable.ic_mc_pc_profile,
+                    iconRes = R.drawable.ic_settings_filled,
+                    iconTint = Color(0xFF93C5FD),
                     isActive = activeLandscapeIndex == 6,
-                    onClick = {
-                        onSelectTab(3, -1)
-                    }
+                    collapsed = customState.sidebarCollapsed,
+                    collapsedTile = railTile,
+                    expandedHeight = railTile,
+                    railAccentRight = railAccentRight,
+                    accentColor = customColors.accent,
+                    onClick = { onSelectTab(3, -1) }
                 )
+                }
+            }
 
-
-
+            if (customState.sidebarCollapsed) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .width(46.dp)
+                        .height(24.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(customColors.accent.copy(alpha = 0.14f))
+                        .border(BorderStroke(1.dp, customColors.accent.copy(alpha = 0.55f)), RoundedCornerShape(7.dp))
+                        .clickable {
+                            com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                            CubiqCustomizationManager.update { it.copy(sidebarCollapsed = false) }
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            if (customState.sidebarSide == SidebarSide.RIGHT) R.drawable.ic_arrow_left_rounded
+                            else R.drawable.ic_arrow_right_rounded
+                        ),
+                        contentDescription = "Expand Sidebar",
+                        tint = customColors.accentText,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
 
 
 
+        }
+        }
+
+        if (customState.sidebarSide == SidebarSide.LEFT) {
+            sidebarContent()
         }
 
 
@@ -1255,21 +1170,10 @@ fun LandscapeLauncherLayout(
 
 
                     MinecraftProfileScreen(
-
-
-
                         account = account,
-
-
-
                         backStackViewModel = backStackViewModel,
-
-
-
-                        onBackClick = { onSelectTab(1, -1) }
-
-
-
+                        onBackClick = { onSelectTab(1, -1) },
+                        requestedTabIndex = activeTab
                     )
 
 
@@ -1315,21 +1219,18 @@ fun LandscapeLauncherLayout(
 
 
                     CompactBackgroundDownloadBar(
-
-
-
                         onExpand = {
-
-
-
-                            InstallationDownloadManager.showDialog()
-
-
-
+                            val hState = com.movtery.zalithlauncher.game.horizon.HorizonManager.installState.value
+                            if (hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Preparing ||
+                                hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Downloading ||
+                                hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Configuring ||
+                                hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Finalizing
+                            ) {
+                                HorizonSetupNavState.showDialog = true
+                            } else {
+                                InstallationDownloadManager.showDialog()
+                            }
                         }
-
-
-
                     )
 
 
@@ -1342,6 +1243,10 @@ fun LandscapeLauncherLayout(
 
 
 
+        }
+
+        if (customState.sidebarSide == SidebarSide.RIGHT) {
+            sidebarContent()
         }
 
 
@@ -1439,13 +1344,50 @@ fun LandscapePlayScreen(
     onSelectTab: (bottomNav: Int, tab: Int) -> Unit,
     onOpenHorizonSetup: () -> Unit = {}
 ) {
+    val customState = CubiqCustomizationManager.state
+    val customColors = remember(customState.themePackId, customState.accentId, customState.customAccentHex) {
+        customState.resolveColors()
+    }
     val hasMultipleVersions = allVersions.size > 1
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0F1012))
+            .background(
+                if (customState.backdrop != StageBackdrop.NONE || customState.isSeasonalEnabled)
+                    Color.Transparent
+                else customColors.bg
+            )
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    top = 44.dp,
+                    bottom = if (customState.showQuickPlayDock) 68.dp else 12.dp,
+                    start = if (customState.sidebarCollapsed) 14.dp else 10.dp,
+                    end = 14.dp
+                ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (customState.sidebarCollapsed && customState.sidebarSide == SidebarSide.LEFT && customState.showHeroCard) {
+                CubiqStageAvatarPanel(
+                    account = account,
+                    collapsedPoseId = customState.collapsedSkinPose,
+                    accentColor = customColors.accent,
+                    surfaceColor = customColors.surface,
+                    cornerDp = customState.cardCornerDp,
+                    onOpenSkins = { onSelectTab(1, 1) },
+                    heroZoom = 1.08f,
+                    modifier = Modifier
+                        .width(172.dp)
+                        .fillMaxHeight()
+                        .padding(vertical = 4.dp)
+                )
+            }
+            if (customState.showHeroCard) {
+            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
         if (!hasMultipleVersions) {
             val singleVersion = allVersions.firstOrNull() ?: currentVersion
             val pageArt = if (singleVersion != null) {
@@ -1456,15 +1398,26 @@ fun LandscapePlayScreen(
 
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 46.dp, bottom = 68.dp, start = 46.dp, end = 46.dp),
+                    .fillMaxWidth()
+                    .then(
+                        when (customState.heroBannerStyle) {
+                            "compact" -> Modifier.heightIn(max = 210.dp)
+                            "minimal" -> Modifier.heightIn(max = 110.dp)
+                            else -> Modifier.fillMaxSize()
+                        }
+                    )
+                    .padding(top = 6.dp, bottom = 6.dp, start = 8.dp, end = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
-                MinecraftPixelBorderContainer(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(),
-                    borderColor = Color(0xFF55FF55)
+                androidx.compose.material3.Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    shape = RoundedCornerShape(customState.effectiveCardCorner),
+                    color = customColors.surface.copy(alpha = customState.effectiveCardAlpha),
+                    border = if (customState.isSantaThemeActive && customState.cardStyle != CardStyleMode.OUTLINED) {
+                        BorderStroke(1.5.dp, Color(0x77FFD54F))
+                    } else {
+                        customState.resolveCardBorder(customColors)
+                    }
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         coil3.compose.AsyncImage(
@@ -1493,6 +1446,28 @@ fun LandscapePlayScreen(
                             )
                         }
 
+                        androidx.compose.material3.Surface(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                                .clip(RoundedCornerShape(50))
+                                .clickable {
+                                    com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                                    CubiqCustomizationManager.update { it.copy(showHeroCard = false) }
+                                },
+                            shape = RoundedCornerShape(50),
+                            color = Color(0x990E1014),
+                            border = BorderStroke(1.dp, Color(0x38FFFFFF))
+                        ) {
+                            Text(
+                                text = "Lobby Mode ✕",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1506,21 +1481,23 @@ fun LandscapePlayScreen(
                                 )
                         )
 
-                        val heroBannerContext = androidx.compose.ui.platform.LocalContext.current
-                        HorizonHomeBanner(
-                            onClick = {
-                                if (com.movtery.zalithlauncher.game.horizon.HorizonManager.isInstalled(heroBannerContext)) {
-                                    com.movtery.zalithlauncher.game.horizon.HorizonManager.launchHorizon(heroBannerContext)
-                                } else {
-                                    onOpenHorizonSetup()
-                                }
-                            },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 12.dp)
-                                .height(48.dp)
-                        )
+                        if (customState.showRustCard) {
+                            val heroBannerContext = androidx.compose.ui.platform.LocalContext.current
+                            HorizonHomeBanner(
+                                onClick = {
+                                    if (com.movtery.zalithlauncher.game.horizon.HorizonManager.isInstalled(heroBannerContext)) {
+                                        com.movtery.zalithlauncher.game.horizon.HorizonManager.launchHorizon(heroBannerContext)
+                                    } else {
+                                        onOpenHorizonSetup()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 12.dp)
+                                    .height(48.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1587,7 +1564,7 @@ fun LandscapePlayScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = 46.dp, bottom = 68.dp),
+                    .padding(vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 HorizontalPager(
@@ -1607,7 +1584,7 @@ fun LandscapePlayScreen(
                     val scale = 0.93f + 0.07f * fraction
                     val alpha = 0.65f + 0.35f * fraction
 
-                    MinecraftPixelBorderContainer(
+                    androidx.compose.material3.Surface(
                         modifier = Modifier
                             .fillMaxWidth()
                             .fillMaxHeight()
@@ -1616,7 +1593,12 @@ fun LandscapePlayScreen(
                                 scaleY = scale
                                 this.alpha = alpha
                             },
-                        borderColor = Color(0xFF55FF55)
+                        shape = RoundedCornerShape(customState.effectiveCardCorner.coerceAtLeast(10.dp)),
+                        color = customColors.surface.copy(alpha = customState.effectiveCardAlpha),
+                        border = BorderStroke(
+                            1.5.dp,
+                            if (customState.isSantaThemeActive) Color(0x77FFD54F) else customColors.borderStrong
+                        )
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             coil3.compose.AsyncImage(
@@ -1645,6 +1627,28 @@ fun LandscapePlayScreen(
                                 )
                             }
 
+                            androidx.compose.material3.Surface(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(10.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                                        CubiqCustomizationManager.update { it.copy(showHeroCard = false) }
+                                    },
+                                shape = RoundedCornerShape(50),
+                                color = Color(0x990E1014),
+                                border = BorderStroke(1.dp, Color(0x38FFFFFF))
+                            ) {
+                                Text(
+                                    text = "Lobby Mode ✕",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                )
+                            }
+
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1658,36 +1662,79 @@ fun LandscapePlayScreen(
                                     )
                             )
 
-                            val heroBannerContext = androidx.compose.ui.platform.LocalContext.current
-                            HorizonHomeBanner(
-                                onClick = {
-                                    if (com.movtery.zalithlauncher.game.horizon.HorizonManager.isInstalled(heroBannerContext)) {
-                                        com.movtery.zalithlauncher.game.horizon.HorizonManager.launchHorizon(heroBannerContext)
-                                    } else {
-                                        onOpenHorizonSetup()
-                                    }
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 24.dp, vertical = 12.dp)
-                                    .height(48.dp)
-                            )
+                            if (customState.showRustCard) {
+                                val heroBannerContext = androidx.compose.ui.platform.LocalContext.current
+                                HorizonHomeBanner(
+                                    onClick = {
+                                        if (com.movtery.zalithlauncher.game.horizon.HorizonManager.isInstalled(heroBannerContext)) {
+                                            com.movtery.zalithlauncher.game.horizon.HorizonManager.launchHorizon(heroBannerContext)
+                                        } else {
+                                            onOpenHorizonSetup()
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp, vertical = 12.dp)
+                                        .height(48.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+            }
+            } else {
+                // Hero card hidden -> Show Cubiq Reimagined 3D Centered Lobby (Cards on Left & Right, 3D Character in Middle)
+                CubiqLobbyCenteredStage(
+                    account = account,
+                    collapsedPoseId = customState.collapsedSkinPose,
+                    onSelectTab = onSelectTab,
+                    onOpenMultiplayer = onOpenMultiplayer,
+                    onOpenCustomization = {
+                        com.movtery.zalithlauncher.ui.screens.content.minecraft.CubiqSettingsNavStore.requestTabIndex(2)
+                        onSelectTab(3, 2)
+                    },
+                    onShowHeroCard = { CubiqCustomizationManager.update { it.copy(showHeroCard = true) } },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+            }
+            if (customState.sidebarCollapsed && customState.sidebarSide == SidebarSide.RIGHT && customState.showHeroCard) {
+                CubiqStageAvatarPanel(
+                    account = account,
+                    collapsedPoseId = customState.collapsedSkinPose,
+                    accentColor = customColors.accent,
+                    surfaceColor = customColors.surface,
+                    cornerDp = customState.cardCornerDp,
+                    onOpenSkins = { onSelectTab(1, 1) },
+                    heroZoom = 1.08f,
+                    modifier = Modifier
+                        .width(172.dp)
+                        .fillMaxHeight()
+                        .padding(vertical = 4.dp)
+                )
+            }
+        }
 
-        // Top-Right Actions: FILES, MULTIPLAYER, Rotation
-        LandscapeTopRightActions(
-            onOpenFiles = onOpenFiles,
-            onOpenMultiplayer = onOpenMultiplayer,
+        // Top Bar: Clean Top-Right Actions (AUTO, FILES, COMPRESS BAR, FRIENDS & PARTY, Rotation)
+        Row(
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 8.dp, end = 16.dp)
-        )
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(top = 8.dp, start = 14.dp, end = 16.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LandscapeTopRightActions(
+                onOpenFiles = onOpenFiles,
+                onOpenMultiplayer = onOpenMultiplayer,
+            )
+        }
 
+        if (customState.showQuickPlayDock) {
         // Floating Bottom Dock (Selected Version Selector on Left + Big Green PLAY Button on Right)
         Box(
             modifier = Modifier
@@ -1702,8 +1749,17 @@ fun LandscapePlayScreen(
                 // Background Download Bar if downloading
                 CompactBackgroundDownloadBar(
                     onExpand = {
-                        onSelectTab(1, 0)
-                        InstallationDownloadManager.showDialog()
+                        val hState = com.movtery.zalithlauncher.game.horizon.HorizonManager.installState.value
+                        if (hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Preparing ||
+                            hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Downloading ||
+                            hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Configuring ||
+                            hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Finalizing
+                        ) {
+                            HorizonSetupNavState.showDialog = true
+                        } else {
+                            onSelectTab(1, 0)
+                            InstallationDownloadManager.showDialog()
+                        }
                     }
                 )
 
@@ -1729,9 +1785,9 @@ fun LandscapePlayScreen(
                         Row(
                             modifier = Modifier
                                 .height(48.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF16181B))
-                                .border(BorderStroke(1.5.dp, Color(0xFF32353A)), RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(customColors.surface.copy(alpha = 0.92f))
+                                .border(BorderStroke(1.5.dp, customColors.borderStrong), RoundedCornerShape(8.dp))
                                 .clickable {
                                     com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
                                     onShowVersionMenuChange(true)
@@ -1834,7 +1890,7 @@ fun LandscapePlayScreen(
                                 text = {
                                     Text(
                                         text = "+ Manage Installations",
-                                        color = Color(0xFF55FF55),
+                                        color = customColors.accentText,
                                         fontFamily = MinecraftFontFamily,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1863,10 +1919,11 @@ fun LandscapePlayScreen(
                     )
                 }
             }
+        // Quick-Play Dock ends here
+        }
         }
     }
 }
-
 
 @Composable
 fun LandscapeTopRightActions(
@@ -1994,54 +2051,34 @@ fun LandscapeTopRightActions(
 
 
 
-        // MULTIPLAYER Button
+        val customStateTop = CubiqCustomizationManager.state
 
-
-
+        // Sidebar compress toggle right on Landscape Home screen
         MinecraftButton(
-
-
-
             onClick = {
-
-
-
                 com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-
-
-
-                onOpenMultiplayer()
-
-
-
+                CubiqCustomizationManager.update { it.copy(sidebarCollapsed = !it.sidebarCollapsed) }
             },
-
-
-
-            style = MinecraftButtonStyle.GREEN,
-
-
-
-            text = "MULTIPLAYER",
-
-
-
-            fontSize = 11.sp,
-
-
-
+            style = if (customStateTop.sidebarCollapsed) MinecraftButtonStyle.GREEN else MinecraftButtonStyle.STONE,
+            text = if (customStateTop.sidebarCollapsed) "3D AVATAR: ON" else "COMPRESS BAR",
+            fontSize = 10.sp,
             modifier = Modifier
-
-
-
                 .height(32.dp)
+                .widthIn(min = 84.dp)
+        )
 
-
-
-                .widthIn(min = 96.dp)
-
-
-
+        // FRIENDS & PARTY Button
+        MinecraftButton(
+            onClick = {
+                com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                onOpenMultiplayer()
+            },
+            style = MinecraftButtonStyle.GREEN,
+            text = "FRIENDS & PARTY",
+            fontSize = 11.sp,
+            modifier = Modifier
+                .height(32.dp)
+                .widthIn(min = 108.dp)
         )
 
 
@@ -2178,173 +2215,65 @@ fun LandscapeTopRightActions(
 
 
 @Composable
-
-
-
 private fun LandscapeNavButton(
-
-
-
     label: String,
-
-
-
     iconRes: Int,
-
-
-
+    iconTint: Color,
     isActive: Boolean,
-
-
-
+    collapsed: Boolean = false,
+    collapsedTile: Dp = 44.dp,
+    expandedHeight: Dp = 38.dp,
+    railAccentRight: Boolean = true,
+    accentColor: Color = Color(0xFFE53935),
     onClick: () -> Unit
-
-
-
 ) {
-
-
-
-    val bgModifier = if (isActive) {
-
-
-
-        Modifier
-
-
-
-            .background(Color(0xFF1E3A19), RoundedCornerShape(6.dp))
-
-
-
-            .border(BorderStroke(1.5.dp, Color(0xFF55FF55)), RoundedCornerShape(6.dp))
-
-
-
-    } else {
-
-
-
-        Modifier.background(Color.Transparent)
-
-
-
-    }
-
-
-
-
-
-
+    val shape = RoundedCornerShape(if (collapsed) 10.dp else 8.dp)
+    val iconSize = if (collapsed) 20.dp else if (expandedHeight < 33.dp) 17.dp else 19.dp
 
     Row(
-
-
-
         modifier = Modifier
-
-
-
-            .fillMaxWidth()
-
-
-
-            .clip(RoundedCornerShape(6.dp))
-
-
-
-            .then(bgModifier)
-
-
-
+            .then(
+                if (collapsed) Modifier.size(collapsedTile.coerceIn(30.dp, 40.dp))
+                else Modifier
+                    .fillMaxWidth()
+                    .height(expandedHeight.coerceIn(26.dp, 42.dp))
+            )
+            .clip(shape)
+            .then(
+                if (isActive) Modifier
+                    .background(accentColor.copy(alpha = 0.24f), shape)
+                    .border(
+                        BorderStroke(1.5.dp, accentColor.copy(alpha = 0.85f)),
+                        shape
+                    )
+                else Modifier
+            )
             .clickable {
-
-
-
                 com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-
-
-
                 onClick()
-
-
-
             }
-
-
-
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-
-
-
+            .padding(horizontal = if (collapsed) 0.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-
-
-
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-
-
-
+        horizontalArrangement = if (collapsed) Arrangement.Center else Arrangement.spacedBy(10.dp)
     ) {
-
-
-
-        Image(
-
-
-
+        Icon(
             painter = painterResource(iconRes),
-
-
-
             contentDescription = label,
-
-
-
-            modifier = Modifier.size(24.dp)
-
-
-
+            tint = iconTint,
+            modifier = Modifier.size(iconSize)
         )
-
-
-
-
-
-
-
-        Text(
-
-
-
-            text = label,
-
-
-
-            color = if (isActive) Color.White else Color(0xFFAAAAAA),
-
-
-
-            fontFamily = MinecraftFontFamily,
-
-
-
-            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-
-
-
-            fontSize = 13.sp
-
-
-
-        )
-
-
-
+        if (!collapsed) {
+            Text(
+                text = label,
+                color = if (isActive) Color.White else Color(0xFFC5CCD4),
+                fontFamily = MinecraftFontFamily,
+                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                fontSize = if (expandedHeight < 33.dp) 11.5.sp else 12.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
-
-
-
 }
 
 

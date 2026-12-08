@@ -59,6 +59,7 @@ import com.movtery.zalithlauncher.ui.screens.content.elements.CategoryItem
 import com.movtery.zalithlauncher.ui.screens.content.settings.AboutInfoScreen
 import com.movtery.zalithlauncher.ui.screens.content.settings.ControlManageScreen
 import com.movtery.zalithlauncher.ui.screens.content.settings.ControlSettingsScreen
+import com.movtery.zalithlauncher.ui.screens.content.settings.CustomizationsSettingsScreen
 import com.movtery.zalithlauncher.ui.screens.content.settings.GameSettingsScreen
 import com.movtery.zalithlauncher.ui.screens.content.settings.GamepadSettingsScreen
 import com.movtery.zalithlauncher.ui.screens.content.settings.KeyboardMouseSettingsScreen
@@ -114,6 +115,7 @@ fun SettingsScreen(
 private val settingItems = listOf(
     CategoryItem(NormalNavKey.Settings.Renderer, { CategoryIcon(R.drawable.ic_video_settings, R.string.settings_tab_renderer) }, R.string.settings_tab_renderer),
     CategoryItem(NormalNavKey.Settings.Game, { CategoryIcon(R.drawable.ic_rocket_launch_filled, R.string.settings_tab_game) }, R.string.settings_tab_game),
+    CategoryItem(NormalNavKey.Settings.Customizations, { CategoryIcon(R.drawable.ic_palette_outlined, R.string.settings_tab_customizations) }, R.string.settings_tab_customizations),
     CategoryItem(NormalNavKey.Settings.Control, { CategoryIcon(R.drawable.ic_videogame_asset_outlined, R.string.settings_tab_control) }, R.string.settings_tab_control),
     CategoryItem(NormalNavKey.Settings.Gamepad, { CategoryIcon(R.drawable.ic_sports_esports_outlined, R.string.settings_tab_gamepad) }, R.string.settings_tab_gamepad),
     CategoryItem(NormalNavKey.Settings.KeyboardMouse, { CategoryIcon(R.drawable.ic_mouse_filled, R.string.settings_tab_keyboard_mouse) }, R.string.settings_tab_keyboard_mouse),
@@ -206,7 +208,7 @@ private fun NavigationUI(
                 onBack(backStack)
             },
             transitionSpec = rememberTransitionSpec(),
-            popTransitionSpec = rememberTransitionSpec(),
+            popTransitionSpec = rememberTransitionSpec(reverse = true),
             entryProvider = entryProvider {
                 entry<NormalNavKey.Settings.Renderer> {
                     RendererSettingsScreen(key, settingsScreenKey, mainScreenKey, eventViewModel)
@@ -229,6 +231,13 @@ private fun NavigationUI(
                         settingsScreenKey = settingsScreenKey,
                         mainScreenKey = mainScreenKey,
                         submitError = submitError,
+                    )
+                }
+                entry<NormalNavKey.Settings.Customizations> {
+                    CustomizationsSettingsScreen(
+                        key = key,
+                        settingsScreenKey = settingsScreenKey,
+                        mainScreenKey = mainScreenKey,
                     )
                 }
                 entry<NormalNavKey.Settings.JavaManager> {

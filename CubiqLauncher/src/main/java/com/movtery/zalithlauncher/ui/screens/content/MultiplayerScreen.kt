@@ -46,7 +46,9 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import com.movtery.zalithlauncher.social.CubiqSessionStore
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,7 +92,12 @@ fun MultiplayerScreen(
     eventViewModel: EventViewModel
 ) {
     val context = LocalContext.current
-    var activeSubTab by remember { mutableIntStateOf(0) } // 0: Settings, 1: Tutorial
+    val cubiqSession by CubiqSessionStore.session.collectAsState()
+    val customState = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state
+    val customColors = remember(customState.themePackId, customState.accentId, customState.customAccentHex) {
+        customState.resolveColors()
+    }
+    var activeSubTab by remember { mutableIntStateOf(0) } // 0: Friends & Party, 1: Terracotta LAN, 2: Tutorial
 
     BaseScreen(
         screenKey = NormalNavKey.Multiplayer,
@@ -99,13 +106,17 @@ fun MultiplayerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(androidx.compose.ui.graphics.Color(0xFF141416))
+                .background(
+                    if (customState.backdrop != com.movtery.zalithlauncher.ui.theme.StageBackdrop.NONE || customState.isSeasonalEnabled)
+                        customColors.bg.copy(alpha = 0.72f)
+                    else customColors.bg
+                )
         ) {
             // Top Bar with 3D Beveled Back Button and Minecraft Typography
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(androidx.compose.ui.graphics.Color(0xFF1E1E20))
+                    .background(customColors.surface.copy(alpha = 0.92f))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -124,8 +135,8 @@ fun MultiplayerScreen(
                 )
 
                 Text(
-                    text = "MULTIPLAYER (TERRACOTTA LAN)",
-                    color = androidx.compose.ui.graphics.Color.White,
+                    text = "FRIENDS & PARTY • P2P LAN",
+                    color = customColors.fg,
                     fontFamily = com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                     fontSize = 13.sp
@@ -134,15 +145,15 @@ fun MultiplayerScreen(
                 Spacer(modifier = Modifier.width(76.dp))
             }
 
-            // Sub Tab Row: SETTINGS | TUTORIAL
+            // Sub Tab Row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(androidx.compose.ui.graphics.Color(0xFF18181A))
+                    .background(customColors.inset.copy(alpha = 0.85f))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val tabs = listOf("TERRACOTTA SETTINGS", "HOW TO PLAY (TUTORIAL)")
+                val tabs = listOf("FRIENDS & PARTY", "TERRACOTTA LAN", "HOW TO PLAY")
                 tabs.forEachIndexed { index, title ->
                     val isSelected = activeSubTab == index
                     com.movtery.zalithlauncher.ui.components.MinecraftButton(
@@ -170,6 +181,11 @@ fun MultiplayerScreen(
             ) {
                 when (activeSubTab) {
                     0 -> {
+                        com.movtery.zalithlauncher.ui.screens.content.social.CubiqFriendsHub(
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    1 -> {
                         MainMenu(
                             modifier = Modifier.fillMaxSize(),
                             eventViewModel = eventViewModel,
@@ -271,6 +287,67 @@ private fun MainMenu(
             .padding(vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        val isTerracottaEnabled = AllSettings.enableTerracotta.state
+        val hasNotice = AllSettings.terracottaNoticeVer.getValue() >= Terracotta.TERRACOTTA_USER_NOTICE_VERSION
+        val hasNotification = NotificationManager.checkNotificationEnabled(context)
+        val isReady = isTerracottaEnabled && hasNotice && hasNotification
+
+        BackgroundCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.extraLarge
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = when {
+                            isReady -> "P2P LAN Ready"
+                            !isTerracottaEnabled -> "P2P LAN Disabled"
+                            !hasNotice -> "P2P Setup Required"
+                            else -> "Notification Permission Recommended"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = if (isReady) {
+                            androidx.compose.ui.graphics.Color(0xFF40C463)
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        }
+                    )
+                    Text(
+                        text = if (isReady) {
+                            "Launch any world → Open to LAN → Share your Terracotta invite code from the in-game menu."
+                        } else {
+                            "Enable Terracotta P2P to play local LAN worlds with friends over Wi-Fi or mobile data."
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                if (!isReady) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    com.movtery.zalithlauncher.ui.components.MinecraftButton(
+                        onClick = {
+                            com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                            AllSettings.enableTerracotta.save(true)
+                            when {
+                                !hasNotice -> operation = MultiplayerOperation.Notice
+                                !hasNotification -> operation = MultiplayerOperation.WarningNotification
+                            }
+                        },
+                        style = com.movtery.zalithlauncher.ui.components.MinecraftButtonStyle.GREEN,
+                        text = "ENABLE P2P",
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .width(108.dp)
+                            .height(34.dp)
+                    )
+                }
+            }
+        }
 //        //关于地区的警告
 //        BackgroundCard(
 //            modifier = Modifier.fillMaxWidth(),

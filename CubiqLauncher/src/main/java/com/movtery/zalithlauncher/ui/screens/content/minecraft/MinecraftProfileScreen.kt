@@ -94,6 +94,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.heightIn
 
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 
 import androidx.compose.foundation.rememberScrollState
 
@@ -190,6 +191,7 @@ import com.movtery.zalithlauncher.R
 
 import com.movtery.zalithlauncher.game.account.Account
 import com.movtery.zalithlauncher.game.account.isMicrosoftAccount
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.text.BasicTextField
 
@@ -265,11 +267,26 @@ import java.io.File
 
 
 
+object CubiqSettingsNavStore {
+    var lastSelectedTabIndex by mutableIntStateOf(0)
+    val tabScrollOffsets = HashMap<Int, Int>()
+    var pendingTabIndex by mutableIntStateOf(-1)
+    var requestSeq by mutableIntStateOf(0)
+    var lastConsumedSeq by mutableIntStateOf(0)
+
+    fun requestTabIndex(index: Int) {
+        pendingTabIndex = index
+        requestSeq++
+    }
+}
+
 private enum class SettingsTab(val title: String) {
 
     RENDERER("RENDERER"),
 
     GAME("GAME"),
+
+    CUSTOMIZATION("CUSTOMIZATION"),
 
     CONTROLS("CONTROLS"),
 
@@ -278,8 +295,6 @@ private enum class SettingsTab(val title: String) {
     KEYBOARD_MOUSE("KEYBOARD & MOUSE"),
 
     SCREEN_RECORDING("RECORDING"),
-
-    LAUNCHER("LAUNCHER"),
 
     JAVA("JAVA"),
 
@@ -299,7 +314,9 @@ fun MinecraftProfileScreen(
 
     backStackViewModel: ScreenBackStackViewModel,
 
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
+
+    requestedTabIndex: Int = -1
 
 ) {
 
@@ -318,6 +335,8 @@ fun MinecraftProfileScreen(
     var showAddOfflineDialog by remember { mutableStateOf(false) }
 
     var showAddElybyDialog by remember { mutableStateOf(false) }
+
+    var showCubiqAccountDialog by remember { mutableStateOf(false) }
 
     var showManageAccounts by remember { mutableStateOf(false) }
 
@@ -410,7 +429,31 @@ fun MinecraftProfileScreen(
 
 
 
-    var selectedTab by remember { mutableStateOf(SettingsTab.RENDERER) }
+    var selectedTab by remember {
+        mutableStateOf(
+            SettingsTab.entries.getOrNull(requestedTabIndex)
+                ?: SettingsTab.entries.getOrElse(CubiqSettingsNavStore.lastSelectedTabIndex) { SettingsTab.RENDERER }
+        )
+    }
+
+    LaunchedEffect(selectedTab) {
+        CubiqSettingsNavStore.lastSelectedTabIndex = selectedTab.ordinal
+    }
+
+    LaunchedEffect(requestedTabIndex, CubiqSettingsNavStore.requestSeq) {
+        if (CubiqSettingsNavStore.lastConsumedSeq != CubiqSettingsNavStore.requestSeq &&
+            CubiqSettingsNavStore.pendingTabIndex in SettingsTab.entries.indices
+        ) {
+            CubiqSettingsNavStore.lastConsumedSeq = CubiqSettingsNavStore.requestSeq
+            val target = SettingsTab.entries[CubiqSettingsNavStore.pendingTabIndex]
+            selectedTab = target
+            CubiqSettingsNavStore.lastSelectedTabIndex = target.ordinal
+        } else if (requestedTabIndex in SettingsTab.entries.indices) {
+            val target = SettingsTab.entries[requestedTabIndex]
+            selectedTab = target
+            CubiqSettingsNavStore.lastSelectedTabIndex = target.ordinal
+        }
+    }
 
 
 
@@ -600,12 +643,6 @@ fun MinecraftProfileScreen(
 
     // REAL Zalith Launcher Settings
 
-    var isFullScreen by remember {
-
-        mutableStateOf(AllSettings.launcherFullScreen.state)
-
-    }
-
     var seasonalEffects by remember {
 
         mutableStateOf(AllSettings.launcherFestivalEffects.state)
@@ -627,10 +664,10 @@ fun MinecraftProfileScreen(
                 val stream = runCatching { context.contentResolver.openInputStream(uri) }.getOrNull()
 
                 if (stream != null) {
-
+                    val targetFileName = context.getFileName(uri)
                     ControlManager.importControl(
-
                         inputStream = stream,
+                        targetFileName = targetFileName,
 
                         onSerializationError = {
 
@@ -677,14 +714,28 @@ fun MinecraftProfileScreen(
 
 
     Box(
-
         modifier = Modifier
-
             .fillMaxSize()
-
-            .background(Color(0xFF141414))
-
+            .background(
+                if (com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.backdrop !=
+                    com.movtery.zalithlauncher.ui.theme.StageBackdrop.NONE ||
+                    com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.isSeasonalEnabled
+                ) Color(0x88141414) else Color(0xFF141414)
+            )
     ) {
+
+        val contentScrollState = rememberScrollState(
+            initial = CubiqSettingsNavStore.tabScrollOffsets[selectedTab.ordinal] ?: 0
+        )
+        LaunchedEffect(selectedTab) {
+            val saved = CubiqSettingsNavStore.tabScrollOffsets[selectedTab.ordinal] ?: 0
+            if (contentScrollState.value != saved) {
+                contentScrollState.scrollTo(saved)
+            }
+        }
+        LaunchedEffect(contentScrollState.value, selectedTab) {
+            CubiqSettingsNavStore.tabScrollOffsets[selectedTab.ordinal] = contentScrollState.value
+        }
 
         Column(
 
@@ -694,7 +745,7 @@ fun MinecraftProfileScreen(
 
                 .padding(horizontal = 14.dp, vertical = 8.dp)
 
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(contentScrollState),
 
             horizontalAlignment = Alignment.CenterHorizontally
 
@@ -792,6 +843,8 @@ fun MinecraftProfileScreen(
 
                 onAddOfflineClick = { showAddOfflineDialog = true },
 
+                onCubiqAccountClick = { showCubiqAccountDialog = true },
+
                 onSelectAccount = { acc ->
 
                     AllSettings.currentAccount.save(acc.uniqueUUID)
@@ -866,11 +919,17 @@ fun MinecraftProfileScreen(
 
 
 
-                    val outerBorder = if (isTabSelected) Color(0xFF1B4E12) else Color(0xFF38383C)
+                    val tabAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
+                    val tabAccentDark = androidx.compose.ui.graphics.lerp(tabAccent, Color.Black, 0.55f)
+                    val tabAccentLight = androidx.compose.ui.graphics.lerp(tabAccent, Color.White, 0.25f)
+                    val tabAccentMid = androidx.compose.ui.graphics.lerp(tabAccent, Color.Black, 0.28f)
+                    val tabAccentDeep = androidx.compose.ui.graphics.lerp(tabAccent, Color.Black, 0.42f)
+
+                    val outerBorder = if (isTabSelected) tabAccentDark else Color(0xFF38383C)
 
                     val topHighlight = if (isTabSelected) {
 
-                        if (isPressed) Color(0xFF194411) else Color(0xFF5AC636)
+                        if (isPressed) tabAccentDark else tabAccentLight
 
                     } else {
 
@@ -880,7 +939,7 @@ fun MinecraftProfileScreen(
 
                     val bottomShadow = if (isTabSelected) {
 
-                        if (isPressed) Color(0xFF5AC636) else Color(0xFF194411)
+                        if (isPressed) tabAccentLight else tabAccentDark
 
                     } else {
 
@@ -890,9 +949,9 @@ fun MinecraftProfileScreen(
 
                     val bgGradient = if (isTabSelected) {
 
-                        if (isPressed) listOf(Color(0xFF286D19), Color(0xFF205814))
+                        if (isPressed) listOf(tabAccentDeep, tabAccentDark)
 
-                        else listOf(Color(0xFF388E23), Color(0xFF2C741B))
+                        else listOf(tabAccentMid, tabAccentDeep)
 
                     } else {
 
@@ -1154,6 +1213,12 @@ fun MinecraftProfileScreen(
 
                 }
 
+                SettingsTab.CUSTOMIZATION -> {
+                    com.movtery.zalithlauncher.ui.screens.content.settings.CustomizationSettingsColumn(
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
 
 
                 SettingsTab.CONTROLS -> {
@@ -1211,20 +1276,6 @@ fun MinecraftProfileScreen(
                         gyroscopeSensitivity = gyroscopeSensitivity,
 
                         onGyroscopeSensitivityChange = { gyroscopeSensitivity = it }
-
-                    )
-
-                }
-
-
-
-                SettingsTab.LAUNCHER -> {
-
-                    LauncherSettingsTab(
-
-                        isFullScreen = isFullScreen,
-
-                        onFullScreenChange = { isFullScreen = it }
 
                     )
 
@@ -1497,6 +1548,13 @@ fun MinecraftProfileScreen(
 
         }
 
+        if (showCubiqAccountDialog) {
+            com.movtery.zalithlauncher.ui.screens.content.social.CubiqAccountAuthDialog(
+                onDismiss = { showCubiqAccountDialog = false },
+                onSuccess = { showCubiqAccountDialog = false }
+            )
+        }
+
 
 
         if (showAddOfflineDialog) {
@@ -1694,7 +1752,7 @@ fun MicrosoftLoginDialog(
 
                 fontSize = 16.sp,
 
-                color = Color(0xFF55FF55)
+                color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
 
             )
 
@@ -1716,7 +1774,7 @@ fun MicrosoftLoginDialog(
 
                     CircularProgressIndicator(
 
-                        color = Color(0xFF55FF55),
+                        color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                         strokeWidth = 3.dp,
 
@@ -1764,7 +1822,7 @@ fun MicrosoftLoginDialog(
 
                             .background(Color(0xFF141416))
 
-                            .border(BorderStroke(1.dp, Color(0xFF55FF55)), RoundedCornerShape(3.dp))
+                            .border(BorderStroke(1.dp, com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent), RoundedCornerShape(3.dp))
 
                             .padding(vertical = 10.dp, horizontal = 14.dp),
 
@@ -1776,7 +1834,7 @@ fun MicrosoftLoginDialog(
 
                             text = msDeviceCodeText,
 
-                            color = Color(0xFF55FF55),
+                            color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                             fontFamily = MinecraftFontFamily,
 
@@ -2248,7 +2306,7 @@ private fun AddOfflineAccountDialog(
 
                         unfocusedContainerColor = Color(0xFF242426),
 
-                        focusedBorderColor = Color(0xFF55FF55),
+                        focusedBorderColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                         unfocusedBorderColor = Color(0xFF383838),
 
@@ -2379,7 +2437,7 @@ private fun ManageOfflineAccountDialog(
 
                 .background(Color(0xFF1E1E20))
 
-                .border(BorderStroke(2.dp, Color(0xFF3C8527)), RoundedCornerShape(4.dp))
+                .border(BorderStroke(2.dp, com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f)), RoundedCornerShape(4.dp))
 
                 .padding(18.dp)
 
@@ -2389,7 +2447,7 @@ private fun ManageOfflineAccountDialog(
 
                 text = "MANAGE OFFLINE ACCOUNT",
 
-                color = Color(0xFF55FF55),
+                color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                 fontFamily = MinecraftFontFamily,
 
@@ -2444,7 +2502,7 @@ private fun ManageOfflineAccountDialog(
                     fontFamily = MinecraftFontFamily,
                     fontSize = 12.sp
                 ),
-                cursorBrush = SolidColor(Color(0xFF55FF55)),
+                cursorBrush = SolidColor(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent),
                 decorationBox = { innerTextField ->
                     Box(
                         modifier = Modifier
@@ -2873,7 +2931,7 @@ private fun CreateGamepadConfigDialog(
 
                         unfocusedContainerColor = Color(0xFF242426),
 
-                        focusedBorderColor = Color(0xFF55FF55),
+                        focusedBorderColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                         unfocusedBorderColor = Color(0xFF383838),
 
@@ -3052,7 +3110,7 @@ private fun CreateTouchLayoutDialog(
 
                         unfocusedContainerColor = Color(0xFF242426),
 
-                        focusedBorderColor = Color(0xFF55FF55),
+                        focusedBorderColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                         unfocusedBorderColor = Color(0xFF383838),
 
@@ -3096,11 +3154,11 @@ private fun CreateTouchLayoutDialog(
 
                             .clip(RoundedCornerShape(2.dp))
 
-                            .background(if (isSel) Color(0xFF263820) else Color(0xFF242426))
+                            .background(if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.14f) else Color(0xFF242426))
 
                             .border(
 
-                                BorderStroke(1.dp, if (isSel) Color(0xFF55FF55) else Color(0xFF383838)),
+                                BorderStroke(1.dp, if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)),
 
                                 RoundedCornerShape(2.dp)
 
@@ -3122,7 +3180,7 @@ private fun CreateTouchLayoutDialog(
 
                                 text = template,
 
-                                color = if (isSel) Color(0xFF55FF55) else Color.White,
+                                color = if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color.White,
 
                                 fontFamily = MinecraftFontFamily,
 
@@ -3159,7 +3217,7 @@ private fun CreateTouchLayoutDialog(
 
                             colors = RadioButtonDefaults.colors(
 
-                                selectedColor = Color(0xFF55FF55),
+                                selectedColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                                 unselectedColor = Color(0xFF666666)
 
@@ -3347,6 +3405,8 @@ private fun AccountSection(
 
     onAddOfflineClick: () -> Unit,
 
+    onCubiqAccountClick: () -> Unit = {},
+
     onSelectAccount: (Account) -> Unit,
 
     onDeleteAccount: (Account) -> Unit,
@@ -3373,6 +3433,8 @@ private fun AccountSection(
 
     ) {
 
+        val cubiqSocialSession by com.movtery.zalithlauncher.social.CubiqSessionStore.session.collectAsStateWithLifecycle()
+
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
 
             Box(
@@ -3392,31 +3454,27 @@ private fun AccountSection(
             ) {
 
                 if (account != null) {
-
                     PlayerFace(
-
                         modifier = Modifier.size(54.dp),
-
                         account = account,
-
                         avatarSize = 54.dp
-
                     )
-
+                } else if (cubiqSocialSession != null && cubiqSocialSession!!.username.isNotBlank()) {
+                    coil3.compose.AsyncImage(
+                        model = "https://mc-heads.net/avatar/${cubiqSocialSession!!.username}/64",
+                        contentDescription = cubiqSocialSession!!.username,
+                        error = painterResource(R.drawable.ic_cubiq_player_head),
+                        placeholder = painterResource(R.drawable.ic_cubiq_player_head),
+                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit
+                    )
                 } else {
-
-                    Icon(
-
-                        painter = painterResource(R.drawable.ic_person_outlined),
-
+                    Image(
+                        painter = painterResource(R.drawable.ic_cubiq_player_head),
                         contentDescription = "No Account",
-
-                        tint = Color(0xFF888888),
-
-                        modifier = Modifier.size(38.dp)
-
+                        modifier = Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit
                     )
-
                 }
 
             }
@@ -3429,7 +3487,7 @@ private fun AccountSection(
 
             Text(
 
-                text = account?.username ?: "NO ACTIVE ACCOUNT",
+                text = account?.username ?: cubiqSocialSession?.username ?: "NO ACTIVE ACCOUNT",
 
                 color = Color.White,
 
@@ -3447,11 +3505,21 @@ private fun AccountSection(
 
 
 
+            val accountAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
+
             Text(
 
-                text = if (account != null) "Type: ${getAccountTypeName(account)}" else "Add an account below to play Minecraft",
+                text = when {
 
-                color = if (account != null) Color(0xFF55FF55) else Color(0xFFFF5555),
+                    account != null -> "Type: ${getAccountTypeName(account)}"
+
+                    cubiqSocialSession != null -> "Type: Cubiq ID (#${cubiqSocialSession!!.shortId()})"
+
+                    else -> "Add an account below to play Minecraft"
+
+                },
+
+                color = if (account != null || cubiqSocialSession != null) accountAccent else Color(0xFFFF5555),
 
                 fontFamily = MinecraftFontFamily,
 
@@ -3465,72 +3533,136 @@ private fun AccountSection(
 
 
 
-            Row(
+            val isLandscapeBtns = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
-                modifier = Modifier.fillMaxWidth(),
+            if (isLandscapeBtns) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MinecraftButton(
+                        onClick = onMicrosoftLoginClick,
+                        style = MinecraftButtonStyle.GREEN,
+                        text = if (isLoggingInMicrosoft) "LOGGING IN..." else "+ MICROSOFT",
+                        fontSize = 9.5.sp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                    )
+                    MinecraftButton(
+                        onClick = onAddElybyClick,
+                        style = MinecraftButtonStyle.STONE,
+                        text = "+ ELY.BY",
+                        fontSize = 9.5.sp,
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .height(38.dp)
+                    )
+                    MinecraftButton(
+                        onClick = onAddOfflineClick,
+                        style = MinecraftButtonStyle.STONE,
+                        text = "+ OFFLINE",
+                        fontSize = 9.5.sp,
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .height(38.dp)
+                    )
+                    MinecraftButton(
+                        onClick = onCubiqAccountClick,
+                        style = if (cubiqSocialSession != null) MinecraftButtonStyle.GREEN else MinecraftButtonStyle.STONE,
+                        text = if (cubiqSocialSession != null) "CUBIQ ID" else "+ CUBIQ",
+                        fontSize = 9.5.sp,
+                        modifier = Modifier
+                            .weight(0.9f)
+                            .height(38.dp)
+                    )
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        MinecraftButton(
+                            onClick = onMicrosoftLoginClick,
+                            style = MinecraftButtonStyle.GREEN,
+                            text = if (isLoggingInMicrosoft) "LOGGING IN..." else "+ MICROSOFT",
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                        )
+                        MinecraftButton(
+                            onClick = onAddElybyClick,
+                            style = MinecraftButtonStyle.STONE,
+                            text = "+ ELY.BY",
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        MinecraftButton(
+                            onClick = onAddOfflineClick,
+                            style = MinecraftButtonStyle.STONE,
+                            text = "+ OFFLINE",
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                        )
+                        MinecraftButton(
+                            onClick = onCubiqAccountClick,
+                            style = if (cubiqSocialSession != null) MinecraftButtonStyle.GREEN else MinecraftButtonStyle.STONE,
+                            text = if (cubiqSocialSession != null) "CUBIQ ID" else "+ CUBIQ",
+                            fontSize = 10.sp,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                        )
+                    }
+                }
+            }
 
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-
-            ) {
-
-                MinecraftButton(
-
-                    onClick = onMicrosoftLoginClick,
-
-                    style = MinecraftButtonStyle.GREEN,
-
-                    text = if (isLoggingInMicrosoft) "LOGGING IN..." else "+ MICROSOFT",
-
-                    fontSize = 9.5.sp,
-
+            cubiqSocialSession?.let { cSession ->
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
                     modifier = Modifier
-
-                        .weight(1f)
-
-                        .height(38.dp)
-
-                )
-
-
-
-                MinecraftButton(
-
-                    onClick = onAddElybyClick,
-
-                    style = MinecraftButtonStyle.STONE,
-
-                    text = "+ ELY.BY",
-
-                    fontSize = 9.5.sp,
-
-                    modifier = Modifier
-
-                        .weight(0.9f)
-
-                        .height(38.dp)
-
-                )
-
-
-
-                MinecraftButton(
-
-                    onClick = onAddOfflineClick,
-
-                    style = MinecraftButtonStyle.STONE,
-
-                    text = "+ OFFLINE",
-
-                    fontSize = 9.5.sp,
-
-                    modifier = Modifier
-
-                        .weight(0.9f)
-
-                        .height(38.dp)
-
-                )
-
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFF192820))
+                        .border(BorderStroke(1.dp, Color(0xFF40C463)), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Cubiq ID: ${cSession.username}  (#${cSession.shortId()})",
+                            color = Color(0xFF8BE28B),
+                            fontFamily = MinecraftFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = "Signed in (${cSession.email})",
+                            color = Color(0xFFAAAAAA),
+                            fontSize = 10.sp
+                        )
+                    }
+                    TextButton(
+                        onClick = { com.movtery.zalithlauncher.social.CubiqSessionStore.save(null) }
+                    ) {
+                        Text("Sign Out", color = Color(0xFFFF7B7B), fontSize = 11.sp)
+                    }
+                }
             }
 
         }
@@ -3629,11 +3761,11 @@ private fun AccountSection(
 
                         .clip(RoundedCornerShape(2.dp))
 
-                        .background(if (isSelected) Color(0xFF263820) else Color(0xFF242426))
+                        .background(if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.14f) else Color(0xFF242426))
 
                         .border(
 
-                            BorderStroke(1.dp, if (isSelected) Color(0xFF55FF55) else Color(0xFF383838)),
+                            BorderStroke(1.dp, if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)),
 
                             RoundedCornerShape(2.dp)
 
@@ -3962,7 +4094,7 @@ private fun GameSettingsTab(
 
                 Text("RAM Allocation", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold)
 
-                Text("${ramValue.toInt()} MB (${String.format(java.util.Locale.ROOT, "%.1f", ramValue / 1024f)} GB)", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("${ramValue.toInt()} MB (${String.format(java.util.Locale.ROOT, "%.1f", ramValue / 1024f)} GB)", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 
             }
 
@@ -3994,9 +4126,9 @@ private fun GameSettingsTab(
 
                             .clip(RoundedCornerShape(2.dp))
 
-                            .background(if (isPresetSel) Color(0xFF2E6930) else Color(0xFF28282A))
+                            .background(if (isPresetSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.25f) else Color(0xFF28282A))
 
-                            .border(BorderStroke(1.dp, if (isPresetSel) Color(0xFF55FF55) else Color(0xFF404040)), RoundedCornerShape(2.dp))
+                            .border(BorderStroke(1.dp, if (isPresetSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF404040)), RoundedCornerShape(2.dp))
 
                             .clickable {
 
@@ -4016,7 +4148,7 @@ private fun GameSettingsTab(
 
                             text = if (presetMb >= 1024f) "${(presetMb / 1024f).toInt()} GB" else "${presetMb.toInt()} MB",
 
-                            color = if (isPresetSel) Color(0xFF55FF55) else Color.White,
+                            color = if (isPresetSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color.White,
 
                             fontFamily = MinecraftFontFamily,
 
@@ -4054,9 +4186,9 @@ private fun GameSettingsTab(
 
                 colors = SliderDefaults.colors(
 
-                    thumbColor = Color(0xFF55FF55),
+                    thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
-                    activeTrackColor = Color(0xFF3C8527),
+                    activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     inactiveTrackColor = Color(0xFF333333)
 
@@ -4118,7 +4250,7 @@ private fun GameSettingsTab(
 
                     checkedThumbColor = Color.White,
 
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     uncheckedThumbColor = Color(0xFF888888),
 
@@ -4149,7 +4281,7 @@ private fun GameSettingsTab(
                 },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
                     uncheckedThumbColor = Color(0xFF888888),
                     uncheckedTrackColor = Color(0xFF333333)
                 )
@@ -4194,7 +4326,7 @@ private fun GameSettingsTab(
 
                     checkedThumbColor = Color.White,
 
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     uncheckedThumbColor = Color(0xFF888888),
 
@@ -4244,7 +4376,7 @@ private fun GameSettingsTab(
 
                     checkedThumbColor = Color.White,
 
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     uncheckedThumbColor = Color(0xFF888888),
 
@@ -4288,7 +4420,7 @@ private fun GameSettingsTab(
 
                     text = if (showAdvancedGameOptions) "▼" else "▶",
 
-                    color = Color(0xFF55FF55),
+                    color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                     fontFamily = MinecraftFontFamily,
 
@@ -4380,7 +4512,7 @@ private fun GameSettingsTab(
 
                             unfocusedContainerColor = Color(0xFF242426),
 
-                            focusedBorderColor = Color(0xFF55FF55),
+                            focusedBorderColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                             unfocusedBorderColor = Color(0xFF383838),
 
@@ -4466,7 +4598,7 @@ private fun GameSettingsTab(
 
                             unfocusedContainerColor = Color(0xFF242426),
 
-                            focusedBorderColor = Color(0xFF55FF55),
+                            focusedBorderColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                             unfocusedBorderColor = Color(0xFF383838),
 
@@ -4518,7 +4650,7 @@ private fun GameSettingsTab(
 
                             unfocusedContainerColor = Color(0xFF242426),
 
-                            focusedBorderColor = Color(0xFF55FF55),
+                            focusedBorderColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                             unfocusedBorderColor = Color(0xFF383838),
 
@@ -4570,7 +4702,7 @@ private fun GameSettingsTab(
 
                             checkedThumbColor = Color.White,
 
-                            checkedTrackColor = Color(0xFF3C8527),
+                            checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                             uncheckedThumbColor = Color(0xFF888888),
 
@@ -4598,7 +4730,7 @@ private fun GameSettingsTab(
 
                         Text("Console Log Text Size", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 11.5.sp)
 
-                        Text("${logTextSize.toInt()} sp", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 11.5.sp)
+                        Text("${logTextSize.toInt()} sp", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 11.5.sp)
 
                     }
 
@@ -4618,9 +4750,9 @@ private fun GameSettingsTab(
 
                         colors = SliderDefaults.colors(
 
-                            thumbColor = Color(0xFF55FF55),
+                            thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
-                            activeTrackColor = Color(0xFF3C8527),
+                            activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                             inactiveTrackColor = Color(0xFF333333)
 
@@ -4648,7 +4780,7 @@ private fun GameSettingsTab(
 
                         Text("Log Buffer Flush Interval", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 11.5.sp)
 
-                        Text("${flushInterval.toInt()} ms", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 11.5.sp)
+                        Text("${flushInterval.toInt()} ms", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 11.5.sp)
 
                     }
 
@@ -4668,9 +4800,9 @@ private fun GameSettingsTab(
 
                         colors = SliderDefaults.colors(
 
-                            thumbColor = Color(0xFF55FF55),
+                            thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
-                            activeTrackColor = Color(0xFF3C8527),
+                            activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                             inactiveTrackColor = Color(0xFF333333)
 
@@ -4825,11 +4957,11 @@ private fun VideoSettingsTab(
 
                         .clip(RoundedCornerShape(2.dp))
 
-                        .background(if (isSel) Color(0xFF263820) else Color(0xFF242426))
+                        .background(if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.14f) else Color(0xFF242426))
 
                         .border(
 
-                            BorderStroke(1.dp, if (isSel) Color(0xFF55FF55) else Color(0xFF383838)),
+                            BorderStroke(1.dp, if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)),
 
                             RoundedCornerShape(2.dp)
 
@@ -4857,7 +4989,7 @@ private fun VideoSettingsTab(
 
                                 text = renderer.getRendererName(),
 
-                                color = if (isSel) Color(0xFF55FF55) else Color.White,
+                                color = if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color.White,
 
                                 fontFamily = MinecraftFontFamily,
 
@@ -4877,7 +5009,7 @@ private fun VideoSettingsTab(
 
                                         .clip(RoundedCornerShape(3.dp))
 
-                                        .background(Color(0xFF2E6930))
+                                        .background(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.25f))
 
                                         .padding(horizontal = 5.dp, vertical = 1.dp)
 
@@ -4887,7 +5019,7 @@ private fun VideoSettingsTab(
 
                                         text = "RECOMMENDED",
 
-                                        color = Color(0xFF55FF55),
+                                        color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                                         fontFamily = MinecraftFontFamily,
 
@@ -4907,7 +5039,7 @@ private fun VideoSettingsTab(
 
                             text = renderer.getCompatibilityDescription(),
 
-                            color = if (isSel) Color(0xFF55FF55) else Color(0xFF888888),
+                            color = if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF888888),
 
                             fontFamily = MinecraftFontFamily,
 
@@ -4947,7 +5079,7 @@ private fun VideoSettingsTab(
 
                         colors = RadioButtonDefaults.colors(
 
-                            selectedColor = Color(0xFF55FF55),
+                            selectedColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                             unselectedColor = Color(0xFF666666)
 
@@ -5031,7 +5163,7 @@ private fun VideoSettingsTab(
 
                     checkedThumbColor = Color.White,
 
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     uncheckedThumbColor = Color(0xFF888888),
 
@@ -5059,7 +5191,7 @@ private fun VideoSettingsTab(
 
                 Text("Resolution Scaling", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold)
 
-                Text("${resolutionRatio.toInt()}%", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 12.sp)
+                Text("${resolutionRatio.toInt()}%", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
             }
 
@@ -5079,9 +5211,9 @@ private fun VideoSettingsTab(
 
                 colors = SliderDefaults.colors(
 
-                    thumbColor = Color(0xFF55FF55),
+                    thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
-                    activeTrackColor = Color(0xFF3C8527),
+                    activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     inactiveTrackColor = Color(0xFF333333)
 
@@ -5129,7 +5261,7 @@ private fun VideoSettingsTab(
 
                     checkedThumbColor = Color.White,
 
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     uncheckedThumbColor = Color(0xFF888888),
 
@@ -5173,7 +5305,7 @@ private fun VideoSettingsTab(
 
                     text = if (showAdvancedVideoOptions) "▼" else "▶",
 
-                    color = Color(0xFF55FF55),
+                    color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                     fontFamily = MinecraftFontFamily,
 
@@ -5271,7 +5403,7 @@ private fun VideoSettingsTab(
 
                                 unfocusedContainerColor = Color(0xFF242426),
 
-                                focusedBorderColor = Color(0xFF55FF55),
+                                focusedBorderColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                                 unfocusedBorderColor = Color(0xFF383838),
 
@@ -5309,7 +5441,7 @@ private fun VideoSettingsTab(
 
                                 unfocusedContainerColor = Color(0xFF242426),
 
-                                focusedBorderColor = Color(0xFF55FF55),
+                                focusedBorderColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                                 unfocusedBorderColor = Color(0xFF383838),
 
@@ -5363,7 +5495,7 @@ private fun VideoSettingsTab(
 
                             checkedThumbColor = Color.White,
 
-                            checkedTrackColor = Color(0xFF3C8527),
+                            checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                             uncheckedThumbColor = Color(0xFF888888),
 
@@ -5443,7 +5575,7 @@ private fun VideoSettingsTab(
 
                                 .clip(RoundedCornerShape(3.dp))
 
-                                .background(Color(0xFF2E6930))
+                                .background(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.25f))
 
                                 .clickable { importDriverLauncher.launch("*/*") }
 
@@ -5451,7 +5583,7 @@ private fun VideoSettingsTab(
 
                         ) {
 
-                            Text("+ IMPORT TURNIP", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontWeight = FontWeight.Bold, fontSize = 9.sp)
+                            Text("+ IMPORT TURNIP", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontWeight = FontWeight.Bold, fontSize = 9.sp)
 
                         }
 
@@ -5481,11 +5613,11 @@ private fun VideoSettingsTab(
 
                                 .clip(RoundedCornerShape(2.dp))
 
-                                .background(if (isDriverSel) Color(0xFF263820) else Color(0xFF242426))
+                                .background(if (isDriverSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.14f) else Color(0xFF242426))
 
                                 .border(
 
-                                    BorderStroke(1.dp, if (isDriverSel) Color(0xFF55FF55) else Color(0xFF383838)),
+                                    BorderStroke(1.dp, if (isDriverSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)),
 
                                     RoundedCornerShape(2.dp)
 
@@ -5513,7 +5645,7 @@ private fun VideoSettingsTab(
 
                                     text = driver.name.ifBlank { driver.id },
 
-                                    color = if (isDriverSel) Color(0xFF55FF55) else Color.White,
+                                    color = if (isDriverSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color.White,
 
                                     fontFamily = MinecraftFontFamily,
 
@@ -5551,7 +5683,7 @@ private fun VideoSettingsTab(
 
                                 colors = RadioButtonDefaults.colors(
 
-                                    selectedColor = Color(0xFF55FF55),
+                                    selectedColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                                     unselectedColor = Color(0xFF666666)
 
@@ -5605,7 +5737,7 @@ private fun VideoSettingsTab(
 
                             checkedThumbColor = Color.White,
 
-                            checkedTrackColor = Color(0xFF3C8527),
+                            checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                             uncheckedThumbColor = Color(0xFF888888),
 
@@ -5655,7 +5787,7 @@ private fun VideoSettingsTab(
 
                             checkedThumbColor = Color.White,
 
-                            checkedTrackColor = Color(0xFF3C8527),
+                            checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                             uncheckedThumbColor = Color(0xFF888888),
 
@@ -5705,7 +5837,7 @@ private fun VideoSettingsTab(
 
                             checkedThumbColor = Color.White,
 
-                            checkedTrackColor = Color(0xFF3C8527),
+                            checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                             uncheckedThumbColor = Color(0xFF888888),
 
@@ -5829,11 +5961,11 @@ private fun ControlsSettingsTab(
 
                         .clip(RoundedCornerShape(2.dp))
 
-                        .background(if (isSel) Color(0xFF3C8527) else Color(0xFF262628))
+                        .background(if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f) else Color(0xFF262628))
 
                         .border(
 
-                            BorderStroke(1.dp, if (isSel) Color(0xFF55FF55) else Color(0xFF383838)),
+                            BorderStroke(1.dp, if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)),
 
                             RoundedCornerShape(2.dp)
 
@@ -5889,7 +6021,7 @@ private fun ControlsSettingsTab(
 
                 Text("Virtual Mouse Sensitivity", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
-                Text("${cursorSensitivity.toInt()}%", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 12.sp)
+                Text("${cursorSensitivity.toInt()}%", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
             }
 
@@ -5909,9 +6041,9 @@ private fun ControlsSettingsTab(
 
                 colors = SliderDefaults.colors(
 
-                    thumbColor = Color(0xFF55FF55),
+                    thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
-                    activeTrackColor = Color(0xFF3C8527),
+                    activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     inactiveTrackColor = Color(0xFF333333)
 
@@ -5937,7 +6069,7 @@ private fun ControlsSettingsTab(
 
                 Text("Virtual Mouse Pointer Size", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
-                Text("${mouseSize} dp", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 12.sp)
+                Text("${mouseSize} dp", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
             }
 
@@ -5957,9 +6089,9 @@ private fun ControlsSettingsTab(
 
                 colors = SliderDefaults.colors(
 
-                    thumbColor = Color(0xFF55FF55),
+                    thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
-                    activeTrackColor = Color(0xFF3C8527),
+                    activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     inactiveTrackColor = Color(0xFF333333)
 
@@ -6007,7 +6139,7 @@ private fun ControlsSettingsTab(
 
                     checkedThumbColor = Color.White,
 
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     uncheckedThumbColor = Color(0xFF888888),
 
@@ -6057,7 +6189,7 @@ private fun ControlsSettingsTab(
 
                     checkedThumbColor = Color.White,
 
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     uncheckedThumbColor = Color(0xFF888888),
 
@@ -6107,7 +6239,7 @@ private fun ControlsSettingsTab(
 
                     checkedThumbColor = Color.White,
 
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     uncheckedThumbColor = Color(0xFF888888),
 
@@ -6157,7 +6289,7 @@ private fun ControlsSettingsTab(
 
                     checkedThumbColor = Color.White,
 
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     uncheckedThumbColor = Color(0xFF888888),
 
@@ -6185,7 +6317,7 @@ private fun ControlsSettingsTab(
 
                     Text("Gyroscope Sensitivity", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
-                    Text("${gyroscopeSensitivity.toInt()}%", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 12.sp)
+                    Text("${gyroscopeSensitivity.toInt()}%", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
                 }
 
@@ -6205,9 +6337,9 @@ private fun ControlsSettingsTab(
 
                     colors = SliderDefaults.colors(
 
-                        thumbColor = Color(0xFF55FF55),
+                        thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
-                        activeTrackColor = Color(0xFF3C8527),
+                        activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                         inactiveTrackColor = Color(0xFF333333)
 
@@ -6224,336 +6356,6 @@ private fun ControlsSettingsTab(
 }
 
 
-
-@Composable
-
-private fun LauncherSettingsTab(
-
-    isFullScreen: Boolean,
-
-    onFullScreenChange: (Boolean) -> Unit
-
-) {
-
-    Column(
-
-        modifier = Modifier
-
-            .fillMaxWidth()
-
-            .clip(RoundedCornerShape(3.dp))
-
-            .background(Color(0xFF1E1E20))
-
-            .border(BorderStroke(1.dp, Color(0xFF333333)), RoundedCornerShape(3.dp))
-
-            .padding(14.dp),
-
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-
-    ) {
-
-        Row(
-
-            modifier = Modifier.fillMaxWidth(),
-
-            horizontalArrangement = Arrangement.SpaceBetween,
-
-            verticalAlignment = Alignment.CenterVertically
-
-        ) {
-
-            Column(modifier = Modifier.weight(1f)) {
-
-                Text("Launcher Fullscreen", color = Color.White, fontFamily = MinecraftFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-
-                Text("Hide Android system status & navigation bars", color = Color(0xFF777777), fontFamily = MinecraftFontFamily, fontSize = 10.sp)
-
-            }
-
-            Switch(
-
-                checked = isFullScreen,
-
-                onCheckedChange = {
-
-                    onFullScreenChange(it)
-
-                    AllSettings.launcherFullScreen.save(it)
-
-                },
-
-                colors = SwitchDefaults.colors(
-
-                    checkedThumbColor = Color.White,
-
-                    checkedTrackColor = Color(0xFF3C8527),
-
-                    uncheckedThumbColor = Color(0xFF888888),
-
-                    uncheckedTrackColor = Color(0xFF333333)
-
-                )
-
-            )
-
-        }
-
-
-
-        Box(
-
-            modifier = Modifier
-
-                .fillMaxWidth()
-
-                .height(1.dp)
-
-                .background(Color(0xFF2E2E30))
-
-        )
-
-
-
-        // Launcher Font Customizer
-
-        Column {
-
-            val context = LocalContext.current
-
-            val importFontLauncher = rememberLauncherForActivityResult(
-
-                contract = ActivityResultContracts.GetContent()
-
-            ) { uri: Uri? ->
-
-                if (uri != null) {
-
-                    val fontDir = File(context.filesDir, "fonts").apply { mkdirs() }
-
-                    val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "custom_font.ttf"
-
-                    val target = File(fontDir, name)
-
-                    runCatching {
-
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-
-                            target.outputStream().use { output -> input.copyTo(output) }
-
-                        }
-
-                        FontManager.setFont(FontManager.FONT_CUSTOM, target.absolutePath)
-
-                        Toast.makeText(context, "Loaded custom font: $name", Toast.LENGTH_SHORT).show()
-
-                    }.onFailure { e ->
-
-                        Toast.makeText(context, "Failed to load font: ${e.message}", Toast.LENGTH_SHORT).show()
-
-                    }
-
-                }
-
-            }
-
-
-
-            Row(
-
-                modifier = Modifier.fillMaxWidth(),
-
-                horizontalArrangement = Arrangement.SpaceBetween,
-
-                verticalAlignment = Alignment.CenterVertically
-
-            ) {
-
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-
-                    Text("Launcher Font Style", color = Color.White, fontFamily = MinecraftFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-
-                    Text("Select a preset typography or load custom font", color = Color(0xFF888888), fontFamily = MinecraftFontFamily, fontSize = 10.sp, lineHeight = 14.sp)
-
-                }
-
-                Box(
-
-                    modifier = Modifier
-
-                        .clip(RoundedCornerShape(3.dp))
-
-                        .background(Color(0xFF2E6930))
-
-                        .clickable { importFontLauncher.launch("*/*") }
-
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-
-                ) {
-
-                    Text(
-
-                        "+ BROWSE FONT",
-
-                        color = Color(0xFF55FF55),
-
-                        fontFamily = MinecraftFontFamily,
-
-                        fontWeight = FontWeight.Bold,
-
-                        fontSize = 9.sp,
-
-                        maxLines = 1,
-
-                        softWrap = false
-
-                    )
-
-                }
-
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-
-
-            val fontOptions = listOf(
-
-                Triple(FontManager.FONT_MINECRAFT, "Minecraft Pixel", "Authentic retro Minecraft pixel font"),
-
-                Triple(FontManager.FONT_SANS, "Modern Sans", "Clean, high-legibility modern sans-serif font"),
-
-                Triple(FontManager.FONT_MONOSPACE, "Monospace Code", "Developer monospaced terminal font"),
-
-                Triple(FontManager.FONT_SERIF, "Serif Classical", "Book-style elegant serif typeface"),
-
-                Triple(FontManager.FONT_SYSTEM, "System Default", "Native Android operating system font"),
-
-                Triple(FontManager.FONT_CUSTOM, "Custom Font", FontManager.customFontPath.ifBlank { "Tap to choose a .ttf or .otf file from storage" })
-
-            )
-
-
-
-            fontOptions.forEach { (type, name, desc) ->
-
-                val isFontSel = FontManager.currentFontType == type
-
-                Row(
-
-                    modifier = Modifier
-
-                        .fillMaxWidth()
-
-                        .clip(RoundedCornerShape(2.dp))
-
-                        .background(if (isFontSel) Color(0xFF263820) else Color(0xFF242426))
-
-                        .border(
-
-                            BorderStroke(1.dp, if (isFontSel) Color(0xFF55FF55) else Color(0xFF383838)),
-
-                            RoundedCornerShape(2.dp)
-
-                        )
-
-                        .clickable {
-
-                            if (type == FontManager.FONT_CUSTOM) {
-
-                                importFontLauncher.launch("*/*")
-
-                            } else {
-
-                                FontManager.setFont(type, "")
-
-                                Toast.makeText(context, "Switched font to $name", Toast.LENGTH_SHORT).show()
-
-                            }
-
-                        }
-
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-
-                    horizontalArrangement = Arrangement.SpaceBetween,
-
-                    verticalAlignment = Alignment.CenterVertically
-
-                ) {
-
-                    Column(modifier = Modifier.weight(1f)) {
-
-                        Text(
-
-                            text = name,
-
-                            color = if (isFontSel) Color(0xFF55FF55) else Color.White,
-
-                            fontFamily = MinecraftFontFamily,
-
-                            fontWeight = FontWeight.Bold,
-
-                            fontSize = 11.5.sp
-
-                        )
-
-                        Text(
-
-                            text = desc,
-
-                            color = if (isFontSel) Color(0xFFCCCCCC) else Color(0xFF888888),
-
-                            fontFamily = MinecraftFontFamily,
-
-                            fontSize = 10.sp,
-
-                            lineHeight = 14.sp
-
-                        )
-
-                    }
-
-                    RadioButton(
-
-                        selected = isFontSel,
-
-                        onClick = {
-
-                            if (type == FontManager.FONT_CUSTOM) {
-
-                                importFontLauncher.launch("*/*")
-
-                            } else {
-
-                                FontManager.setFont(type, "")
-
-                                Toast.makeText(context, "Switched font to $name", Toast.LENGTH_SHORT).show()
-
-                            }
-
-                        },
-
-                        colors = RadioButtonDefaults.colors(
-
-                            selectedColor = Color(0xFF55FF55),
-
-                            unselectedColor = Color(0xFF666666)
-
-                        )
-
-                    )
-
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-
-            }
-
-        }
-
-    }
-
-}
 
 
 
@@ -6659,7 +6461,7 @@ private fun GamepadSettingsTab(
 
                     checkedThumbColor = Color.White,
 
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     uncheckedThumbColor = Color(0xFF888888),
 
@@ -6697,11 +6499,11 @@ private fun GamepadSettingsTab(
 
                         .clip(RoundedCornerShape(2.dp))
 
-                        .background(if (isSel) Color(0xFF3C8527) else Color(0xFF262628))
+                        .background(if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f) else Color(0xFF262628))
 
                         .border(
 
-                            BorderStroke(1.dp, if (isSel) Color(0xFF55FF55) else Color(0xFF383838)),
+                            BorderStroke(1.dp, if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)),
 
                             RoundedCornerShape(2.dp)
 
@@ -6757,7 +6559,7 @@ private fun GamepadSettingsTab(
 
                 Text("Analog Stick Deadzone", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
-                Text("${gamepadDeadZone.toInt()}%", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 12.sp)
+                Text("${gamepadDeadZone.toInt()}%", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
             }
 
@@ -6777,9 +6579,9 @@ private fun GamepadSettingsTab(
 
                 colors = SliderDefaults.colors(
 
-                    thumbColor = Color(0xFF55FF55),
+                    thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
-                    activeTrackColor = Color(0xFF3C8527),
+                    activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     inactiveTrackColor = Color(0xFF333333)
 
@@ -6805,7 +6607,7 @@ private fun GamepadSettingsTab(
 
                 Text("Right Stick Camera Sensitivity", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
-                Text("${gamepadCameraSens.toInt()}%", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 12.sp)
+                Text("${gamepadCameraSens.toInt()}%", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
             }
 
@@ -6825,9 +6627,9 @@ private fun GamepadSettingsTab(
 
                 colors = SliderDefaults.colors(
 
-                    thumbColor = Color(0xFF55FF55),
+                    thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
-                    activeTrackColor = Color(0xFF3C8527),
+                    activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     inactiveTrackColor = Color(0xFF333333)
 
@@ -6851,7 +6653,7 @@ private fun GamepadSettingsTab(
 
                 Text("Menu Cursor Sensitivity", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
-                Text("${gamepadCursorSens.toInt()}%", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 12.sp)
+                Text("${gamepadCursorSens.toInt()}%", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
             }
 
@@ -6871,9 +6673,9 @@ private fun GamepadSettingsTab(
 
                 colors = SliderDefaults.colors(
 
-                    thumbColor = Color(0xFF55FF55),
+                    thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
-                    activeTrackColor = Color(0xFF3C8527),
+                    activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     inactiveTrackColor = Color(0xFF333333)
 
@@ -6901,7 +6703,7 @@ private fun GamepadSettingsTab(
 
                 text = "Profile: ${currentMapping?.name ?: "Default"}",
 
-                color = Color(0xFF55FF55),
+                color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                 fontFamily = MinecraftFontFamily,
 
@@ -6973,11 +6775,11 @@ private fun GamepadSettingsTab(
 
                     .clip(RoundedCornerShape(2.dp))
 
-                    .background(if (editGamepadKeyInGame) Color(0xFF3C8527) else Color(0xFF262628))
+                    .background(if (editGamepadKeyInGame) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f) else Color(0xFF262628))
 
                     .border(
 
-                        BorderStroke(1.dp, if (editGamepadKeyInGame) Color(0xFF55FF55) else Color(0xFF383838)),
+                        BorderStroke(1.dp, if (editGamepadKeyInGame) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)),
 
                         RoundedCornerShape(2.dp)
 
@@ -7017,11 +6819,11 @@ private fun GamepadSettingsTab(
 
                     .clip(RoundedCornerShape(2.dp))
 
-                    .background(if (!editGamepadKeyInGame) Color(0xFF3C8527) else Color(0xFF262628))
+                    .background(if (!editGamepadKeyInGame) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f) else Color(0xFF262628))
 
                     .border(
 
-                        BorderStroke(1.dp, if (!editGamepadKeyInGame) Color(0xFF55FF55) else Color(0xFF383838)),
+                        BorderStroke(1.dp, if (!editGamepadKeyInGame) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)),
 
                         RoundedCornerShape(2.dp)
 
@@ -7157,7 +6959,7 @@ private fun GamepadSettingsTab(
 
                             text = boundNames,
 
-                            color = if (boundCodes.isNotEmpty()) Color(0xFF55FF55) else Color(0xFF888888),
+                            color = if (boundCodes.isNotEmpty()) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF888888),
 
                             fontFamily = MinecraftFontFamily,
 
@@ -7246,7 +7048,7 @@ private fun KeyboardMouseSettingsTab(
                 onCheckedChange = onPhysicalMouseModeChange,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
                     uncheckedThumbColor = Color(0xFF888888),
                     uncheckedTrackColor = Color(0xFF333333)
                 )
@@ -7260,15 +7062,15 @@ private fun KeyboardMouseSettingsTab(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("Mouse Pointer Sensitivity", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
-                Text("${mouseCaptureSensitivity.toInt()}%", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 12.sp)
+                Text("${mouseCaptureSensitivity.toInt()}%", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
             }
             Slider(
                 value = mouseCaptureSensitivity,
                 onValueChange = onMouseCaptureSensitivityChange,
                 valueRange = 25f..300f,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF55FF55),
-                    activeTrackColor = Color(0xFF3C8527),
+                    thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
+                    activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
                     inactiveTrackColor = Color(0xFF333333)
                 )
             )
@@ -7289,7 +7091,7 @@ private fun KeyboardMouseSettingsTab(
                 onCheckedChange = onHideMouseChange,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
                     uncheckedThumbColor = Color(0xFF888888),
                     uncheckedTrackColor = Color(0xFF333333)
                 )
@@ -7311,7 +7113,7 @@ private fun KeyboardMouseSettingsTab(
                 onCheckedChange = onEnableMouseClickChange,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
                     uncheckedThumbColor = Color(0xFF888888),
                     uncheckedTrackColor = Color(0xFF333333)
                 )
@@ -7325,15 +7127,15 @@ private fun KeyboardMouseSettingsTab(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("Cursor Size", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
-                Text("${mouseSize} dp", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 12.sp)
+                Text("${mouseSize} dp", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
             }
             Slider(
                 value = mouseSize.toFloat(),
                 onValueChange = { onMouseSizeChange(it.toInt()) },
                 valueRange = 12f..48f,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF55FF55),
-                    activeTrackColor = Color(0xFF3C8527),
+                    thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
+                    activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
                     inactiveTrackColor = Color(0xFF333333)
                 )
             )
@@ -7582,12 +7384,12 @@ private fun KeyboardMouseSettingsTab(
                                     .wrapContentWidth()
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(Color(0xFF1C3A24))
-                                    .border(BorderStroke(1.dp, Color(0xFF55FF55)), RoundedCornerShape(4.dp))
+                                    .border(BorderStroke(1.dp, com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent), RoundedCornerShape(4.dp))
                                     .padding(horizontal = 8.dp, vertical = 4.dp)
                             ) {
                                 Text(
                                     text = selectedLabel,
-                                    color = Color(0xFF55FF55),
+                                    color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
                                     fontFamily = MinecraftFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
@@ -7604,7 +7406,7 @@ private fun KeyboardMouseSettingsTab(
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(if (isListening) Color(0xFF2E7D32) else Color(0xFF25262F))
                                 .border(
-                                    BorderStroke(1.dp, if (isListening) Color(0xFF55FF55) else Color(0xFF3E4050)),
+                                    BorderStroke(1.dp, if (isListening) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF3E4050)),
                                     RoundedCornerShape(4.dp)
                                 )
                                 .clickable { isListening = !isListening }
@@ -7613,7 +7415,7 @@ private fun KeyboardMouseSettingsTab(
                         ) {
                             Text(
                                 text = if (isListening) "⚡ LISTENING... Press Any Key or Mouse" else "🔍 AUTO DETECT (Hardware Key / Mouse)",
-                                color = if (isListening) Color.White else Color(0xFF55FF55),
+                                color = if (isListening) Color.White else com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
                                 fontFamily = MinecraftFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
@@ -7654,7 +7456,7 @@ private fun KeyboardMouseSettingsTab(
                                 )
                                 Text(
                                     text = if (isDropdownOpen) "▲" else "▼",
-                                    color = Color(0xFF55FF55),
+                                    color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
                                     fontFamily = MinecraftFontFamily,
                                     fontSize = 11.sp
                                 )
@@ -7687,7 +7489,7 @@ private fun KeyboardMouseSettingsTab(
                                                 .clip(RoundedCornerShape(3.dp))
                                                 .background(if (isChosen) Color(0xFF2E7D32) else Color(0xFF22242B))
                                                 .border(
-                                                    BorderStroke(1.dp, if (isChosen) Color(0xFF55FF55) else Color(0xFF353742)),
+                                                    BorderStroke(1.dp, if (isChosen) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF353742)),
                                                     RoundedCornerShape(3.dp)
                                                 )
                                                 .clickable { selectedCategory = cat }
@@ -7730,7 +7532,7 @@ private fun KeyboardMouseSettingsTab(
                                         ) {
                                             Text(
                                                 text = keyItem,
-                                                color = if (isSelected) Color(0xFF55FF55) else Color(0xFFCCCCCC),
+                                                color = if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFFCCCCCC),
                                                 fontFamily = MinecraftFontFamily,
                                                 fontSize = 11.sp,
                                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
@@ -7741,7 +7543,7 @@ private fun KeyboardMouseSettingsTab(
                                                 modifier = Modifier
                                                     .size(15.dp)
                                                     .border(
-                                                        BorderStroke(1.5.dp, if (isSelected) Color(0xFF55FF55) else Color(0xFF666670)),
+                                                        BorderStroke(1.5.dp, if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF666670)),
                                                         CircleShape
                                                     ),
                                                 contentAlignment = Alignment.Center
@@ -7751,7 +7553,7 @@ private fun KeyboardMouseSettingsTab(
                                                         modifier = Modifier
                                                             .size(7.dp)
                                                             .clip(CircleShape)
-                                                            .background(Color(0xFF55FF55))
+                                                            .background(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent)
                                                     )
                                                 }
                                             }
@@ -7812,7 +7614,7 @@ private fun KeyboardMouseSettingsTab(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = action, color = Color.White, fontFamily = MinecraftFontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                    Text(text = currentBound, color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 9.5.sp)
+                    Text(text = currentBound, color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 9.5.sp)
                 }
                 MinecraftButton(
                     onClick = {
@@ -7872,7 +7674,7 @@ private fun KeyboardMouseSettingsTab(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = action, color = Color.White, fontFamily = MinecraftFontFamily, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                    Text(text = currentBound, color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 9.5.sp)
+                    Text(text = currentBound, color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 9.5.sp)
                 }
                 MinecraftButton(
                     onClick = {
@@ -7950,7 +7752,7 @@ private fun ScreenRecordingSettingsTab(
                 onCheckedChange = onHudScreenCaptureToolsChange,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
                     uncheckedThumbColor = Color(0xFF888888),
                     uncheckedTrackColor = Color(0xFF333333)
                 )
@@ -7991,19 +7793,20 @@ private fun ScreenRecordingSettingsTab(
 
         val maxBitrate = if (isLowEnd) 12f else if (isMidRange) 20f else 35f
 
-        // Device Capability Badge
+        // Device Capability Badge (uses active Cubiq theme accent)
+        val recAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xFF1B231C))
-                .border(BorderStroke(1.dp, Color(0xFF2C4A2C)), RoundedCornerShape(3.dp))
+                .background(androidx.compose.ui.graphics.lerp(recAccent, Color(0xFF141416), 0.85f))
+                .border(BorderStroke(1.dp, recAccent.copy(alpha = 0.55f)), RoundedCornerShape(3.dp))
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = "⚡ Hardware Profile: ${totalRamGb}GB RAM (${if (isLowEnd) "Safe Low-End" else if (isMidRange) "Balanced Mid-Range" else "High-End Unlocked"}), max ${availableResolutions.last().second} @ ${availableFps.last().second}",
-                color = Color(0xFF77FF77),
+                color = androidx.compose.ui.graphics.lerp(recAccent, Color.White, 0.35f),
                 fontFamily = MinecraftFontFamily,
                 fontSize = 10.5.sp
             )
@@ -8020,8 +7823,8 @@ private fun ScreenRecordingSettingsTab(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(if (isSel) Color(0xFF3C8527) else Color(0xFF262628))
-                            .border(BorderStroke(1.dp, if (isSel) Color(0xFF55FF55) else Color(0xFF383838)), RoundedCornerShape(2.dp))
+                            .background(if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f) else Color(0xFF262628))
+                            .border(BorderStroke(1.dp, if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)), RoundedCornerShape(2.dp))
                             .clickable { onRecordResolutionChange(resKey) }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
@@ -8043,8 +7846,8 @@ private fun ScreenRecordingSettingsTab(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(if (isSel) Color(0xFF3C8527) else Color(0xFF262628))
-                            .border(BorderStroke(1.dp, if (isSel) Color(0xFF55FF55) else Color(0xFF383838)), RoundedCornerShape(2.dp))
+                            .background(if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f) else Color(0xFF262628))
+                            .border(BorderStroke(1.dp, if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)), RoundedCornerShape(2.dp))
                             .clickable { onRecordFpsChange(fpsVal) }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
@@ -8062,15 +7865,15 @@ private fun ScreenRecordingSettingsTab(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("Video Bitrate", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
-                Text("${recordBitrate} Mbps", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 12.sp)
+                Text("${recordBitrate} Mbps", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
             }
             Slider(
                 value = recordBitrate.toFloat().coerceIn(2f, maxBitrate),
                 onValueChange = { onRecordBitrateChange(it.toInt()) },
                 valueRange = 2f..maxBitrate,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF55FF55),
-                    activeTrackColor = Color(0xFF3C8527),
+                    thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
+                    activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
                     inactiveTrackColor = Color(0xFF333333)
                 )
             )
@@ -8088,8 +7891,8 @@ private fun ScreenRecordingSettingsTab(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(if (isSel) Color(0xFF3C8527) else Color(0xFF262628))
-                            .border(BorderStroke(1.dp, if (isSel) Color(0xFF55FF55) else Color(0xFF383838)), RoundedCornerShape(2.dp))
+                            .background(if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f) else Color(0xFF262628))
+                            .border(BorderStroke(1.dp, if (isSel) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)), RoundedCornerShape(2.dp))
                             .clickable { onRecordAudioSourceChange(srcKey) }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
@@ -8115,7 +7918,7 @@ private fun ScreenRecordingSettingsTab(
                 onCheckedChange = onHudCaptureSoundChange,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
                     uncheckedThumbColor = Color(0xFF888888),
                     uncheckedTrackColor = Color(0xFF333333)
                 )
@@ -8137,7 +7940,7 @@ private fun ScreenRecordingSettingsTab(
                 onCheckedChange = onHudSaveToGalleryChange,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
                     uncheckedThumbColor = Color(0xFF888888),
                     uncheckedTrackColor = Color(0xFF333333)
                 )
@@ -8159,7 +7962,7 @@ private fun ScreenRecordingSettingsTab(
                 onCheckedChange = onHudShowRecordTimerChange,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
-                    checkedTrackColor = Color(0xFF3C8527),
+                    checkedTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
                     uncheckedThumbColor = Color(0xFF888888),
                     uncheckedTrackColor = Color(0xFF333333)
                 )
@@ -8326,13 +8129,13 @@ private fun JavaSettingsTab(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(3.dp))
-                        .background(Color(0xFF2E6930))
+                        .background(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.25f))
                         .clickable { importJreLauncher.launch("*/*") }
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
                         "+ IMPORT JRE",
-                        color = Color(0xFF55FF55),
+                        color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
                         fontFamily = MinecraftFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 9.sp,
@@ -8370,7 +8173,7 @@ private fun JavaSettingsTab(
 
                 text = "Unpacking and registering runtime archive...",
 
-                color = Color(0xFF55FF55),
+                color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                 fontFamily = MinecraftFontFamily,
 
@@ -8416,11 +8219,11 @@ private fun JavaSettingsTab(
 
                         .clip(RoundedCornerShape(2.dp))
 
-                        .background(if (isSelected) Color(0xFF263820) else Color(0xFF242426))
+                        .background(if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.14f) else Color(0xFF242426))
 
                         .border(
 
-                            BorderStroke(1.dp, if (isSelected) Color(0xFF55FF55) else Color(0xFF383838)),
+                            BorderStroke(1.dp, if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)),
 
                             RoundedCornerShape(2.dp)
 
@@ -8450,7 +8253,7 @@ private fun JavaSettingsTab(
 
                             text = rt.name,
 
-                            color = if (isSelected) Color(0xFF55FF55) else Color.White,
+                            color = if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color.White,
 
                             fontFamily = MinecraftFontFamily,
 
@@ -8478,7 +8281,7 @@ private fun JavaSettingsTab(
 
                     if (isSelected) {
 
-                        Text("ACTIVE", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text("ACTIVE", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold)
 
                     }
 
@@ -8598,7 +8401,7 @@ private fun LayoutsSettingsTab(
 
                 Text("Virtual Controls Opacity", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
-                Text("${controlsOpacity}%", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 12.sp)
+                Text("${controlsOpacity}%", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
 
             }
 
@@ -8618,9 +8421,9 @@ private fun LayoutsSettingsTab(
 
                 colors = SliderDefaults.colors(
 
-                    thumbColor = Color(0xFF55FF55),
+                    thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
-                    activeTrackColor = Color(0xFF3C8527),
+                    activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
 
                     inactiveTrackColor = Color(0xFF333333)
 
@@ -8641,7 +8444,7 @@ private fun LayoutsSettingsTab(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("Overall Controls Button Size", color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
-                Text("${controlsButtonScale}%", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 12.sp)
+                Text("${controlsButtonScale}%", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 12.sp)
             }
 
             Slider(
@@ -8652,8 +8455,8 @@ private fun LayoutsSettingsTab(
                 },
                 valueRange = 50f..200f,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF55FF55),
-                    activeTrackColor = Color(0xFF3C8527),
+                    thumbColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
+                    activeTrackColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f),
                     inactiveTrackColor = Color(0xFF333333)
                 )
             )
@@ -8785,7 +8588,7 @@ private fun LayoutsSettingsTab(
                     data.file.name == "zalith_1_layout.json" -> "Zalith Launcher 1 Controls"
                     data.file.name == "zalith_2_layout.json" -> "Zalith Launcher 2 Controls"
                     data.file.name == "pocket_edition_layout.json" -> "Pocket Edition Controls"
-                    data.isSupport && data.controlLayout.info.name.translate(locale).isNotBlank() -> data.controlLayout.info.name.translate(locale)
+                    data.isSupport && data.controlLayout.info.name.translate(locale).isNotBlank() && !data.controlLayout.info.name.translate(locale).equals("null", ignoreCase = true) -> data.controlLayout.info.name.translate(locale)
                     else -> data.file.name.removeSuffix(".json").replace("_", " ")
                 }
 
@@ -8801,11 +8604,11 @@ private fun LayoutsSettingsTab(
 
                         .clip(RoundedCornerShape(3.dp))
 
-                        .background(if (isSelected) Color(0xFF263820) else Color(0xFF242426))
+                        .background(if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.14f) else Color(0xFF242426))
 
                         .border(
 
-                            BorderStroke(1.dp, if (isSelected) Color(0xFF55FF55) else Color(0xFF383838)),
+                            BorderStroke(1.dp, if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)),
 
                             RoundedCornerShape(3.dp)
 
@@ -8835,7 +8638,7 @@ private fun LayoutsSettingsTab(
 
                             text = layoutName,
 
-                            color = if (isSelected) Color(0xFF55FF55) else Color.White,
+                            color = if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color.White,
 
                             fontFamily = MinecraftFontFamily,
 
@@ -8871,7 +8674,7 @@ private fun LayoutsSettingsTab(
 
                         if (isSelected) {
 
-                            Text("ACTIVE", color = Color(0xFF55FF55), fontFamily = MinecraftFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text("ACTIVE", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontFamily = MinecraftFontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold)
 
                         }
 
@@ -8989,9 +8792,9 @@ private fun AboutSettingsTab(backStackViewModel: com.movtery.zalithlauncher.view
 
         Text(
 
-            text = "v1.2.0 (Release)",
+            text = "v1.2.1 (Release)",
 
-            color = Color(0xFF55FF55),
+            color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
             fontFamily = MinecraftFontFamily,
 
@@ -9095,9 +8898,9 @@ private fun AboutSettingsTab(backStackViewModel: com.movtery.zalithlauncher.view
 
                 Text(
 
-                    text = "WHAT'S NEW IN v1.2.0",
+                    text = "WHAT'S NEW IN v1.2.1",
 
-                    color = Color(0xFF55FF55),
+                    color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                     fontFamily = MinecraftFontFamily,
 
@@ -9108,16 +8911,10 @@ private fun AboutSettingsTab(backStackViewModel: com.movtery.zalithlauncher.view
                 )
 
                 val changes = listOf(
-                    "Java Edition Native Linker Fix: Resolved java.library.path and Pojav library loader to include DIR_NATIVE_LIB (libpojavexec.so & libSDL3.so), eliminating UnsatisfiedLinkError crashes on Minecraft 26.3 and all Java editions",
-                    "Rust Minecraft (Horizon) Working Directory Fix: Configured process working directory and HOME/HORIZON_HOME environment variables, permanently fixing (os error 2) resource preparation error",
-                    "Universal ZL1 Gyroscope Engine: Default across all control layouts (ZL1, ZL2, Mojo, Pocket Edition) using rotation vector matrix fusion and authentic pointer positioning",
-                    "Zalith Launcher 1 (ZL1) Controls: Restored ZL1 controls layout template for layout creation and switching alongside ZL2, Mojo, and Pocket Edition",
-                    "Keyboard & Mouse Remap Popup: Dedicated 1-tap Remap Buttons & Keys card with hardware key/button detection and categorized action chips",
-                    "Portrait Mode System Bars: Fixed full screen bug in portrait mode, restoring Android status bar and bottom gestural hint bar",
-                    "Landscape Ely.by Login Dialog: Compact layout with soft keyboard padding; Back button now dismisses the keyboard instead of closing the popup",
-                    "Custom Mouse Cursor Packs: Built-in Classic, Modern Obsidian, Crosshair, Bedrock Arrow, Emerald, and Custom Imported .png/.zip packs",
-                    "Authentic Mojo Launcher Controls: Full Java engine, ControlLayout, drawer buttons, and HSV color picker",
-                    "In-game Floating Screen Recorder & Screenshot HUD: Direct storage export to Movies/Cubiq and Pictures/Cubiq"
+                    "Festive Christmas Lights & Santa Spotlight: Pixel garland bulbs & snowfall layer, warm Santa spotlight lighting across backdrops, sleek Merry Christmas setup header, and instant Cubiq Reimagined / PC Classic / Obsidian theme switching",
+                    "3D Outer Gear, Masks & Community Wardrobe: Cutout skin masking hides inner limbs under outer armor/outfits, crisp extruded 3D voxel silhouettes for hats/wings/ears/glasses & grounded companion pets, plus Community Skins & Capes loaded below Cubiq picks",
+                    "Authentic Minecraft Audio & UI Clicks: Genuine Minecraft OST stations, working Natural Minecraft click sound & Mojang note-block sound packs (Xylobone, Bit, Pop)",
+                    "Uniform Lobby, Sidebar & Persistent Pages: Zero-scroll compact sidebar with custom pixel icons, uniform 4-card Lobby Mode, active Cubiq ID profile sync, themed Download Hub with full scrolling, saved Settings position & Cubiq Edition tweaks"
                 )
 
                 changes.forEach { item ->
@@ -9130,7 +8927,7 @@ private fun AboutSettingsTab(backStackViewModel: com.movtery.zalithlauncher.view
 
                     ) {
 
-                        Text("•", color = Color(0xFF55FF55), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("•", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
 
                         Text(item, color = Color(0xFFCCCCCC), fontFamily = MinecraftFontFamily, fontSize = 10.sp, lineHeight = 13.5.sp)
 

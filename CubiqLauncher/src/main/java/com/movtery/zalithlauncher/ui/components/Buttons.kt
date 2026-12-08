@@ -87,11 +87,11 @@ fun ScalingActionButton(
     enabled: Boolean = true,
     shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(3.dp),
     colors: ButtonColors = ButtonDefaults.buttonColors(
-        containerColor = Color(0xFF2E8540),
-        contentColor = Color.White
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary
     ),
     elevation: ButtonElevation? = ButtonDefaults.buttonElevation(),
-    border: BorderStroke? = BorderStroke(1.dp, Color(0xFF388E3C)),
+    border: BorderStroke? = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
     contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     content: @Composable RowScope.() -> Unit
 ) {
@@ -136,11 +136,13 @@ fun MarqueeText(
     textAlign: TextAlign? = null
 ) {
     Text(
-        modifier = modifier.basicMarquee(Int.MAX_VALUE),
+        modifier = modifier,
         text = text,
         color = color,
         style = style,
-        maxLines = 1,
+        maxLines = 3,
+        softWrap = true,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         textAlign = textAlign
     )
 }

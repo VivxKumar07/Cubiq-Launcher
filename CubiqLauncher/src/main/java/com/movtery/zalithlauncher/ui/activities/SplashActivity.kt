@@ -73,8 +73,19 @@ class SplashActivity : BaseAppCompatActivity() {
     private val backStackViewModel: SplashBackStackViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
+        splashScreen.setOnExitAnimationListener { provider -> provider.remove() }
         super.onCreate(savedInstanceState)
+
+        val savedOrientation = AllSettings.launcherOrientationLock.getValue()
+        if (savedOrientation == "portrait") {
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+
+        com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.init(this)
+        com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.init(this)
 
         initUnpackItems()
         checkAllTask()
@@ -227,6 +238,10 @@ class SplashActivity : BaseAppCompatActivity() {
     }
 
     private fun finishSplash() {
+        if (tryDirectShortcutLaunch()) {
+            return
+        }
+
         val import = pendingImportIntent
             ?.takeIf { isImportIntent(it) && !isLauncherIntent(it) }
             ?: intent.takeIf { isImportIntent(it) && !isLauncherIntent(it) }
@@ -251,8 +266,27 @@ class SplashActivity : BaseAppCompatActivity() {
             }
         }
 
+        if (tryDirectShortcutLaunch()) {
+            return true
+        }
+
         swapToMain()
         return true
+    }
+
+    private fun tryDirectShortcutLaunch(): Boolean {
+        if (intent.getBooleanExtra("EXTRA_DIRECT_LAUNCH_RUST", false) &&
+            com.movtery.zalithlauncher.game.horizon.HorizonManager.isInstalled(this)
+        ) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                com.movtery.zalithlauncher.game.horizon.HorizonManager.launchHorizon(this@SplashActivity)
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    finish()
+                }
+            }
+            return true
+        }
+        return false
     }
 
     private fun swapToMain() {
@@ -266,6 +300,8 @@ class SplashActivity : BaseAppCompatActivity() {
             }
         }
         startActivity(forward)
+        @Suppress("DEPRECATION")
+        overridePendingTransition(0, 0)
         finish()
     }
 

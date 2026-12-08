@@ -100,7 +100,7 @@ private fun NavigationUI(
             backStack = backStack,
             modifier = modifier,
             transitionSpec = rememberTransitionSpec(),
-            popTransitionSpec = rememberTransitionSpec(),
+            popTransitionSpec = rememberTransitionSpec(reverse = true),
             entryProvider = entryProvider {
                 entry<NormalNavKey.UnpackDeps> {
                     UnpackScreen(unpackItems, screenViewModel) {

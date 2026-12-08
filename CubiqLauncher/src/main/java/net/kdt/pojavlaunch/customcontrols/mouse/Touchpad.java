@@ -36,9 +36,13 @@ public class Touchpad extends View implements GrabListener, AbstractTouchpad {
 
     private void _enable() {
         setVisibility(VISIBLE);
-        int w = currentDisplayMetrics != null ? currentDisplayMetrics.widthPixels : getWidth();
-        int h = currentDisplayMetrics != null ? currentDisplayMetrics.heightPixels : getHeight();
-        placeMouseAt(w / 2f, h / 2f);
+        if (mMouseX <= 0f && mMouseY <= 0f) {
+            int w = currentDisplayMetrics != null ? currentDisplayMetrics.widthPixels : getWidth();
+            int h = currentDisplayMetrics != null ? currentDisplayMetrics.heightPixels : getHeight();
+            placeMouseAt(w / 2f, h / 2f);
+        } else {
+            invalidate();
+        }
     }
 
     private void _disable() {
@@ -47,9 +51,10 @@ public class Touchpad extends View implements GrabListener, AbstractTouchpad {
 
     public boolean switchState() {
         mDisplayState = !mDisplayState;
-        if (!CallbackBridge.isGrabbing()) {
-            if (mDisplayState) _enable();
-            else _disable();
+        if (mDisplayState) {
+            _enable();
+        } else {
+            _disable();
         }
         return mDisplayState;
     }
@@ -58,6 +63,12 @@ public class Touchpad extends View implements GrabListener, AbstractTouchpad {
         mMouseX = x;
         mMouseY = y;
         updateMousePosition();
+    }
+
+    public void setMousePositionSilently(float x, float y) {
+        mMouseX = x;
+        mMouseY = y;
+        invalidate();
     }
 
     private void sendMousePosition() {
@@ -111,7 +122,7 @@ public class Touchpad extends View implements GrabListener, AbstractTouchpad {
             if (mDisplayState && getVisibility() != VISIBLE) _enable();
             if (!mDisplayState && getVisibility() == VISIBLE) _disable();
         } else {
-            if (getVisibility() != View.GONE) _disable();
+            if (!mDisplayState && getVisibility() != View.GONE) _disable();
         }
     }
 

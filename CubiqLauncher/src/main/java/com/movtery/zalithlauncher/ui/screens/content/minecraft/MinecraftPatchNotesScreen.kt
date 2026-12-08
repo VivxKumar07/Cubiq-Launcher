@@ -169,6 +169,7 @@ fun MinecraftPatchNotesScreen(
                         showReleases = !showReleases
                     }
                 ) {
+                    val activeAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
                     Checkbox(
                         checked = showReleases,
                         onCheckedChange = {
@@ -176,7 +177,7 @@ fun MinecraftPatchNotesScreen(
                             showReleases = it
                         },
                         colors = CheckboxDefaults.colors(
-                            checkedColor = Color(0xFF3C8527),
+                            checkedColor = activeAccent,
                             checkmarkColor = Color.White,
                             uncheckedColor = Color(0xFF666666)
                         ),
@@ -201,6 +202,7 @@ fun MinecraftPatchNotesScreen(
                         showSnapshots = !showSnapshots
                     }
                 ) {
+                    val snapAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
                     Checkbox(
                         checked = showSnapshots,
                         onCheckedChange = {
@@ -208,7 +210,7 @@ fun MinecraftPatchNotesScreen(
                             showSnapshots = it
                         },
                         colors = CheckboxDefaults.colors(
-                            checkedColor = Color(0xFF3C8527),
+                            checkedColor = snapAccent,
                             checkmarkColor = Color.White,
                             uncheckedColor = Color(0xFF666666)
                         ),
@@ -226,41 +228,28 @@ fun MinecraftPatchNotesScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Patch Notes 2-Column Grid with Visible Scrollbar
-            val patchScrollState = rememberScrollState()
-            Column(
+            // Lazy Patch Notes 2-Column Grid (composes only visible items)
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScrollWithBar(patchScrollState),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val chunkedNotes = remember(filteredNotes) { filteredNotes.chunked(2) }
-                chunkedNotes.forEach { rowNotes ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        rowNotes.forEach { note ->
-                            Box(modifier = Modifier.weight(1f)) {
-                                PatchNoteGridCard(
-                                    note = note,
-                                    onClick = {
-                                        com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-                                        viewingNote = note
-                                        if (!note.contentPath.isNullOrBlank()) {
-                                            MinecraftOfficialContentManager.fetchDetailedPatchNote(note)
-                                        }
-                                    }
-                                )
+                items(filteredNotes, key = { "${it.version}:${it.title}" }) { note ->
+                    PatchNoteGridCard(
+                        note = note,
+                        onClick = {
+                            com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                            viewingNote = note
+                            if (!note.contentPath.isNullOrBlank()) {
+                                MinecraftOfficialContentManager.fetchDetailedPatchNote(note)
                             }
                         }
-                        if (rowNotes.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
+                    )
                 }
-                Spacer(modifier = Modifier.height(14.dp))
             }
         }
 

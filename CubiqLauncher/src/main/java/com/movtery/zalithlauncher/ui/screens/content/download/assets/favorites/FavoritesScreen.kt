@@ -215,22 +215,19 @@ fun FavoritesScreen(
             viewModel.onScreenEntered()
         }
 
-        Column(modifier = Modifier.fillMaxSize()) {
-            FavoritesFilter(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                viewModel = viewModel
-            )
-
-            FavoritesContent(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                viewModel = viewModel,
-                swapToDownload = swapToDownload
-            )
-        }
+        FavoritesContent(
+            modifier = Modifier.fillMaxSize(),
+            viewModel = viewModel,
+            filterHeader = {
+                FavoritesFilter(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    viewModel = viewModel
+                )
+            },
+            swapToDownload = swapToDownload
+        )
     }
 }
 
@@ -239,6 +236,7 @@ fun FavoritesScreen(
 private fun FavoritesContent(
     modifier: Modifier = Modifier,
     viewModel: FavoritesScreenViewModel,
+    filterHeader: @Composable () -> Unit = {},
     swapToDownload: (Platform, PlatformClasses, projectId: String, iconUrl: String?) -> Unit
 ) {
     val repositoryLoaded = FavoriteProjectsRepository.initialized
@@ -317,6 +315,9 @@ private fun FavoritesContent(
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                item(key = "favorites_filter_header") {
+                    filterHeader()
+                }
                 val entries = viewModel.items
                 if (entries.isEmpty()) {
                     //过滤后无结果
@@ -476,6 +477,9 @@ private fun FavoritesFilter(
                 shape = RoundedCornerShape(3.dp)
             )
 
+            val favAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
+            val favAccentBtn = androidx.compose.ui.graphics.lerp(favAccent, Color.Black, 0.42f)
+
             // Horizontal Platform & Sort Toggles Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -490,9 +494,9 @@ private fun FavoritesFilter(
                             .weight(1f)
                             .height(28.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(if (isSel) Color(0xFF3C8527) else Color(0xFF262628))
+                            .background(if (isSel) favAccentBtn else Color(0xFF262628))
                             .border(
-                                BorderStroke(1.dp, if (isSel) Color(0xFF55FF55) else Color(0xFF383838)),
+                                BorderStroke(1.dp, if (isSel) favAccent else Color(0xFF383838)),
                                 RoundedCornerShape(2.dp)
                             )
                             .clickable { viewModel.platformFilter = p },
@@ -517,9 +521,9 @@ private fun FavoritesFilter(
                             .weight(0.9f)
                             .height(28.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(if (isSel) Color(0xFF3C8527) else Color(0xFF262628))
+                            .background(if (isSel) favAccentBtn else Color(0xFF262628))
                             .border(
-                                BorderStroke(1.dp, if (isSel) Color(0xFF55FF55) else Color(0xFF383838)),
+                                BorderStroke(1.dp, if (isSel) favAccent else Color(0xFF383838)),
                                 RoundedCornerShape(2.dp)
                             )
                             .clickable { viewModel.sortBy = s },
@@ -556,9 +560,9 @@ private fun FavoritesFilter(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(if (isSel) Color(0xFF3C8527) else Color(0xFF262628))
+                                .background(if (isSel) favAccentBtn else Color(0xFF262628))
                                 .border(
-                                    BorderStroke(1.dp, if (isSel) Color(0xFF55FF55) else Color(0xFF383838)),
+                                    BorderStroke(1.dp, if (isSel) favAccent else Color(0xFF383838)),
                                     RoundedCornerShape(2.dp)
                                 )
                                 .clickable {

@@ -220,13 +220,14 @@ fun MinecraftInstallationsScreen(
 
 
     Box(
-
         modifier = Modifier
-
             .fillMaxSize()
-
-            .background(Color(0xFF141414))
-
+            .background(
+                if (com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.backdrop !=
+                    com.movtery.zalithlauncher.ui.theme.StageBackdrop.NONE ||
+                    com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.isSeasonalEnabled
+                ) Color(0x88141414) else Color(0xFF141414)
+            )
     ) {
 
         LazyColumn(
@@ -331,7 +332,7 @@ fun MinecraftInstallationsScreen(
 
                             text = "+",
 
-                            color = Color(0xFF4ADE80),
+                            color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                             fontFamily = MinecraftFontFamily,
 
@@ -457,7 +458,7 @@ fun MinecraftInstallationsScreen(
 
                                 1.dp,
 
-                                if (searchQuery.isNotEmpty()) Color(0xFF55FF55) else Color(0xFF383838)
+                                if (searchQuery.isNotEmpty()) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)
 
                             ),
 
@@ -499,7 +500,7 @@ fun MinecraftInstallationsScreen(
 
                             ),
 
-                            cursorBrush = SolidColor(Color(0xFF55FF55)),
+                            cursorBrush = SolidColor(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent),
 
                             decorationBox = { innerTextField ->
 
@@ -866,7 +867,7 @@ fun MinecraftInstallationsScreen(
 
                         text = "INSTALLATION READY",
 
-                        color = Color(0xFF55FF55),
+                        color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                         fontFamily = MinecraftFontFamily,
 
@@ -979,7 +980,7 @@ private fun InstallationFilterCheckbox(
 
             colors = CheckboxDefaults.colors(
 
-                checkedColor = Color(0xFF3C8527),
+                checkedColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                 checkmarkColor = Color.White,
 
@@ -1060,7 +1061,7 @@ private fun InstallationCardItem(
 
                     1.dp,
 
-                    if (isCurrent) Color(0xFF3C8527) else Color(0xFF2E3033)
+                    if (isCurrent) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF2E3033)
 
                 ),
 
@@ -1170,9 +1171,9 @@ private fun InstallationCardItem(
 
                             .clip(RoundedCornerShape(2.dp))
 
-                            .background(Color(0xFF1E3A1E))
+                            .background(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.16f))
 
-                            .border(BorderStroke(1.dp, Color(0xFF3C8527)), RoundedCornerShape(2.dp))
+                            .border(BorderStroke(1.dp, com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent), RoundedCornerShape(2.dp))
 
                             .padding(horizontal = 4.dp, vertical = 1.dp)
 
@@ -1182,7 +1183,7 @@ private fun InstallationCardItem(
 
                             text = "ACTIVE",
 
-                            color = Color(0xFF55FF55),
+                            color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                             fontFamily = MinecraftFontFamily,
 
@@ -1332,7 +1333,7 @@ private fun InstallationCardItem(
 
                             text = "Select as Active",
 
-                            color = Color(0xFF55FF55),
+                            color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                             fontFamily = MinecraftFontFamily
 
@@ -1570,7 +1571,7 @@ fun InstallationModsDialog(
 
                         text = "MANAGE MODS",
 
-                        color = Color(0xFF55FF55),
+                        color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                         fontFamily = MinecraftFontFamily,
 
@@ -1682,7 +1683,7 @@ fun InstallationModsDialog(
 
                             ),
 
-                            cursorBrush = SolidColor(Color(0xFF55FF55)),
+                            cursorBrush = SolidColor(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent),
 
                             singleLine = true,
 
@@ -1848,7 +1849,7 @@ fun InstallationModsDialog(
 
                                     .background(if (isEnabled) Color(0xFF25272B) else Color(0xFF1B1B1C))
 
-                                    .border(1.dp, if (isEnabled) Color(0xFF3C8527) else Color(0xFF333333), RoundedCornerShape(2.dp))
+                                    .border(1.dp, if (isEnabled) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF333333), RoundedCornerShape(2.dp))
 
                                     .clickable {
 
@@ -1884,7 +1885,7 @@ fun InstallationModsDialog(
 
                                     colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(
 
-                                        if (isEnabled) Color(0xFF55FF55) else Color(0xFF777777)
+                                        if (isEnabled) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF777777)
 
                                     )
 
@@ -1916,7 +1917,7 @@ fun InstallationModsDialog(
 
                                         text = if (isEnabled) ".jar (ACTIVE)" else ".jar.disabled (INACTIVE)",
 
-                                        color = if (isEnabled) Color(0xFF55FF55) else Color(0xFFFF5555),
+                                        color = if (isEnabled) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFFFF5555),
 
                                         fontFamily = MinecraftFontFamily,
 
@@ -1950,7 +1951,7 @@ fun InstallationModsDialog(
 
                                     colors = CheckboxDefaults.colors(
 
-                                        checkedColor = Color(0xFF3C8527),
+                                        checkedColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                                         checkmarkColor = Color.White,
 
@@ -2276,7 +2277,7 @@ private fun NewInstallationDialog(
 
                                         if (isSelected) 2.dp else 1.dp,
 
-                                        if (isSelected) Color(0xFF55FF55) else Color(0xFF383838)
+                                        if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF383838)
 
                                     ),
 
@@ -2362,7 +2363,7 @@ private fun NewInstallationDialog(
 
                         ),
 
-                        cursorBrush = SolidColor(Color(0xFF55FF55)),
+                        cursorBrush = SolidColor(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent),
 
                         decorationBox = { innerTextField ->
 
@@ -2434,7 +2435,7 @@ private fun NewInstallationDialog(
 
                         text = "Minecraft $selectedVersion",
 
-                        color = Color(0xFF55FF55),
+                        color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
                         fontFamily = MinecraftFontFamily,
 
@@ -2522,7 +2523,7 @@ private fun NewInstallationDialog(
 
                                 ),
 
-                                cursorBrush = SolidColor(Color(0xFF55FF55)),
+                                cursorBrush = SolidColor(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent),
 
                                 decorationBox = { innerTextField ->
 
@@ -2574,7 +2575,7 @@ private fun NewInstallationDialog(
 
                                     .clip(RoundedCornerShape(2.dp))
 
-                                    .background(if (filterOnlyReleases) Color(0xFF3C8527) else Color(0xFF28282A))
+                                    .background(if (filterOnlyReleases) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f) else Color(0xFF28282A))
 
                                     .clickable { filterOnlyReleases = true }
 
@@ -2596,7 +2597,7 @@ private fun NewInstallationDialog(
 
                                     .clip(RoundedCornerShape(2.dp))
 
-                                    .background(if (!filterOnlyReleases) Color(0xFF3C8527) else Color(0xFF28282A))
+                                    .background(if (!filterOnlyReleases) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.85f) else Color(0xFF28282A))
 
                                     .clickable { filterOnlyReleases = false }
 
@@ -2640,7 +2641,7 @@ private fun NewInstallationDialog(
 
                                         .clip(RoundedCornerShape(2.dp))
 
-                                        .background(if (isSelected) Color(0xFF263820) else Color(0xFF202022))
+                                        .background(if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.16f) else Color(0xFF202022))
 
                                         .border(
 
@@ -2648,7 +2649,7 @@ private fun NewInstallationDialog(
 
                                                 1.dp,
 
-                                                if (isSelected) Color(0xFF55FF55) else Color(0xFF303030)
+                                                if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF303030)
 
                                             ),
 
@@ -2676,7 +2677,7 @@ private fun NewInstallationDialog(
 
                                         text = ver.id,
 
-                                        color = if (isSelected) Color(0xFF55FF55) else Color.White,
+                                        color = if (isSelected) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color.White,
 
                                         fontFamily = MinecraftFontFamily,
 
@@ -2766,7 +2767,7 @@ private fun NewInstallationDialog(
 
                                             when {
 
-                                                isSelected -> Color(0xFF3C8527)
+                                                isSelected -> com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.78f)
 
                                                 !isSupported -> Color(0xFF1B1B1D)
 
@@ -2784,7 +2785,7 @@ private fun NewInstallationDialog(
 
                                                 when {
 
-                                                    isSelected -> Color(0xFF55FF55)
+                                                    isSelected -> com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
 
                                                     !isSupported -> Color(0xFF252528)
 

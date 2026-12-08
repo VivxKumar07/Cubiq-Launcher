@@ -8,9 +8,9 @@
     </style>
     <style name="AppTheme.SplashScreen" parent="@style/Theme.SplashScreen">
         <item name="postSplashScreenTheme">@style/AppTheme.CubiqLauncher</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_launcher</item>
-        <item name="windowSplashScreenBackground">#141414</item>
-        <item name="windowSplashScreenAnimationDuration">200</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_transparent</item>
+        <item name="windowSplashScreenBackground">#0A0B0E</item>
+        <item name="windowSplashScreenAnimationDuration">0</item>
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:windowFullscreen">false</item>

@@ -57,6 +57,7 @@ fun FloatingBall(
     isPocketEdition: Boolean = false,
     onSavePos: () -> Unit = {},
     onClick: () -> Unit = {},
+    onLongClick: () -> Unit = {},
     alpha: Float = 1f,
     color: Color = Color.Black.copy(alpha = 0.25f),
     contentColor: Color = Color.White.copy(alpha = 0.95f),
@@ -66,6 +67,7 @@ fun FloatingBall(
     var ballSize by remember { mutableStateOf(IntSize.Zero) }
     val currentPosition by rememberUpdatedState(position)
     val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
     val currentOnSavePos by rememberUpdatedState(onSavePos)
 
     //在首次启动时，将悬浮球放到顶部居右（暂停按钮右侧，与所有控制风格一致）
@@ -115,6 +117,7 @@ fun FloatingBall(
                         val down = awaitFirstDown(requireUnconsumed = false)
 
                         val startPosition = down.position
+                        val downTimeMs = System.currentTimeMillis()
                         var isDragging = false
 
                         val clampedX = currentPosition.x
@@ -149,19 +152,22 @@ fun FloatingBall(
                             change.consume()
                         }
 
-                        val upConsumed = if (completed) {
-                            //复核抬起事件是否已被上层消费
-                            awaitPointerEvent(PointerEventPass.Final)
-                                .changes.firstOrNull { it.id == down.id }?.isConsumed ?: true
-                        } else {
-                            true
-                        }
-                        if (!upConsumed) {
+                        val elapsedMs = System.currentTimeMillis() - downTimeMs
+                        if (completed) {
                             if (isDragging) {
                                 currentOnSavePos()
+                            } else if (elapsedMs >= viewConfiguration.longPressTimeoutMillis) {
+                                currentOnLongClick()
                             } else {
-                                //非拖动事件，判定为一次点击
                                 currentOnClick()
+                            }
+                        } else {
+                            if (!isDragging) {
+                                if (elapsedMs >= viewConfiguration.longPressTimeoutMillis) {
+                                    currentOnLongClick()
+                                } else {
+                                    currentOnClick()
+                                }
                             }
                         }
                     }

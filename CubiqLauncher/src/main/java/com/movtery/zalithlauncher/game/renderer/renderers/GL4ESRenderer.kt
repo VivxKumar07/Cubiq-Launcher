@@ -43,6 +43,12 @@ object GL4ESRenderer : RendererInterface {
             put("LIBGL_NOERROR", "1")
             put("LIBGL_NOINTOVLHACK", "1")
             put("LIBGL_NORMALIZE", "1")
+            put("LIBGL_USEVBO", "1")
+            put("LIBGL_BATCH", "1")
+            put("LIBGL_DEFAULT_VAO", "1")
+            put("LIBGL_NOTEXRECT", "1")
+            put("LIBGL_NOBANNER", "1")
+            put("LIBGL_STREAM_MERGE", "1")
         }
     }
 

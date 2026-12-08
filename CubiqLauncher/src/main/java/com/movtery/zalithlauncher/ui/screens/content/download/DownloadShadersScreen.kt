@@ -103,7 +103,7 @@ fun DownloadShadersScreen(
                 rememberViewModelStoreNavEntryDecorator()
             ),
             transitionSpec = rememberTransitionSpec(),
-            popTransitionSpec = rememberTransitionSpec(),
+            popTransitionSpec = rememberTransitionSpec(reverse = true),
             entryProvider = entryProvider {
                 entry<NormalNavKey.SearchShaders> {
                     SearchShadersScreen(

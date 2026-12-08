@@ -336,12 +336,9 @@ fun MousePointer(
         value = withContext(Dispatchers.IO) { mouseFile?.exists() == true }
     }
     val activePack = AllSettings.customCursorPack.state
+    val preset = remember(activePack) { CursorStylePreset.fromId(activePack) }
     val defaultRes = when (cursorShape) {
-        CursorShape.Arrow -> when (activePack) {
-            "Precision Crosshair" -> R.drawable.img_mouse_pointer_crosshair
-            "Bedrock Arrow" -> R.drawable.ic_highlight_mouse_cursor
-            else -> R.drawable.img_mouse_pointer_arrow
-        }
+        CursorShape.Arrow -> preset.arrowDrawableRes
         CursorShape.IBeam -> R.drawable.img_mouse_pointer_ibeam
         CursorShape.Hand -> R.drawable.img_mouse_pointer_link
         CursorShape.CrossHair -> R.drawable.img_mouse_pointer_crosshair
@@ -351,17 +348,7 @@ fun MousePointer(
         CursorShape.NotAllowed -> R.drawable.img_mouse_pointer_not_allowed
     }
 
-    val colorFilter = when (activePack) {
-        "Chroma Emerald" -> androidx.compose.ui.graphics.ColorFilter.tint(
-            androidx.compose.ui.graphics.Color(0xFF55FF55),
-            androidx.compose.ui.graphics.BlendMode.SrcAtop
-        )
-        "Modern Obsidian" -> androidx.compose.ui.graphics.ColorFilter.tint(
-            androidx.compose.ui.graphics.Color(0xFF505260),
-            androidx.compose.ui.graphics.BlendMode.SrcAtop
-        )
-        else -> null
-    }
+    val colorFilter = if (fileExists && mouseFile != null) null else preset.toColorFilter()
 
     val model = remember(fileExists, triggerRefresh, cursorShape, activePack) {
         if (fileExists && mouseFile != null) mouseFile else defaultRes

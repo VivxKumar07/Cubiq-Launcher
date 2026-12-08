@@ -86,7 +86,7 @@ fun LegacyInGameDrawer(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0x55000000))
+            .background(Color.Transparent)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -159,6 +159,9 @@ private fun Zl1InGameDrawerContent(
     var doubleTapDisabled by remember { mutableStateOf(AllSettings.disableDoubleTap.state) }
     var showMemory by remember { mutableStateOf(AllSettings.showMemory.state) }
     var showFps by remember { mutableStateOf(AllSettings.showFPS.state) }
+    var showThermalHud by remember { mutableStateOf(AllSettings.showThermalHud.state) }
+    var showRecorderHud by remember { mutableStateOf(AllSettings.hudScreenCaptureTools.state) }
+    var showMenuButton by remember { mutableStateOf(AllSettings.showMenuBall.state) }
     var gyroEnabled by remember { mutableStateOf(AllSettings.gyroscopeControl.state) }
     var gyroSensitivity by remember { mutableFloatStateOf(AllSettings.gyroscopeSensitivity.state.toFloat()) }
     var gyroInvertX by remember { mutableStateOf(AllSettings.gyroscopeInvertX.state) }
@@ -172,7 +175,7 @@ private fun Zl1InGameDrawerContent(
     Column(
         modifier = Modifier
             .fillMaxHeight()
-            .width(272.dp)
+            .width(260.dp)
             .background(Color(0xFA1D1E22), RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp))
             .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp))
             .clickable(
@@ -239,6 +242,30 @@ private fun Zl1InGameDrawerContent(
             ) {
                 showFps = it
                 AllSettings.showFPS.save(it)
+            }
+
+            Zl1SwitchItem(
+                title = "Show Temp & Battery HUD",
+                checked = showThermalHud
+            ) {
+                showThermalHud = it
+                AllSettings.showThermalHud.save(it)
+            }
+
+            Zl1SwitchItem(
+                title = "Show Screen Recorder / HUD",
+                checked = showRecorderHud
+            ) {
+                showRecorderHud = it
+                AllSettings.hudScreenCaptureTools.save(it)
+            }
+
+            Zl1SwitchItem(
+                title = "Show Menu Button",
+                checked = showMenuButton
+            ) {
+                showMenuButton = it
+                AllSettings.showMenuBall.save(it)
             }
 
             // Resolution Scaling with live pixel preview
@@ -721,24 +748,18 @@ fun Zl1CustomMouseDialog(
     if (!visible) return
     val context = LocalContext.current
     val packs = remember {
-        listOf(
-            "Default Classic",
-            "Precision Crosshair",
-            "Bedrock Arrow",
-            "Chroma Emerald",
-            "Modern Obsidian"
-        )
+        com.movtery.zalithlauncher.ui.control.mouse.CursorStylePreset.entries.map { it.id }
     }
     var selected by remember(visible) { mutableStateOf(AllSettings.customCursorPack.state) }
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
-                .width(290.dp)
+                .width(300.dp)
                 .background(Color(0xFA1D1E22), RoundedCornerShape(14.dp))
                 .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(14.dp))
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
                 text = "Custom Virtual Mouse",
@@ -754,9 +775,7 @@ fun Zl1CustomMouseDialog(
                 ) {
                     selected = pack
                     AllSettings.customCursorPack.save(pack)
-                    if (pack == "Default Classic") {
-                        runCatching { com.movtery.zalithlauncher.ui.control.mouse.arrowPointerFile.delete() }
-                    }
+                    runCatching { com.movtery.zalithlauncher.ui.control.mouse.arrowPointerFile.delete() }
                     android.widget.Toast.makeText(context, "Cursor: $pack", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }

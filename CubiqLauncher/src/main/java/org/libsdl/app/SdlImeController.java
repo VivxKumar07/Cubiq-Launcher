@@ -153,10 +153,10 @@ final class SdlImeController {
             Log.i(TAG, "IME: native text input force-activated by " + source);
         }
 
-        // 自动弹出被关闭时延迟落编辑视图，但焦点落在隐藏编辑器上会让后续实体键盘输入触发软键盘
+        // 自动弹出被关闭时直接抑制软键盘，避免焦点落在编辑器上触发系统软键盘自动弹出
         boolean autoShow = source != Source.GAME || SdlBridge.getSdlImeAutoShowEnabled();
-        if (!autoShow && mEdit == null) {
-            Log.i(TAG, "IME: auto show suppressed by launcher setting, editor deferred");
+        if (!autoShow) {
+            Log.i(TAG, "IME: auto show suppressed by launcher setting");
             return;
         }
 

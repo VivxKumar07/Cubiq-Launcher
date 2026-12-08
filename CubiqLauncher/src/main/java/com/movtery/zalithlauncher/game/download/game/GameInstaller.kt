@@ -55,8 +55,10 @@ import com.movtery.zalithlauncher.game.path.getGameHome
 import com.movtery.zalithlauncher.game.path.getVersionsHome
 import com.movtery.zalithlauncher.game.version.download.BaseMinecraftDownloader
 import com.movtery.zalithlauncher.game.version.download.MinecraftDownloader
+import com.movtery.zalithlauncher.game.version.installed.MobileOptimizationPreset
 import com.movtery.zalithlauncher.game.version.installed.VersionConfig
 import com.movtery.zalithlauncher.game.version.installed.VersionFolders
+import com.movtery.zalithlauncher.setting.AllSettings
 import com.movtery.zalithlauncher.path.PathManager
 import com.movtery.zalithlauncher.ui.AndroidStringText
 import com.movtery.zalithlauncher.ui.androidText
@@ -367,6 +369,14 @@ class GameInstaller(
                             quiltFolder = pathConfig.quiltDir,
                             cleanroomFolder = pathConfig.cleanroomDir,
                             onComplete = {
+                                if (info.optimizeForMobile) {
+                                    val optDir = if (createIsolation || AllSettings.versionIsolation.getValue()) {
+                                        pathConfig.targetClientDir
+                                    } else {
+                                        targetGameFolder
+                                    }
+                                    MobileOptimizationPreset.applyToGameDir(context, optDir)
+                                }
                                 onInstalled(pathConfig.targetClientDir)
                                 targetClientDir = null
                             }
@@ -376,6 +386,14 @@ class GameInstaller(
                         createVanillaFilesCopyTask(
                             tempMinecraftDir = pathConfig.tempMinecraftDir,
                             onComplete = {
+                                if (info.optimizeForMobile) {
+                                    val optDir = if (AllSettings.versionIsolation.getValue()) {
+                                        pathConfig.targetClientDir
+                                    } else {
+                                        targetGameFolder
+                                    }
+                                    MobileOptimizationPreset.applyToGameDir(context, optDir)
+                                }
                                 onInstalled(pathConfig.targetClientDir)
                                 targetClientDir = null
                             }

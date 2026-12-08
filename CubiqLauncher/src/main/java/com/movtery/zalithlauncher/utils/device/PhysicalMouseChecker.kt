@@ -22,6 +22,9 @@ import android.app.Activity
 import android.content.Context
 import android.hardware.input.InputManager
 import android.view.InputDevice
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.movtery.zalithlauncher.utils.logging.Logger
 
 private const val TAG = "PhysicalMouseChecker"
@@ -33,54 +36,69 @@ object PhysicalMouseChecker {
     var physicalMouseConnected = false
         private set
 
+    var physicalMouseState by mutableStateOf(false)
+        private set
+
+    var externalKeyboardConnected by mutableStateOf(false)
+        private set
+
+    var externalGamepadConnected by mutableStateOf(false)
+        private set
+
+    val hasAnyExternalInput: Boolean
+        get() = physicalMouseState || externalKeyboardConnected || externalGamepadConnected
+
+    private fun refreshAllDevices() {
+        val ids = InputDevice.getDeviceIds()
+        var hasMouse = false
+        var hasKeyboard = false
+        var hasGamepad = false
+        for (id in ids) {
+            val device = InputDevice.getDevice(id) ?: continue
+            if (device.isVirtual) continue
+            val src = device.sources
+            if ((src and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
+                hasMouse = true
+            }
+            if ((src and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD &&
+                device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+            ) {
+                hasKeyboard = true
+            }
+            if ((src and InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD ||
+                (src and InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
+            ) {
+                hasGamepad = true
+            }
+        }
+        physicalMouseConnected = hasMouse
+        physicalMouseState = hasMouse
+        externalKeyboardConnected = hasKeyboard
+        externalGamepadConnected = hasGamepad
+    }
+
     fun initChecker(activity: Activity) {
-        //粗检测，因为启动软件前可能已经连接实体鼠标了
-        physicalMouseConnected = isPhysicalMouseConnected()
-        Logger.info(TAG, "Initialization complete, physical mouse connection status: $physicalMouseConnected")
+        refreshAllDevices()
+        Logger.info(
+            TAG,
+            "Init complete: mouse=$physicalMouseConnected, keyboard=$externalKeyboardConnected, gamepad=$externalGamepadConnected"
+        )
 
         val listener = object : InputManager.InputDeviceListener {
             override fun onInputDeviceAdded(deviceId: Int) {
-                if (deviceId.isMouseId()) {
-                    Logger.info(TAG, "Physical mouse connected, deviceId: $deviceId")
-                    physicalMouseConnected = true
-                }
+                refreshAllDevices()
             }
 
             override fun onInputDeviceRemoved(deviceId: Int) {
-                if (deviceId.isMouseId()) {
-                    Logger.info(TAG, "Physical mouse disconnected, deviceId: $deviceId")
-                    physicalMouseConnected = false
-                } else {
-                    physicalMouseConnected = isPhysicalMouseConnected()
-                    Logger.info(TAG, "Fallback check for physical mouse connection status: $physicalMouseConnected")
-                }
+                refreshAllDevices()
             }
 
             override fun onInputDeviceChanged(deviceId: Int) {
-                //ignore
+                refreshAllDevices()
             }
         }
 
         val inputManager = activity.getSystemService(Context.INPUT_SERVICE) as InputManager
         inputManager.registerInputDeviceListener(listener, null)
     }
-}
-
-/**
- * 确认这个deviceId是否为实体鼠标
- */
-private fun Int.isMouseId(): Boolean {
-    return InputDevice.getDevice(this)?.let { device ->
-        device.sources and InputDevice.SOURCE_MOUSE == InputDevice.SOURCE_MOUSE
-    } ?: false
-}
-
-/**
- * 粗略检查是否接入实体鼠标
- */
-private fun isPhysicalMouseConnected(): Boolean {
-    return InputDevice.getDeviceIds()
-        .takeIf { it.isNotEmpty() }
-        ?.any { it.isMouseId() }
-        ?: false
 }

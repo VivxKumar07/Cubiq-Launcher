@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Minecraft Grass Block + Play Emblem -->
+    <path android:fillColor="#6D4C41" android:pathData="M3,8h18v12c0,0.55 -0.45,1 -1,1H4c-0.55,0 -1,-0.45 -1,-1V8z" />
+    <path android:fillColor="#5D4037" android:pathData="M12,8h9v12c0,0.55 -0.45,1 -1,1h-8V8z" />
+    <path android:fillColor="#5EC64D" android:pathData="M4,3h16c0.55,0 1,0.45 1,1v5h-3v2h-3V9h-3v2H9V9H6v2H3V4c0,-0.55 0.45,-1 1,-1z" />
+    <path android:fillColor="#81E86D" android:pathData="M4,3h16c0.55,0 1,0.45 1,1v2H3V4c0,-0.55 0.45,-1 1,-1z" />
+    <path android:fillColor="#FFFFFF" android:pathData="M9.5,10.2l6.5,3.8 -6.5,3.8z" />
+</vector>

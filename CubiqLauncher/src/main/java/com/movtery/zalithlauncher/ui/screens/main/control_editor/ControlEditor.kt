@@ -20,10 +20,14 @@ package com.movtery.zalithlauncher.ui.screens.main.control_editor
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -361,7 +365,7 @@ fun BoxWithConstraintsScope.ControlEditor(
             runCatching {
                 val jsonString = context.assets.open(assetName).bufferedReader().use { it.readText() }
                 val defaultLayout = com.movtery.layer_controller.layout.loadLayoutFromString(jsonString)
-                viewModel.initLayout(defaultLayout)
+                viewModel.initLayout(defaultLayout, forceReset = true)
             }
         }
     )
@@ -782,10 +786,35 @@ private fun EditorWidgetOperation(
                     value = new
                 },
                 extraBody = {
-                    Text(
-                        text = stringResource(R.string.control_editor_edit_event_launcher_send_text_summary),
-                        style = MaterialTheme.typography.labelSmall
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(R.string.control_editor_edit_event_launcher_send_text_summary),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Text(
+                            text = "Quick Command Macros:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf(
+                                "/gamemode creative",
+                                "/gamemode survival",
+                                "/home",
+                                "/spawn",
+                                "/time set day"
+                            ).forEach { cmd ->
+                                AssistChip(
+                                    onClick = { value = cmd },
+                                    label = { Text(cmd, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
                 },
                 label = {
                     Text(text = stringResource(R.string.control_editor_edit_event_launcher_send_text_hint))

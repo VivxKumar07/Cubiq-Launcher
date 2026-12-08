@@ -79,9 +79,19 @@ object HorizonManager {
         return File(context.filesDir, ".local/horizon-client/$VANILLA_VERSION")
     }
 
-    fun unpackEngineData(context: Context, targetDir: File): Boolean {
+    private val MIGRATION_MARKER_V121 = ".cubiq_gfx_v121"
+    private val ENGINE_UNPACK_MARKER = ".engine_data_unpacked_v1"
+
+    fun unpackEngineData(context: Context, targetDir: File, force: Boolean = false): Boolean {
         return try {
             targetDir.mkdirs()
+            val marker = File(targetDir, ENGINE_UNPACK_MARKER)
+            val blockTags = File(targetDir, "block-tags.json")
+            val damageTags = File(targetDir, "damage-tags.json")
+            val worldgenBlockTags = File(targetDir, "worldgen/block_tags.json")
+            if (!force && marker.exists() && blockTags.exists() && damageTags.exists() && worldgenBlockTags.exists()) {
+                return true
+            }
             val engineDataFile = File(context.filesDir, "engine-data.zip")
             if (!engineDataFile.exists() || engineDataFile.length() == 0L) {
                 prepareEngineData(context)
@@ -104,6 +114,7 @@ object HorizonManager {
                     entry = zis.nextEntry
                 }
             }
+            runCatching { marker.writeText("1", Charsets.UTF_8) }
             Logger.info("HorizonManager", "Unpacked engine data tables to ${targetDir.absolutePath}")
             true
         } catch (e: Exception) {
@@ -174,16 +185,6 @@ object HorizonManager {
                     if (dir.isDirectory && dir.name.contains(VANILLA_VERSION)) {
                         dir.listFiles()?.forEach { file ->
                             if (file.isFile && file.name.endsWith(".jar") && file.length() > 5_000_000L) {
-                                candidates.add(file)
-                            }
-                        }
-                    }
-                }
-
-                versionsDir.listFiles()?.forEach { dir ->
-                    if (dir.isDirectory && !dir.name.contains(VANILLA_VERSION)) {
-                        dir.listFiles()?.forEach { file ->
-                            if (file.isFile && file.name.endsWith(".jar") && file.length() > 20_000_000L) {
                                 candidates.add(file)
                             }
                         }
@@ -517,26 +518,30 @@ object HorizonManager {
             }
 
             // 4. Disable native Bedrock touch controls
-            val touchJsonFiles = listOf(File(context.filesDir, "horizon-touch.json"), File(root, "horizon-touch.json"))
+            val parentDir = context.filesDir.parentFile
+            val touchJsonFiles = mutableListOf(
+                File(context.filesDir, "horizon-touch.json"),
+                File(root, "horizon-touch.json")
+            )
+            if (parentDir != null && parentDir.exists()) {
+                touchJsonFiles.add(File(parentDir, "horizon-touch.json"))
+            }
+            context.getExternalFilesDir(null)?.let { ext ->
+                touchJsonFiles.add(File(ext, "horizon-touch.json"))
+            }
             val disabledTouchConfig = JSONObject().apply {
                 put("schema", 1)
                 put("elements", org.json.JSONArray())
             }.toString()
             for (f in touchJsonFiles) {
-                f.writeText(disabledTouchConfig, Charsets.UTF_8)
+                runCatching {
+                    f.parentFile?.mkdirs()
+                    f.writeText(disabledTouchConfig, Charsets.UTF_8)
+                }
             }
 
-            // 5. Ensure options.txt has proper mobile GUI scale (guiScale: 3) so UI elements are finger-friendly
-            val optionsFiles = listOf(File(context.filesDir, "options.txt"), File(root, "options.txt"))
-            for (optFile in optionsFiles) {
-                var content = if (optFile.exists()) optFile.readText() else ""
-                if (content.contains("guiScale:")) {
-                    content = content.replace(Regex("guiScale:\\s*\\d+"), "guiScale:3")
-                } else {
-                    content += "\nguiScale:3\n"
-                }
-                optFile.writeText(content.trim() + "\n")
-            }
+            // 5. Ensure options.txt and horizon-graphics.txt are optimized for high-end mobile rendering
+            ensureOptimizedGraphicsSettings(context, root)
 
             // 6. Ensure resources directory beside executable or root
             val resourcesDir = File(context.filesDir, "resources")
@@ -552,6 +557,154 @@ object HorizonManager {
             ensureSoundAssets(context, root)
         } catch (e: Throwable) {
             Logger.warning("HorizonManager", "ensureAssetsAndTouch failed: ${e.message}")
+        }
+    }
+
+    fun ensureOptimizedGraphicsSettings(context: Context, root: File) {
+        val cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
+        val optimalWorkers = (cpuCores / 2).coerceIn(2, 4)
+        val migrationMarker = File(root, MIGRATION_MARKER_V121)
+        val needsV121Migration = !migrationMarker.exists()
+
+        val optionsFiles = listOf(File(context.filesDir, "options.txt"), File(root, "options.txt"))
+        for (optFile in optionsFiles) {
+            runCatching {
+                var content = if (optFile.exists()) optFile.readText() else ""
+                val defaults = mapOf(
+                    "guiScale:" to "guiScale:3",
+                    "renderDistance:" to "renderDistance:6",
+                    "simulationDistance:" to "simulationDistance:5",
+                    "mipmapLevels:" to "mipmapLevels:2",
+                    "biomeBlendRadius:" to "biomeBlendRadius:1",
+                    "cutoutLeaves:" to "cutoutLeaves:true",
+                    "ao:" to "ao:true",
+                    "entityShadows:" to "entityShadows:true",
+                    "renderClouds:" to "renderClouds:\"fast\"",
+                    "textureFiltering:" to "textureFiltering:1",
+                    "maxFps:" to "maxFps:60",
+                    "graphicsPreset:" to "graphicsPreset:\"fast\""
+                )
+                var changed = !optFile.exists()
+                for ((prefix, fullLine) in defaults) {
+                    if (!content.contains(prefix)) {
+                        content = "$content\n$fullLine\n"
+                        changed = true
+                    }
+                }
+                if (needsV121Migration) {
+                    val upgraded = content
+                        .replace(Regex("""(?m)^mipmapLevels:\s*[04]\b"""), "mipmapLevels:2")
+                        .replace(Regex("""(?m)^textureFiltering:\s*0\b"""), "textureFiltering:1")
+                        .replace(Regex("""(?m)^maxFps:\s*(?:1[2-9]\d|2\d\d)\b"""), "maxFps:60")
+                    if (upgraded != content) {
+                        content = upgraded
+                        changed = true
+                    }
+                }
+                if (changed) {
+                    optFile.parentFile?.mkdirs()
+                    optFile.writeText(content.trim() + "\n", Charsets.UTF_8)
+                }
+            }
+        }
+
+        val gfxFiles = listOf(File(context.filesDir, "horizon-graphics.txt"), File(root, "horizon-graphics.txt"))
+        val gfxContent = """
+preset:fast
+lodDistance:0
+farDetail:none
+caveCulling:true
+entityCulling:true
+chunkUpdates:1
+uploadBudgetKiB:2048
+textureBudgetMiB:192
+sky:true
+fog:true
+weather:true
+animatedTextures:true
+ditherCutoutMips:false
+presentMode:fifo
+framePacing:efficient
+workers:$optimalWorkers
+overlay:off
+resolutionScale:75
+fxaa:false
+taa:false
+upscaling:native
+screenshotQuality:1
+hdr:false
+batteryMode:false
+shadowCache:false
+graphicsApi:vulkan
+pickedShaderPack:
+        """.trimIndent()
+        for (gf in gfxFiles) {
+            runCatching {
+                if (!gf.exists()) {
+                    gf.parentFile?.mkdirs()
+                    gf.writeText(gfxContent, Charsets.UTF_8)
+                } else {
+                    // Clamp overly aggressive memory/worker budgets and migrate flicker-inducing settings
+                    var text = gf.readText(Charsets.UTF_8)
+                    var updated = text
+                        .replace(Regex("textureBudgetMiB:\\s*(51[3-9]|5[2-9]\\d|[6-9]\\d{2}|\\d{4,})"), "textureBudgetMiB:192")
+                        .replace(Regex("workers:\\s*([5-9]|\\d{2,})"), "workers:$optimalWorkers")
+                    if (needsV121Migration) {
+                        updated = updated
+                            .replace(Regex("""(?m)^ditherCutoutMips:\s*true\b"""), "ditherCutoutMips:false")
+                            .replace(Regex("""(?m)^presentMode:\s*auto\b"""), "presentMode:fifo")
+                            .replace(Regex("""(?m)^chunkUpdates:\s*[2-9]\b"""), "chunkUpdates:1")
+                            .replace(Regex("""(?m)^resolutionScale:\s*100\b"""), "resolutionScale:75")
+                    }
+                    if (updated != text) {
+                        gf.writeText(updated, Charsets.UTF_8)
+                    }
+                }
+            }
+        }
+        if (needsV121Migration) {
+            runCatching { migrationMarker.writeText("1", Charsets.UTF_8) }
+        }
+
+        val extrasFiles = listOf(File(context.filesDir, "horizon-extras.txt"), File(root, "horizon-extras.txt"))
+        val extrasContent = """
+fullbright:false
+dynamicLights:false
+zoom:false
+zoomKey:key.keyboard.z
+zoomLevel:4
+zoomSmooth:true
+zoomSensitivity:true
+fps:true
+fpsCorner:top_left
+fpsLows:false
+keystrokes:false
+keystrokesCorner:top_left
+keystrokesCps:true
+movedToMods:fps_overlay,keystrokes,zoom,minimap
+minimap:false
+minimapCorner:top_right
+minimapSize:96
+minimapShape:square
+minimapZoom:1
+minimapRotate:false
+autoReconnect:false
+ownNameTag:false
+mouseTweaks:false
+mouseTweaksWheel:true
+sort:false
+sortKey:key.keyboard.unknown
+noAi:false
+agentControl:false
+discordPresence:true
+        """.trimIndent()
+        for (ef in extrasFiles) {
+            runCatching {
+                if (!ef.exists()) {
+                    ef.parentFile?.mkdirs()
+                    ef.writeText(extrasContent, Charsets.UTF_8)
+                }
+            }
         }
     }
 
@@ -650,8 +803,13 @@ object HorizonManager {
                 }
                 val parentLauncher = File(parentDir, "android-launcher.json")
                 val filesLauncher = File(filesDir, "android-launcher.json")
-                if (filesLauncher.exists() && !parentLauncher.exists()) {
+                if (filesLauncher.exists()) {
                     try { filesLauncher.copyTo(parentLauncher, overwrite = true) } catch (ignored: Throwable) {}
+                }
+                val parentTouch = File(parentDir, "horizon-touch.json")
+                val filesTouch = File(filesDir, "horizon-touch.json")
+                if (filesTouch.exists()) {
+                    try { filesTouch.copyTo(parentTouch, overwrite = true) } catch (ignored: Throwable) {}
                 }
             }
         } catch (e: Throwable) {
@@ -659,7 +817,36 @@ object HorizonManager {
         }
     }
 
+    @Volatile private var launchingHorizon = false
+
     fun launchHorizon(context: Context) {
+        if (launchingHorizon) return
+        val appContext = context.applicationContext
+        val isMainThread = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        if (isMainThread) {
+            launchingHorizon = true
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    prepareLaunchFilesSync(appContext)
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        startHorizonActivity(appContext)
+                    }
+                } finally {
+                    launchingHorizon = false
+                }
+            }
+        } else {
+            launchingHorizon = true
+            try {
+                prepareLaunchFilesSync(appContext)
+                startHorizonActivity(appContext)
+            } finally {
+                launchingHorizon = false
+            }
+        }
+    }
+
+    private fun prepareLaunchFilesSync(context: Context) {
         prepareEngineData(context)
 
         val targetDir = getHorizonClientDir(context)
@@ -679,6 +866,20 @@ object HorizonManager {
 
         ensureAssetsAndTouch(context)
         syncHorizonPaths(context)
+
+        // Ensure default control presets are unpacked before HorizonActivity (:horizon) starts
+        runCatching {
+            val dir = com.movtery.zalithlauncher.path.PathManager.DIR_CONTROL_LAYOUTS
+            if (!dir.exists()) dir.mkdirs()
+            listOf("zalith_1_layout.json", "zalith_2_layout.json", "pocket_edition_layout.json").forEach { preset ->
+                val f = File(dir, preset)
+                if (!f.exists() || f.length() == 0L) {
+                    context.assets.open(preset).use { input ->
+                        FileOutputStream(f).use { output -> input.copyTo(output) }
+                    }
+                }
+            }
+        }
 
         // 1. Synchronize Account Details from Cubiq
         try {
@@ -702,9 +903,24 @@ object HorizonManager {
             json.put("input_host", "keyboard-mouse")
             json.put("keypad_controls", false)
             json.put("record_performance", false)
-            json.put("worker_limit", 4)
-            json.put("cache_budget_mib", 512)
+            val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+            val memInfo = android.app.ActivityManager.MemoryInfo()
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            am?.getMemoryInfo(memInfo)
+            val totalRamGb = memInfo.totalMem / (1024.0 * 1024.0 * 1024.0)
+            val cacheBudgetMib = if (totalRamGb >= 7.5) 512 else 256
+            json.put("worker_limit", workers)
+            json.put("cache_budget_mib", cacheBudgetMib)
             launcherJson.writeText(json.toString())
+            val parentDir = context.filesDir.parentFile
+            if (parentDir != null && parentDir.exists()) {
+                try {
+                    File(parentDir, "android-launcher.json").writeText(json.toString())
+                } catch (_: Throwable) {}
+            }
+            try {
+                File(targetDir, "android-launcher.json").writeText(json.toString())
+            } catch (_: Throwable) {}
 
             if (account != null && !account.accessToken.isNullOrBlank() && account.accessToken != "0" && !account.xUid.isNullOrBlank()) {
                 val sessionsDir = File(context.filesDir, ".local/horizon-client/26.3/sessions")
@@ -719,17 +935,124 @@ object HorizonManager {
                 }
                 sessionFile.writeText(sessionObj.toString())
             }
+
+            // 2. Sync chosen Skin & Cape into Horizon's horizon-appearance.json (schema 1)
+            writeHorizonAppearanceJson(context, targetDir, account)
+
+            // 3. Ensure Cubiq Edition title banner overrides Volt+ Edition
+            runCatching {
+                val editionTarget = File(targetDir, "assets/minecraft/textures/gui/title/edition.png")
+                editionTarget.parentFile?.mkdirs()
+                context.assets.open("horizon/cubiq_edition.png").use { input ->
+                    editionTarget.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
         } catch (e: Exception) {
             Logger.error("HorizonManager", "Failed to sync account: ${e.message}")
         }
 
         // Clear any stale android-error.txt before launch
-        try {
-            val errFile = File(context.filesDir, "android-error.txt")
-            if (errFile.exists()) errFile.delete()
-        } catch (ignored: Exception) {}
+        clearErrorFiles(context)
 
-        // 2. Start HorizonActivity with direct launch flag
+        try {
+            val selectedRenderer = readConfiguredGraphicsApi(context)
+            android.system.Os.setenv("WGPU_BACKEND", selectedRenderer, true)
+            android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
+        } catch (_: Throwable) {}
+    }
+
+    /**
+     * Writes Horizon's `horizon-appearance.json` (schema 1) into `gameHome` so the Rust engine
+     * renders the user's selected Cubiq skin and cape in-world.
+     */
+    private fun writeHorizonAppearanceJson(
+        context: Context,
+        gameHome: File,
+        account: com.movtery.zalithlauncher.game.account.Account?
+    ) {
+        runCatching {
+            val appearanceDir = File(gameHome, "cubiq-appearance").apply { mkdirs() }
+            val skinTarget = File(appearanceDir, "skin.png")
+            val capeTarget = File(appearanceDir, "cape.png")
+
+            var skinPath: String? = null
+            var capePath: String? = null
+            val isSlim = account?.skinModelType == com.movtery.zalithlauncher.game.account.wardrobe.SkinModelType.ALEX ||
+                com.movtery.zalithlauncher.ui.screens.content.CubiqStageWardrobeState.guestSlim
+
+            // Resolve skin file (Account skin -> Guest 3D wardrobe bitmap)
+            val srcSkinFile = account?.getSkinFile()?.takeIf { it.exists() && it.length() > 0L }
+            val skinBmp = when {
+                srcSkinFile != null -> android.graphics.BitmapFactory.decodeFile(srcSkinFile.absolutePath)
+                else -> com.movtery.zalithlauncher.ui.screens.content.CubiqStageWardrobeState.guestSkinBitmap
+            }
+            if (skinBmp != null) {
+                val validSkin = if ((skinBmp.width == 64 && (skinBmp.height == 64 || skinBmp.height == 32))) {
+                    skinBmp
+                } else {
+                    android.graphics.Bitmap.createScaledBitmap(skinBmp, 64, 64, false)
+                }
+                java.io.FileOutputStream(skinTarget).use { out ->
+                    validSkin.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                }
+                if (validSkin !== skinBmp) validSkin.recycle()
+                if (srcSkinFile != null) skinBmp.recycle()
+                skinPath = skinTarget.absolutePath
+            }
+
+            // Resolve cape file (Account cape -> Guest 3D wardrobe cape bitmap) and ensure 64x32 PNG
+            val srcCapeFile = account?.getCapeFile()?.takeIf { it.exists() && it.length() > 0L }
+            val capeBmp = when {
+                srcCapeFile != null -> android.graphics.BitmapFactory.decodeFile(srcCapeFile.absolutePath)
+                else -> com.movtery.zalithlauncher.ui.screens.content.CubiqStageWardrobeState.guestCapeBitmap
+            }
+            if (capeBmp != null) {
+                val frameBmp = if (capeBmp.width == 64 && capeBmp.height == 32 || (capeBmp.width == 22 && capeBmp.height == 17)) {
+                    capeBmp
+                } else if (capeBmp.height > capeBmp.width && capeBmp.width >= 22) {
+                    val cropH = (capeBmp.width / 2).coerceAtLeast(17).coerceAtMost(capeBmp.height)
+                    val cropped = android.graphics.Bitmap.createBitmap(capeBmp, 0, 0, capeBmp.width, cropH)
+                    val scaled = if (cropped.width == 64 && cropped.height == 32) cropped
+                    else android.graphics.Bitmap.createScaledBitmap(cropped, 64, 32, false).also { cropped.recycle() }
+                    scaled
+                } else {
+                    android.graphics.Bitmap.createScaledBitmap(capeBmp, 64, 32, false)
+                }
+                java.io.FileOutputStream(capeTarget).use { out ->
+                    frameBmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                }
+                if (frameBmp !== capeBmp) frameBmp.recycle()
+                if (srcCapeFile != null) capeBmp.recycle()
+                capePath = capeTarget.absolutePath
+            }
+
+            val obj = JSONObject().apply {
+                put("schema", 1)
+                if (skinPath != null) put("skin", skinPath) else put("skin", JSONObject.NULL)
+                if (capePath != null) put("cape", capePath) else put("cape", JSONObject.NULL)
+                put("slim", isSlim)
+                put("hide_cape", false)
+            }
+            File(gameHome, "horizon-appearance.json").writeText(obj.toString())
+            // Also mirror to filesDir in case game_home resolves there
+            File(context.filesDir, "horizon-appearance.json").writeText(obj.toString())
+        }.onFailure { e ->
+            Logger.error("HorizonManager", "Failed to write horizon-appearance.json: ${e.message}")
+        }
+    }
+
+    private fun readConfiguredGraphicsApi(context: Context): String {
+        val gfx = File(getHorizonClientDir(context), "horizon-graphics.txt")
+        if (gfx.exists()) {
+            val api = runCatching {
+                Regex("""(?m)^graphicsApi:\s*(\S+)""").find(gfx.readText())?.groupValues?.getOrNull(1)
+            }.getOrNull()
+            if (api == "gl" || api == "gles") return "gl"
+        }
+        return "vulkan"
+    }
+
+    private fun startHorizonActivity(context: Context) {
         val controlName = com.movtery.zalithlauncher.setting.AllSettings.controlLayout.getValue()
         val layoutFile = java.io.File(com.movtery.zalithlauncher.path.PathManager.DIR_CONTROL_LAYOUTS, controlName)
         val alpha = (com.movtery.zalithlauncher.setting.AllSettings.controlsOpacity.getValue().toFloat() / 100f).coerceIn(0.1f, 1f)
@@ -743,6 +1066,39 @@ object HorizonManager {
         }
         context.startActivity(intent)
         Logger.info("HorizonManager", "Launched HorizonActivity (:horizon process) with layout ${layoutFile.name}")
+    }
+
+    private fun errorFileCandidates(context: Context): List<File> {
+        val root = getHorizonClientDir(context)
+        val parent = context.filesDir.parentFile
+        return buildList {
+            add(File(context.filesDir, "android-error.txt"))
+            add(File(root, "android-error.txt"))
+            if (parent != null) add(File(parent, "android-error.txt"))
+        }
+    }
+
+    private fun clearErrorFiles(context: Context) {
+        for (f in errorFileCandidates(context)) {
+            runCatching { if (f.exists()) f.delete() }
+        }
+    }
+
+    /**
+     * Reads and clears the latest native error written by libhorizon_android.so (if any)
+     * so the launcher can surface crashes instead of silently returning to the menu.
+     */
+    fun consumeLastError(context: Context): String? {
+        for (f in errorFileCandidates(context)) {
+            val text = runCatching {
+                if (f.exists() && f.isFile && f.length() > 0L) f.readText(Charsets.UTF_8).trim() else null
+            }.getOrNull()
+            if (!text.isNullOrBlank()) {
+                clearErrorFiles(context)
+                return text
+            }
+        }
+        return null
     }
 
     private fun fetchString(urlStr: String): String {

@@ -58,6 +58,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.TextUnit
@@ -93,27 +94,73 @@ fun MinecraftButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val actuallyPressed = isPressed && enabled && !isLoading
+    val customState = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state
+    val isSanta = customState.isSantaThemeActive
+    val customColors = customState.resolveColors()
 
-    // Colors matching official Minecraft UI button textures
+    // Colors matching official Minecraft UI button textures + Santa / active theme harmony
     val (outerBorder, highlightBar, shadowBar, gradientBody, textColor, textShadow) = when (style) {
         MinecraftButtonStyle.GREEN -> {
             if (!enabled) {
-                Tuple6(
-                    Color(0xFF4A4A4A),
-                    Color(0xFF26522B),
-                    Color(0xFF142B17),
-                    listOf(Color(0xFF1E3F23), Color(0xFF17311B)),
-                    Color(0xFF6B876F),
-                    Color(0xFF0E1A10)
-                )
+                if (isSanta) {
+                    Tuple6(
+                        Color(0xFF4E2326),
+                        Color(0xFF5D2629),
+                        Color(0xFF2B1012),
+                        listOf(Color(0xFF3E1B1E), Color(0xFF2D1215)),
+                        Color(0xFF9E7B7E),
+                        Color(0xFF1A0A0B)
+                    )
+                } else {
+                    Tuple6(
+                        Color(0xFF4A4A4A),
+                        Color(0xFF26522B),
+                        Color(0xFF142B17),
+                        listOf(Color(0xFF1E3F23), Color(0xFF17311B)),
+                        Color(0xFF6B876F),
+                        Color(0xFF0E1A10)
+                    )
+                }
             } else if (actuallyPressed) {
+                if (isSanta) {
+                    Tuple6(
+                        Color(0xFFFFD54F),
+                        Color(0xFF640C0C),
+                        Color(0xFFE53935),
+                        listOf(Color(0xFF961515), Color(0xFF741010)),
+                        Color(0xFFFFF8F0),
+                        Color(0xFF2B0505)
+                    )
+                } else {
+                    Tuple6(
+                        Color(0xFFCCCCCC),
+                        Color(0xFF103F1B),
+                        Color(0xFF42A62C),
+                        listOf(Color(0xFF205F1C), Color(0xFF184E15)),
+                        Color(0xFFDCDCDC),
+                        Color(0xFF081F0E)
+                    )
+                }
+            } else if (isSanta) {
                 Tuple6(
-                    Color(0xFFCCCCCC),
-                    Color(0xFF103F1B), // Inverted shadow on top
-                    Color(0xFF42A62C), // Inverted highlight on bottom
-                    listOf(Color(0xFF205F1C), Color(0xFF184E15)),
-                    Color(0xFFDCDCDC),
-                    Color(0xFF081F0E)
+                    Color(0xFF4C0909),
+                    Color(0xFFFFD54F), // Santa gold-lit top bevel
+                    Color(0xFF6E0E0E),
+                    listOf(Color(0xFFE53935), Color(0xFFB71C1C)), // Rich Santa suit crimson
+                    Color(0xFFFFFBF4),
+                    Color(0xFF3E0606)
+                )
+            } else if (customState.accentId != "emerald" && customState.themePackId != "cubiq_classic") {
+                val base = customColors.accent
+                val hi = com.movtery.zalithlauncher.ui.theme.blendSrgb(base, Color.White, 0.72f)
+                val dark = com.movtery.zalithlauncher.ui.theme.blendSrgb(base, Color.Black, 0.65f)
+                Tuple6(
+                    com.movtery.zalithlauncher.ui.theme.blendSrgb(base, Color.Black, 0.4f),
+                    hi,
+                    dark,
+                    listOf(base, dark),
+                    customColors.onAccent,
+                    Color(0xFF101216)
                 )
             } else {
                 Tuple6(
@@ -127,24 +174,33 @@ fun MinecraftButton(
             }
         }
         MinecraftButtonStyle.STONE -> {
-            // Authentic Minecraft GUI Slate/Stone 3D button (Options, Cancel, Back, Done)
+            // Authentic Minecraft GUI Slate/Stone 3D button (harmonized with Santa crimson/gold when active)
             if (!enabled) {
                 Tuple6(
-                    Color(0xFF222224),
-                    Color(0xFF3A3A3E),
-                    Color(0xFF1A1A1C),
-                    listOf(Color(0xFF2E2E32), Color(0xFF252528)),
-                    Color(0xFF707075),
+                    if (isSanta) Color(0xFF3A1A1F) else Color(0xFF222224),
+                    if (isSanta) Color(0xFF582D34) else Color(0xFF3A3A3E),
+                    if (isSanta) Color(0xFF241013) else Color(0xFF1A1A1C),
+                    if (isSanta) listOf(Color(0xFF3B1E23), Color(0xFF2D161A)) else listOf(Color(0xFF2E2E32), Color(0xFF252528)),
+                    Color(0xFF8C7B7D),
                     Color(0xFF121214)
                 )
             } else if (actuallyPressed) {
                 Tuple6(
-                    Color(0xFF18181A),
-                    Color(0xFF222226), // Pressed top shadow
-                    Color(0xFF55555C), // Pressed bottom highlight
-                    listOf(Color(0xFF2D2D32), Color(0xFF242428)),
-                    Color(0xFFD0D0D0),
+                    if (isSanta) Color(0xFF2A1014) else Color(0xFF18181A),
+                    if (isSanta) Color(0xFF3A181D) else Color(0xFF222226),
+                    if (isSanta) Color(0xFF8C3B43) else Color(0xFF55555C),
+                    if (isSanta) listOf(Color(0xFF411E24), Color(0xFF32161B)) else listOf(Color(0xFF2D2D32), Color(0xFF242428)),
+                    Color(0xFFEADCDC),
                     Color(0xFF101012)
+                )
+            } else if (isSanta) {
+                Tuple6(
+                    Color(0xFF42171D), // Warm burgundy border
+                    Color(0xFFCC8B65), // Subtle warm candle-gold highlight
+                    Color(0xFF240B0E),
+                    listOf(Color(0xFF4F2229), Color(0xFF3B181E)), // Deep Santa velvet stone
+                    Color(0xFFFFF8F3),
+                    Color(0xFF1C090C)
                 )
             } else {
                 Tuple6(
@@ -160,11 +216,11 @@ fun MinecraftButton(
         MinecraftButtonStyle.DARK -> {
             if (!enabled) {
                 Tuple6(
-                    Color(0xFF161618),
-                    Color(0xFF2A2A2E),
+                    if (isSanta) Color(0xFF2E1216) else Color(0xFF161618),
+                    if (isSanta) Color(0xFF481F25) else Color(0xFF2A2A2E),
                     Color(0xFF1A1A1C),
-                    listOf(Color(0xFF222226), Color(0xFF1A1A1E)),
-                    Color(0xFF666666),
+                    if (isSanta) listOf(Color(0xFF32161B), Color(0xFF241014)) else listOf(Color(0xFF222226), Color(0xFF1A1A1E)),
+                    Color(0xFF7B6B6E),
                     Color(0xFF101012)
                 )
             } else if (actuallyPressed) {
@@ -172,9 +228,18 @@ fun MinecraftButton(
                     Color(0xFF111113),
                     Color(0xFF1C1C20),
                     Color(0xFF4A4A52),
-                    listOf(Color(0xFF26262B), Color(0xFF1F1F23)),
+                    if (isSanta) listOf(Color(0xFF3B1B21), Color(0xFF2C1318)) else listOf(Color(0xFF26262B), Color(0xFF1F1F23)),
                     Color(0xFFD0D0D0),
                     Color(0xFF111113)
+                )
+            } else if (isSanta) {
+                Tuple6(
+                    Color(0xFF351419),
+                    Color(0xFF7D3B42),
+                    Color(0xFF1C090C),
+                    listOf(Color(0xFF401C22), Color(0xFF2E1318)),
+                    Color(0xFFFFF8F3),
+                    Color(0xFF150709)
                 )
             } else {
                 Tuple6(
@@ -479,36 +544,46 @@ private fun MinecraftPCNavItem(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
+    val customState = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state
+    val customColors = customState.resolveColors()
+    val isClassicEmerald = !customState.isSantaThemeActive && customState.accentId == "emerald" && customState.themePackId == "cubiq_classic"
 
-    // Selected = Sleek Minecraft Green Accent Tab with dark background so icons stay natural
+    // Selected = Theme-aware accent tab with dark background so icons stay natural
+    val selBorder = if (isClassicEmerald) Color(0xFF22C55E) else customColors.accent
+    val selBorderPressed = com.movtery.zalithlauncher.ui.theme.blendSrgb(selBorder, Color.Black, 0.55f)
+    val selHighlight = if (isClassicEmerald) Color(0xFF4CAF50) else com.movtery.zalithlauncher.ui.theme.blendSrgb(selBorder, Color.White, 0.72f)
+    val selDark = com.movtery.zalithlauncher.ui.theme.blendSrgb(selBorder, Color.Black, 0.35f)
+    val selBgTop = com.movtery.zalithlauncher.ui.theme.blendSrgb(selBorder, Color(0xFF18191C), 0.22f)
+    val selBgBottom = com.movtery.zalithlauncher.ui.theme.blendSrgb(selBorder, Color(0xFF121316), 0.16f)
+
     val outerBorder = if (isSelected) {
-        if (isPressed) Color(0xFF1B5E20) else Color(0xFF22C55E)
+        if (isPressed) selBorderPressed else selBorder
     } else {
         if (isPressed) Color(0xFF18181B) else Color(0xFF24242A)
     }
 
     val topHighlight = if (isSelected) {
-        if (isPressed) Color(0xFF2E7D32) else Color(0xFF4CAF50)
+        if (isPressed) selBorderPressed else selHighlight
     } else {
         if (isPressed) Color(0xFF1E1E22) else Color(0xFF383842)
     }
 
     val bottomShadow = if (isSelected) {
-        if (isPressed) Color(0xFF1B5E20) else Color(0xFF143015)
+        if (isPressed) selBorderPressed else selDark
     } else {
         if (isPressed) Color(0xFF383842) else Color(0xFF121215)
     }
 
     val bgGradient = if (isSelected) {
-        if (isPressed) listOf(Color(0xFF1C241D), Color(0xFF161C17))
-        else listOf(Color(0xFF222B23), Color(0xFF1A221B))
+        if (isPressed) listOf(selBgBottom, selBgBottom)
+        else listOf(selBgTop, selBgBottom)
     } else {
         if (isPressed) listOf(Color(0xFF222226), Color(0xFF1B1B1F))
         else listOf(Color(0xFF2C2C34), Color(0xFF222228))
     }
 
-    val textColor = if (isSelected) Color(0xFF55FF55) else Color(0xFFCCCCCC)
-    val textShadow = if (isSelected) Color(0xFF0F2B0A) else Color(0xFF101012)
+    val textColor = if (isSelected) (if (isClassicEmerald) Color(0xFF55FF55) else customColors.accentText) else Color(0xFFCCCCCC)
+    val textShadow = if (isSelected) Color(0xFF100C0D) else Color(0xFF101012)
 
     Column(
         modifier = modifier
@@ -577,9 +652,11 @@ private fun MinecraftPCNavItem(
             text = label,
             color = textColor,
             fontFamily = MinecraftFontFamily,
-            fontSize = 11.5.sp,
+            fontSize = 11.sp,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
             textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             style = TextStyle(
                 shadow = Shadow(
                     color = textShadow,
@@ -599,7 +676,7 @@ private data class Tuple6<A, B, C, D, E, F>(
 fun MinecraftLinearProgressBar(
     modifier: Modifier = Modifier,
     progress: Float? = null,
-    color: Color = Color(0xFF55FF55),
+    color: Color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
     trackColor: Color = Color(0xFF141416),
     borderColor: Color = Color(0xFF383838),
     height: Dp = 8.dp
@@ -677,7 +754,7 @@ fun MinecraftLoadingBlock(
 @Composable
 fun MinecraftPixelBorderContainer(
     modifier: Modifier = Modifier,
-    borderColor: Color = Color(0xFF3C8527),
+    borderColor: Color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
     content: @Composable () -> Unit
 ) {
     Box(

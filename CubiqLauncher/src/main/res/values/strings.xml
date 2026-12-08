@@ -101,6 +101,7 @@
     <string name="animate_type_bounce">Bounce</string>
     <string name="animate_type_jelly_bounce">Jelly Bounce</string>
     <string name="animate_type_slice_in">Slice In</string>
+    <string name="animate_type_millida_slide">Millida Slide</string>
     <!-- Crash Handling -->
     <string name="crash_launcher_title">%s has encountered a fatal error</string>
     <string name="crash_launcher_message">The application crashed unexpectedly. The error details below will help developers improve the app.</string>
@@ -905,6 +906,7 @@
     <string name="settings_km_timer_title">Show Recording Timer</string>
     <string name="settings_km_timer_summary">Display live elapsed duration counter during video recording</string>
     <string name="settings_tab_launcher">Launcher</string>
+    <string name="settings_tab_customizations">Customizations</string>
     <string name="settings_tab_java_manage">Java</string>
     <string name="settings_tab_control_manage">Controls</string>
     <string name="settings_tab_info_about">About</string>

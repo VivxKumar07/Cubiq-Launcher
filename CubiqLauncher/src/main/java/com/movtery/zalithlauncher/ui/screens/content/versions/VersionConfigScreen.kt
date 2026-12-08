@@ -47,6 +47,7 @@ import com.movtery.zalithlauncher.game.plugin.driver.DriverPluginManager
 import com.movtery.zalithlauncher.game.renderer.Renderers
 import com.movtery.zalithlauncher.game.support.touch_controller.VibrationHandler
 import com.movtery.zalithlauncher.game.version.installed.GraphicsApi
+import com.movtery.zalithlauncher.game.version.installed.MobileOptimizationPreset
 import com.movtery.zalithlauncher.game.version.installed.Version
 import com.movtery.zalithlauncher.game.version.installed.VersionConfig
 import com.movtery.zalithlauncher.setting.AllSettings
@@ -139,6 +140,7 @@ fun VersionConfigScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .offset { IntOffset(x = 0, y = yOffset.roundToPx()) },
+                    version = version,
                     config = config,
                     onCheckVulkan = {
                         onCheckVulkan(version)
@@ -448,6 +450,7 @@ private fun GameConfigs(
 
 @Composable
 private fun SupportConfigs(
+    version: Version,
     config: VersionConfig,
     onCheckVulkan: () -> Unit,
     showToast: (AndroidStringText) -> Unit,
@@ -534,6 +537,23 @@ private fun SupportConfigs(
                 fineTuningControl = true
             )
         }
+
+        val optimizeContext = LocalContext.current
+        SettingsCard(
+            modifier = Modifier.fillMaxWidth(),
+            position = CardPosition.Middle,
+            title = "Apply Mobile Optimization Preset",
+            summary = "Tune render/simulation distance, particles, and Sodium config for smoother mobile FPS.",
+            onClick = {
+                val res = MobileOptimizationPreset.applyToVersion(optimizeContext, version)
+                val sodiumMsg = if (res.sodiumUpdated) " + Sodium" else ""
+                showToast(
+                    androidText(
+                        "Optimized (${res.tierLabel}): ${res.renderDistance} chunks, sim ${res.simulationDistance}$sodiumMsg"
+                    )
+                )
+            }
+        )
 
         SettingsCard(
             modifier = Modifier.fillMaxWidth(),

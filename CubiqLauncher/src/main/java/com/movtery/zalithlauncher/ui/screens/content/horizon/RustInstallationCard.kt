@@ -51,6 +51,7 @@ fun JavaRustEngineSelector(
     onSelectEngine: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val customColors = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors()
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -63,11 +64,11 @@ fun JavaRustEngineSelector(
             modifier = Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(4.dp))
-                .background(if (isJava) Color(0xFF1E3A19) else Color(0xFF181A20))
+                .background(if (isJava) customColors.accentSoft else Color(0xFF181A20))
                 .border(
                     BorderStroke(
                         1.5.dp,
-                        if (isJava) Color(0xFF55FF55) else Color(0xFF2C303B)
+                        if (isJava) customColors.accent else Color(0xFF2C303B)
                     ),
                     RoundedCornerShape(4.dp)
                 )
@@ -90,7 +91,7 @@ fun JavaRustEngineSelector(
                 )
                 Text(
                     text = "Java",
-                    color = if (isJava) Color(0xFF55FF55) else Color.White,
+                    color = if (isJava) customColors.accentText else Color.White,
                     fontFamily = MinecraftFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp
@@ -98,17 +99,17 @@ fun JavaRustEngineSelector(
             }
         }
 
-        // Rust Button with official Rust logo
+        // Cubiq Edition Button
         val isRust = selectedEngine == "Rust"
         Box(
             modifier = Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(4.dp))
-                .background(if (isRust) Color(0xFF1E3A19) else Color(0xFF181A20))
+                .background(if (isRust) customColors.accentSoft else Color(0xFF181A20))
                 .border(
                     BorderStroke(
                         1.5.dp,
-                        if (isRust) Color(0xFF55FF55) else Color(0xFF2C303B)
+                        if (isRust) customColors.accent else Color(0xFF2C303B)
                     ),
                     RoundedCornerShape(4.dp)
                 )
@@ -124,14 +125,14 @@ fun JavaRustEngineSelector(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_rust_logo),
-                    contentDescription = "Rust Logo",
+                    painter = painterResource(R.drawable.ic_cubiq_edition_logo),
+                    contentDescription = "Cubiq Edition Logo",
                     tint = Color.Unspecified,
                     modifier = Modifier.size(20.dp)
                 )
                 Text(
-                    text = "Rust",
-                    color = if (isRust) Color(0xFF55FF55) else Color.White,
+                    text = "Cubiq Edition",
+                    color = if (isRust) customColors.accentText else Color.White,
                     fontFamily = MinecraftFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp
@@ -180,8 +181,8 @@ fun RustInstallationCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Image(
-                    painter = painterResource(R.drawable.ic_horizon_logo),
-                    contentDescription = "Horizon Icon",
+                    painter = painterResource(R.drawable.ic_cubiq_edition_logo),
+                    contentDescription = "Cubiq Edition Icon",
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
@@ -191,7 +192,7 @@ fun RustInstallationCard(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "Minecraft Rust (26.3)",
+                        text = "Minecraft Cubiq Edition (26.3)",
                         color = Color.White,
                         fontFamily = MinecraftFontFamily,
                         fontWeight = FontWeight.Bold,
@@ -200,7 +201,7 @@ fun RustInstallationCard(
                     )
 
                     Text(
-                        text = "Horizon · Rust Edition",
+                        text = "Cubiq Edition · Native Engine",
                         color = Color(0xFF9E9E9E),
                         fontFamily = MinecraftFontFamily,
                         fontSize = 11.sp,
@@ -297,7 +298,7 @@ fun RustInstallationCard(
                             },
                             onClick = {
                                 menuExpanded = false
-                                com.movtery.zalithlauncher.utils.ShortcutHelper.createGameShortcut(context, "Minecraft Rust 26.3", true)
+                                com.movtery.zalithlauncher.utils.ShortcutHelper.createGameShortcut(context, "Minecraft Cubiq Edition 26.3", true)
                             }
                         )
                         DropdownMenuItem(
@@ -317,7 +318,7 @@ fun RustInstallationCard(
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    text = "Horizon Settings",
+                                    text = "Cubiq Edition Settings",
                                     color = Color.White,
                                     fontFamily = MinecraftFontFamily,
                                     fontSize = 12.sp

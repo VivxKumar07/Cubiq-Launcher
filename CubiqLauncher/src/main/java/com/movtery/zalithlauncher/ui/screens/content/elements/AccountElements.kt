@@ -458,6 +458,18 @@ fun LoginMenuDialog(
     onAddAuthServer: () -> Unit,
     onDeleteAuthServer: (server: AuthServer) -> Unit,
 ) {
+    var showCubiqAuth by remember { mutableStateOf(false) }
+
+    if (showCubiqAuth) {
+        com.movtery.zalithlauncher.ui.screens.content.social.CubiqAccountAuthDialog(
+            onDismiss = { showCubiqAuth = false },
+            onSuccess = {
+                showCubiqAuth = false
+                onDismissRequest()
+            }
+        )
+    }
+
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -512,6 +524,14 @@ fun LoginMenuDialog(
                                 onClick = {
                                     onLocalLogin()
                                     onDismissRequest()
+                                }
+                            )
+                            // Cubiq Account (Sign In / Sign Up)
+                            LoginItem(
+                                modifier = Modifier.fillMaxWidth(),
+                                title = "+ Cubiq Account (Friends & Party)",
+                                onClick = {
+                                    showCubiqAuth = true
                                 }
                             )
                         }

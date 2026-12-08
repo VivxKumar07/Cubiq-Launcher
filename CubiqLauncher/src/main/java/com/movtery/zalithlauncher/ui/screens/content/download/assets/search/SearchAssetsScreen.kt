@@ -347,7 +347,7 @@ fun SearchAssetsScreen(
     val nestedScrollConnection = remember(isLandscape) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (!isLandscape || headerHeightPx <= 0f) return Offset.Zero
+                if (isLandscape || headerHeightPx <= 0f) return Offset.Zero
                 val delta = available.y
                 if (kotlin.math.abs(delta) < 0.5f) return Offset.Zero
                 // Scrolling down (delta < 0): collapse header before list scrolls
@@ -361,7 +361,7 @@ fun SearchAssetsScreen(
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (!isLandscape || headerHeightPx <= 0f) return Offset.Zero
+                if (isLandscape || headerHeightPx <= 0f) return Offset.Zero
                 val delta = available.y
                 if (kotlin.math.abs(delta) < 0.5f) return Offset.Zero
                 // Scrolling up (delta > 0): expand header only after list reached top
@@ -375,6 +375,10 @@ fun SearchAssetsScreen(
             }
         }
     }
+
+    val searchAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
+    val searchAccentChip = androidx.compose.ui.graphics.lerp(searchAccent, Color(0xFF18181A), 0.78f)
+    val searchAccentBtn = androidx.compose.ui.graphics.lerp(searchAccent, Color.Black, 0.42f)
 
     BaseScreen(
         levels1 = listOf(
@@ -392,11 +396,16 @@ fun SearchAssetsScreen(
             val searchedVersions by viewModel.searchedVersions.collectAsStateWithLifecycle()
             val searchedMcMods by viewModel.searchedMcMods.collectAsStateWithLifecycle()
 
-            // In portrait mode: Show top search bar with filter chips
+            // In portrait mode: collapsible top search bar with filter chips so full page scrolls cleanly
             if (!isLandscape) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .then(
+                            if (headerHeightPx > 0f) {
+                                Modifier.height(with(density) { (headerHeightPx + headerOffsetPx).coerceAtLeast(0f).toDp() })
+                            } else Modifier
+                        )
                         .clipToBounds()
                 ) {
                 Column(
@@ -407,11 +416,7 @@ fun SearchAssetsScreen(
                                 headerHeightPx = size.height.toFloat()
                             }
                         }
-                        .then(
-                            if (isLandscape) {
-                                Modifier.offset { IntOffset(0, headerOffsetPx.roundToInt()) }
-                            } else Modifier
-                        )
+                        .offset { IntOffset(0, headerOffsetPx.roundToInt()) }
                         .background(Color(0xFF1E1E20))
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
@@ -450,7 +455,7 @@ fun SearchAssetsScreen(
                                     fontFamily = MinecraftFontFamily,
                                     fontSize = 12.sp
                                 ),
-                                cursorBrush = SolidColor(Color(0xFF55FF55)),
+                                cursorBrush = SolidColor(searchAccent),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { viewModel.resetSearch() }),
@@ -509,9 +514,9 @@ fun SearchAssetsScreen(
                                     .weight(1f)
                                     .height(28.dp)
                                     .clip(RoundedCornerShape(2.dp))
-                                    .background(if (isSelected) Color(0xFF3C8527) else Color(0xFF262628))
+                                    .background(if (isSelected) searchAccentBtn else Color(0xFF262628))
                                     .border(
-                                        BorderStroke(1.dp, if (isSelected) Color(0xFF55FF55) else Color(0xFF383838)),
+                                        BorderStroke(1.dp, if (isSelected) searchAccent else Color(0xFF383838)),
                                         RoundedCornerShape(2.dp)
                                     )
                                     .clickable {
@@ -551,9 +556,9 @@ fun SearchAssetsScreen(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(if (viewModel.searchFilter.gameVersion.isNotBlank()) Color(0xFF2A3D24) else Color(0xFF262628))
+                                .background(if (viewModel.searchFilter.gameVersion.isNotBlank()) searchAccentChip else Color(0xFF262628))
                                 .border(
-                                    BorderStroke(1.dp, if (viewModel.searchFilter.gameVersion.isNotBlank()) Color(0xFF55FF55) else Color(0xFF383838)),
+                                    BorderStroke(1.dp, if (viewModel.searchFilter.gameVersion.isNotBlank()) searchAccent else Color(0xFF383838)),
                                     RoundedCornerShape(2.dp)
                                 )
                                 .clickable { showVerDialog = true }
@@ -561,7 +566,7 @@ fun SearchAssetsScreen(
                         ) {
                             Text(
                                 text = "Ver: $curVer",
-                                color = if (viewModel.searchFilter.gameVersion.isNotBlank()) Color(0xFF55FF55) else Color(0xFFCCCCCC),
+                                color = if (viewModel.searchFilter.gameVersion.isNotBlank()) searchAccent else Color(0xFFCCCCCC),
                                 fontFamily = MinecraftFontFamily,
                                 fontSize = 10.sp
                             )
@@ -588,7 +593,7 @@ fun SearchAssetsScreen(
                                             placeholder = { Text("e.g. 1.21.4, 1.20.1", color = Color(0xFF666666)) },
                                             singleLine = true,
                                             colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                                                focusedBorderColor = Color(0xFF55FF55),
+                                                focusedBorderColor = searchAccent,
                                                 unfocusedBorderColor = Color(0xFF383838),
                                                 focusedTextColor = Color.White,
                                                 unfocusedTextColor = Color.White
@@ -652,9 +657,9 @@ fun SearchAssetsScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(2.dp))
-                                    .background(if (viewModel.searchFilter.modloader != null) Color(0xFF2A3D24) else Color(0xFF262628))
+                                    .background(if (viewModel.searchFilter.modloader != null) searchAccentChip else Color(0xFF262628))
                                     .border(
-                                        BorderStroke(1.dp, if (viewModel.searchFilter.modloader != null) Color(0xFF55FF55) else Color(0xFF383838)),
+                                        BorderStroke(1.dp, if (viewModel.searchFilter.modloader != null) searchAccent else Color(0xFF383838)),
                                         RoundedCornerShape(2.dp)
                                     )
                                     .clickable { showLoaderMenu = true }
@@ -662,7 +667,7 @@ fun SearchAssetsScreen(
                             ) {
                                 Text(
                                     text = "Loader: $currentLoaderName",
-                                    color = if (viewModel.searchFilter.modloader != null) Color(0xFF55FF55) else Color(0xFFCCCCCC),
+                                    color = if (viewModel.searchFilter.modloader != null) searchAccent else Color(0xFFCCCCCC),
                                     fontFamily = MinecraftFontFamily,
                                     fontSize = 10.sp
                                 )
@@ -702,9 +707,9 @@ fun SearchAssetsScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(2.dp))
-                                    .background(if (currentCategory != null) Color(0xFF2A3D24) else Color(0xFF262628))
+                                    .background(if (currentCategory != null) searchAccentChip else Color(0xFF262628))
                                     .border(
-                                        BorderStroke(1.dp, if (currentCategory != null) Color(0xFF55FF55) else Color(0xFF383838)),
+                                        BorderStroke(1.dp, if (currentCategory != null) searchAccent else Color(0xFF383838)),
                                         RoundedCornerShape(2.dp)
                                     )
                                     .clickable { showCatMenu = true }
@@ -712,7 +717,7 @@ fun SearchAssetsScreen(
                             ) {
                                 Text(
                                     text = "Category: $currentCategoryName",
-                                    color = if (currentCategory != null) Color(0xFF55FF55) else Color(0xFFCCCCCC),
+                                    color = if (currentCategory != null) searchAccent else Color(0xFFCCCCCC),
                                     fontFamily = MinecraftFontFamily,
                                     fontSize = 10.sp
                                 )

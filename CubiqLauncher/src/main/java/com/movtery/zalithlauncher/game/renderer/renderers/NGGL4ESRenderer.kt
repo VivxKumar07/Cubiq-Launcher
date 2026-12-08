@@ -45,6 +45,10 @@ object NGGL4ESRenderer : RendererInterface {
             put("LIBGL_GL", "31")
             put("LIBGL_ES", "3")
             put("LIBGL_NORMALIZE", "1")
+            put("LIBGL_NOERROR", "1")
+            put("LIBGL_DEFAULT_VAO", "1")
+            put("LIBGL_NOBANNER", "1")
+            put("LIBGL_BATCH", "1")
         }
     }
 

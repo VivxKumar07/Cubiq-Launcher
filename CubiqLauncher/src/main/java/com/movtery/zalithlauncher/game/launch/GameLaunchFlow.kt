@@ -57,6 +57,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 private const val TAG = "GameLaunchFlow"
 
@@ -158,6 +159,17 @@ class GameLaunchFlow(scope: CoroutineScope) {
         if (!hasNetwork && !account.isLocalAccount()) {
             version.offlineAccountLogin = true
         }
+        if (hasNetwork) {
+            com.movtery.zalithlauncher.social.CubiqSessionStore.session.value?.let { socialSession ->
+                CoroutineScope(Dispatchers.IO).launch {
+                    com.movtery.zalithlauncher.social.CubiqFriendsClient.updatePresence(
+                        session = socialSession,
+                        status = "playing",
+                        playingVersion = version.getVersionName()
+                    )
+                }
+            }
+        }
 
         return buildPhase {
             if (hasNetwork && !skipAccountRefresh && AccountsManager.isLaunchCheckNeeded(account)) {
@@ -196,14 +208,16 @@ class GameLaunchFlow(scope: CoroutineScope) {
 
                 version.launchManifest = manifestString
 
-                // 如果打了补丁，此处需要重新检索一下依赖库并下载
-                patchedManifest?.let {
-                    val libDownloader = GameLibDownloader(
-                        downloader = BaseMinecraftDownloader(version.getGameHome()),
-                        gameJson = manifestString
-                    )
-                    libDownloader.schedule(task)
-                    libDownloader.download(task)
+                // 如果打了补丁，此处需要重新检索一下依赖库并下载（仅在联网时下载）
+                if (hasNetwork) {
+                    patchedManifest?.let {
+                        val libDownloader = GameLibDownloader(
+                            downloader = BaseMinecraftDownloader(version.getGameHome()),
+                            gameJson = manifestString
+                        )
+                        libDownloader.schedule(task)
+                        libDownloader.download(task)
+                    }
                 }
             }
 

@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="32dp"
+    android:height="32dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <!-- Pixel-styled Diamond Sword cursor pointing top-left -->
+    <path
+        android:fillColor="#0D2024"
+        android:pathData="M2,2 L12,2 L20,10 L22,8 L25,11 L22,14 L27,19 L24,22 L19,17 L16,20 L13,17 L15,15 L2,12 Z" />
+    <path
+        android:fillColor="#4DEEEA"
+        android:pathData="M4,4 L11,4 L18,11 L15,14 L4,11 Z" />
+    <path
+        android:fillColor="#A6FFFF"
+        android:pathData="M4,4 L9,4 L15,10 L14,11 L4,8 Z" />
+    <path
+        android:fillColor="#8B5A2B"
+        android:pathData="M18,14 L21,17 L25,21 L23,23 L19,19 L16,16 Z" />
+    <path
+        android:fillColor="#D4AF37"
+        android:pathData="M14,16 L21,9 L23,11 L16,18 Z" />
+</vector>

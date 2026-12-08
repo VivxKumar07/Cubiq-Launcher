@@ -508,7 +508,7 @@ private fun NavigationUI(
                 onBack(backStack)
             },
             transitionSpec = rememberTransitionSpec(),
-            popTransitionSpec = rememberTransitionSpec(),
+            popTransitionSpec = rememberTransitionSpec(reverse = true),
             entryProvider = entryProvider {
                 entry<NormalNavKey.Versions.OverView> {
                     VersionOverViewScreen(

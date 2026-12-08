@@ -5,32 +5,325 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Paint
 import android.graphics.Rect
-import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
-import android.media.MediaRecorder
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.media.MediaScannerConnection
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.provider.MediaStore
 import android.view.PixelCopy
+import android.view.Surface
+import android.view.SurfaceView
+import androidx.compose.runtime.mutableStateOf
+import com.movtery.zalithlauncher.R
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 object CubiqScreenRecorder {
-    private var mediaProjection: MediaProjection? = null
-    private var virtualDisplay: VirtualDisplay? = null
-    private var mediaRecorder: MediaRecorder? = null
-    private var currentOutputFile: File? = null
-    var isRecording = false
-        private set
+
+    private val _isRecordingFlow = MutableStateFlow(false)
+    val isRecordingFlow: StateFlow<Boolean> = _isRecordingFlow.asStateFlow()
+
+    val recordingState = mutableStateOf(false)
+
+    val isRecording: Boolean
+        get() = _isRecordingFlow.value
+
+    var onFinishedCallback: ((File?) -> Unit)? = null
+
+    private var cachedResultCode: Int? = null
+    private var cachedResultData: Intent? = null
+
+    @Volatile
+    var isProjectionActive: Boolean = false
+
+    @Volatile
+    private var isGameOnlyRecording: Boolean = false
+    private val stopGameOnlyRequested = AtomicBoolean(false)
+    private var gameOnlyThread: HandlerThread? = null
+    private var gameOnlyMuxThread: Thread? = null
+    private var gameOnlyCodec: MediaCodec? = null
+    private var gameOnlyInputSurface: Surface? = null
+    private var gameOnlyOutputFile: File? = null
+
+    private val MIGRATION_V120_NOTE = 1
+    fun startGameOnlyRecording(
+        activity: Activity,
+        fps: Int = 30,
+        bitrate: Int = 8
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        if (isRecording || isGameOnlyRecording) return false
+
+        return try {
+            val renderView = activity.findViewById<android.view.View?>(R.id.main_game_render_view)
+            val surfaceView = renderView as? SurfaceView
+            val useSurfaceView = surfaceView != null && surfaceView.width > 0 && surfaceView.height > 0 && surfaceView.holder.surface?.isValid == true
+            val srcW = (if (useSurfaceView) surfaceView!!.width else activity.window.decorView.width).coerceAtLeast(2)
+            val srcH = (if (useSurfaceView) surfaceView!!.height else activity.window.decorView.height).coerceAtLeast(2)
+
+            val scale = if (srcW > 1280) 1280f / srcW.toFloat() else 1f
+            val encW = ((srcW * scale).toInt() and 1.inv()).coerceAtLeast(2)
+            val encH = ((srcH * scale).toInt() and 1.inv()).coerceAtLeast(2)
+            val targetFps = fps.coerceIn(15, 60)
+            val intervalMs = (1000L / targetFps).coerceAtLeast(16L)
+
+            val tempDir = File(activity.cacheDir, "recordings").apply { if (!exists()) mkdirs() }
+            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
+            val tempFile = File(tempDir, "Cubiq_Game_$timeStamp.mp4")
+            gameOnlyOutputFile = tempFile
+
+            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, encW, encH).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitrate.coerceIn(2, 50) * 1_000_000)
+                setInteger(MediaFormat.KEY_FRAME_RATE, targetFps)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            }
+
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val inputSurface = codec.createInputSurface()
+            codec.start()
+
+            val muxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val hasAudioPerm = CubiqAudioCapture.hasAudioPermission(activity)
+            val coordinator = DualTrackMuxerCoordinator(muxer, expectAudio = hasAudioPerm)
+            gameOnlyCodec = codec
+            gameOnlyInputSurface = inputSurface
+            stopGameOnlyRequested.set(false)
+            isGameOnlyRecording = true
+            updateRecordingStatus(true)
+
+            val startNs = System.nanoTime()
+            val audioThread = if (hasAudioPerm) {
+                CubiqAudioCapture.startAudioCapture(
+                    context = activity.applicationContext,
+                    projection = null,
+                    coordinator = coordinator,
+                    stopFlag = stopGameOnlyRequested,
+                    startTimeNs = startNs
+                )
+            } else null
+
+            val muxThread = Thread({
+                val bufferInfo = MediaCodec.BufferInfo()
+                var trackIndex = -1
+                try {
+                    while (true) {
+                        val outIdx = codec.dequeueOutputBuffer(bufferInfo, 10_000L)
+                        when {
+                            outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                                // keep waiting for frames or EOS
+                            }
+                            outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                                trackIndex = coordinator.addVideoTrack(codec.outputFormat)
+                            }
+                            outIdx >= 0 -> {
+                                val encodedData = codec.getOutputBuffer(outIdx)
+                                if (encodedData != null && bufferInfo.size > 0 && (bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                                    if (!coordinator.started) {
+                                        if (!coordinator.waitForMuxerStart(600L)) {
+                                            coordinator.disableAudioExpectation()
+                                            coordinator.waitForMuxerStart(300L)
+                                        }
+                                    }
+                                    if (trackIndex >= 0) {
+                                        encodedData.position(bufferInfo.offset)
+                                        encodedData.limit(bufferInfo.offset + bufferInfo.size)
+                                        coordinator.writeSample(trackIndex, encodedData, bufferInfo)
+                                    }
+                                }
+                                codec.releaseOutputBuffer(outIdx, false)
+                                if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    runCatching { audioThread?.join(1500L) }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                } finally {
+                    coordinator.stopAndRelease()
+                    runCatching { codec.stop() }
+                    runCatching { codec.release() }
+                    runCatching { inputSurface.release() }
+                    gameOnlyCodec = null
+                    gameOnlyInputSurface = null
+                    isGameOnlyRecording = false
+
+                    val finalOut = if (tempFile.exists() && tempFile.length() > 0L) {
+                        exportVideoToGallery(activity.applicationContext, tempFile)
+                    } else null
+                    Handler(Looper.getMainLooper()).post {
+                        notifyRecordingFinished(finalOut)
+                    }
+                }
+            }, "CubiqGameMuxer").also { it.start() }
+            gameOnlyMuxThread = muxThread
+
+            val handlerThread = HandlerThread("CubiqGameRecorder").also { it.start() }
+            gameOnlyThread = handlerThread
+            val handler = Handler(handlerThread.looper)
+            val bitmap = Bitmap.createBitmap(srcW, srcH, Bitmap.Config.ARGB_8888)
+            val destRect = Rect(0, 0, encW, encH)
+            val drawPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+            val copyInFlight = AtomicBoolean(false)
+
+            val frameTick = object : Runnable {
+                override fun run() {
+                    if (stopGameOnlyRequested.get()) {
+                        runCatching { codec.signalEndOfInputStream() }
+                        handlerThread.quitSafely()
+                        return
+                    }
+                    if (!copyInFlight.getAndSet(true)) {
+                        try {
+                            val onCopied = PixelCopy.OnPixelCopyFinishedListener { result ->
+                                try {
+                                    if (result == PixelCopy.SUCCESS && !stopGameOnlyRequested.get()) {
+                                        val canvas = inputSurface.lockCanvas(null)
+                                        try {
+                                            canvas.drawBitmap(bitmap, null, destRect, drawPaint)
+                                        } finally {
+                                            inputSurface.unlockCanvasAndPost(canvas)
+                                        }
+                                    }
+                                } catch (_: Throwable) {
+                                } finally {
+                                    copyInFlight.set(false)
+                                }
+                            }
+                            if (useSurfaceView && surfaceView != null && surfaceView.holder.surface?.isValid == true) {
+                                PixelCopy.request(surfaceView, bitmap, onCopied, handler)
+                            } else {
+                                PixelCopy.request(activity.window, bitmap, onCopied, handler)
+                            }
+                        } catch (_: Throwable) {
+                            copyInFlight.set(false)
+                        }
+                    }
+                    if (!stopGameOnlyRequested.get()) {
+                        handler.postDelayed(this, intervalMs)
+                    }
+                }
+            }
+            handler.post(frameTick)
+            true
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            isGameOnlyRecording = false
+            updateRecordingStatus(false)
+            false
+        }
+    }
+
+    private fun exportVideoToGallery(context: Context, sourceFile: File): File? {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, sourceFile.name)
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Cubiq")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        FileInputStream(sourceFile).use { input -> input.copyTo(out) }
+                    }
+                    val update = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+                    context.contentResolver.update(uri, update, null, null)
+                    runCatching { sourceFile.delete() }
+                    return File(
+                        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Cubiq"),
+                        sourceFile.name
+                    )
+                }
+            }
+            val moviesDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Cubiq")
+            if (!moviesDir.exists()) moviesDir.mkdirs()
+            val destFile = File(moviesDir, sourceFile.name)
+            FileInputStream(sourceFile).use { input ->
+                FileOutputStream(destFile).use { out -> input.copyTo(out) }
+            }
+            if (destFile.exists() && destFile.length() > 0L) {
+                runCatching { sourceFile.delete() }
+                MediaScannerConnection.scanFile(context, arrayOf(destFile.absolutePath), arrayOf("video/mp4"), null)
+                return destFile
+            }
+        } catch (_: Throwable) {}
+        return sourceFile
+    }
+
+    fun hasCachedPermission(): Boolean = isProjectionActive || (cachedResultCode != null && cachedResultData != null)
+
+    fun setCachedPermission(resultCode: Int, data: Intent) {
+        cachedResultCode = resultCode
+        cachedResultData = Intent(data)
+    }
+
+    fun clearCachedPermission() {
+        cachedResultCode = null
+        cachedResultData = null
+    }
+
+    fun startRecordingWithCache(
+        context: Context,
+        resWidth: Int = 0,
+        resHeight: Int = 0,
+        fps: Int = 30,
+        bitrate: Int = 6
+    ): Boolean {
+        if (isProjectionActive) {
+            return try {
+                val serviceIntent = Intent(context, CubiqScreenRecordService::class.java).apply {
+                    action = CubiqScreenRecordService.ACTION_START
+                    putExtra(CubiqScreenRecordService.EXTRA_FPS, fps)
+                    putExtra(CubiqScreenRecordService.EXTRA_BITRATE, bitrate)
+                    putExtra(CubiqScreenRecordService.EXTRA_WIDTH, resWidth)
+                    putExtra(CubiqScreenRecordService.EXTRA_HEIGHT, resHeight)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(serviceIntent)
+                } else {
+                    context.startService(serviceIntent)
+                }
+                true
+            } catch (e: Exception) {
+                e.printStackTrace()
+                false
+            }
+        }
+        val code = cachedResultCode ?: return false
+        val data = cachedResultData ?: return false
+        return startRecording(context, code, Intent(data), resWidth, resHeight, fps, bitrate)
+    }
+
+    internal fun updateRecordingStatus(recording: Boolean) {
+        _isRecordingFlow.value = recording
+        recordingState.value = recording
+    }
+
+    internal fun notifyRecordingFinished(file: File?) {
+        updateRecordingStatus(false)
+        onFinishedCallback?.invoke(file)
+    }
 
     fun takeScreenshot(activity: Activity, onComplete: (File?) -> Unit) {
         val window = activity.window ?: return onComplete(null)
@@ -73,26 +366,32 @@ object CubiqScreenRecorder {
             val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
             val fileName = "Screenshot_$timeStamp.png"
 
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Cubiq")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+                    return File(
+                        File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Cubiq"),
+                        fileName
+                    )
+                }
+            }
+
             val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Cubiq")
             if (!dir.exists()) dir.mkdirs()
             val file = File(dir, fileName)
             FileOutputStream(file).use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Cubiq")
-                }
-                context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)?.let { uri ->
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                    }
-                }
-            }
-
             MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), arrayOf("image/png"), null)
             file
         } catch (e: Exception) {
@@ -101,142 +400,63 @@ object CubiqScreenRecorder {
         }
     }
 
-    fun startRecording(context: Context, resultCode: Int, data: Intent, resWidth: Int = 1280, resHeight: Int = 720, fps: Int = 30, bitrate: Int = 6): Boolean {
-        if (isRecording) return true
+    fun startRecording(
+        context: Context,
+        resultCode: Int,
+        data: Intent,
+        resWidth: Int = 0,
+        resHeight: Int = 0,
+        fps: Int = 30,
+        bitrate: Int = 6
+    ): Boolean {
+        setCachedPermission(resultCode, data)
         return try {
-            val serviceIntent = Intent(context, CubiqScreenRecordService::class.java)
+            val serviceIntent = Intent(context, CubiqScreenRecordService::class.java).apply {
+                action = CubiqScreenRecordService.ACTION_START
+                putExtra(CubiqScreenRecordService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(CubiqScreenRecordService.EXTRA_RESULT_DATA, data)
+                putExtra(CubiqScreenRecordService.EXTRA_FPS, fps)
+                putExtra(CubiqScreenRecordService.EXTRA_BITRATE, bitrate)
+                putExtra(CubiqScreenRecordService.EXTRA_WIDTH, resWidth)
+                putExtra(CubiqScreenRecordService.EXTRA_HEIGHT, resHeight)
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(serviceIntent)
             } else {
                 context.startService(serviceIntent)
             }
-
-            val projectionManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
-                ?: return false
-            val projection = projectionManager.getMediaProjection(resultCode, data) ?: run {
-                runCatching { context.stopService(serviceIntent) }
-                return false
-            }
-            mediaProjection = projection
-
-            projection.registerCallback(object : MediaProjection.Callback() {
-                override fun onStop() {
-                    stopRecording(context)
-                }
-            }, Handler(Looper.getMainLooper()))
-
-            val metrics = context.resources.displayMetrics
-            // Enforce even dimensions required by H.264
-            val width = ((if (resWidth > 0) resWidth else metrics.widthPixels) / 2) * 2
-            val height = ((if (resHeight > 0) resHeight else metrics.heightPixels) / 2) * 2
-            val dpi = metrics.densityDpi
-
-            val tempDir = File(context.cacheDir, "recordings").apply { if (!exists()) mkdirs() }
-            val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val tempFile = File(tempDir, "Recording_$timeStamp.mp4")
-            currentOutputFile = tempFile
-
-            @Suppress("DEPRECATION")
-            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
-            } else {
-                MediaRecorder()
-            }
-            mediaRecorder = recorder
-
-            recorder.setVideoSource(MediaRecorder.VideoSource.SURFACE)
-            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            recorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-            recorder.setVideoSize(width, height)
-            recorder.setVideoFrameRate(fps.coerceIn(15, 60))
-            recorder.setVideoEncodingBitRate((bitrate * 1_000_000).coerceIn(1_000_000, 20_000_000))
-            recorder.setOutputFile(tempFile.absolutePath)
-            recorder.prepare()
-
-            val surface = recorder.surface
-            virtualDisplay = projection.createVirtualDisplay(
-                "CubiqRecorder",
-                width,
-                height,
-                dpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                surface,
-                null,
-                null
-            )
-
-            recorder.start()
-            isRecording = true
             true
         } catch (e: Exception) {
             e.printStackTrace()
-            stopRecording(context)
             false
         }
     }
 
-    private fun exportVideo(context: Context, sourceFile: File): File? {
-        val fileName = sourceFile.name
-        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "Cubiq")
-        if (!dir.exists()) dir.mkdirs()
-        val destFile = File(dir, fileName)
-
-        try {
-            sourceFile.inputStream().use { input ->
-                FileOutputStream(destFile).use { output ->
-                    input.copyTo(output)
-                }
-            }
-        } catch (_: Exception) {}
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching {
-                val values = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
-                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                    put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Cubiq")
-                }
-                context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)?.let { uri ->
-                    sourceFile.inputStream().use { input ->
-                        context.contentResolver.openOutputStream(uri)?.use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-                }
-            }
+    fun stopRecording(context: Context) {
+        if (isGameOnlyRecording) {
+            stopGameOnlyRequested.set(true)
+            return
         }
-
-        MediaScannerConnection.scanFile(context, arrayOf(destFile.absolutePath), arrayOf("video/mp4"), null)
-        return if (destFile.exists() && destFile.length() > 0) destFile else sourceFile
-    }
-
-    fun stopRecording(context: Context): File? {
-        val file = currentOutputFile
         try {
-            val serviceIntent = Intent(context, CubiqScreenRecordService::class.java)
-            runCatching { context.stopService(serviceIntent) }
-
-            if (isRecording) {
-                runCatching { mediaRecorder?.stop() }
-                runCatching { mediaRecorder?.reset() }
-                runCatching { mediaRecorder?.release() }
-                runCatching { virtualDisplay?.release() }
-                runCatching { mediaProjection?.stop() }
+            val serviceIntent = Intent(context, CubiqScreenRecordService::class.java).apply {
+                action = CubiqScreenRecordService.ACTION_STOP
             }
+            context.startService(serviceIntent)
         } catch (e: Exception) {
             e.printStackTrace()
-        } finally {
-            mediaRecorder = null
-            virtualDisplay = null
-            mediaProjection = null
-            isRecording = false
-            currentOutputFile = null
         }
-        if (file != null && file.exists() && file.length() > 0) {
-            val exported = exportVideo(context, file)
-            runCatching { file.delete() }
-            return exported
+    }
+
+    fun release(context: Context) {
+        if (isGameOnlyRecording) {
+            stopGameOnlyRequested.set(true)
         }
-        return null
+        clearCachedPermission()
+        try {
+            val serviceIntent = Intent(context, CubiqScreenRecordService::class.java).apply {
+                action = CubiqScreenRecordService.ACTION_RELEASE
+            }
+            context.startService(serviceIntent)
+        } catch (_: Exception) {}
     }
 }

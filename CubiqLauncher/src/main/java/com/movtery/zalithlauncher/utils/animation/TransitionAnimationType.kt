@@ -28,5 +28,7 @@ enum class TransitionAnimationType(val textRes: Int) {
     /** 弹跳 */
     BOUNCE(R.string.animate_type_bounce),
     /** 切入 */
-    SLICE_IN(R.string.animate_type_slice_in)
+    SLICE_IN(R.string.animate_type_slice_in),
+    /** 米莉达式切换：台阶缓动 + 横向滑动 */
+    MILLIDA_SLIDE(R.string.animate_type_millida_slide)
 }

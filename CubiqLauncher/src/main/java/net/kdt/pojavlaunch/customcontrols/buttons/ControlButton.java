@@ -107,7 +107,7 @@ public class ControlButton extends TextView implements ControlInterface {
     }
 
 
-    private int mActivePointerId = MotionEvent.INVALID_POINTER_ID;
+    private final java.util.Set<Integer> mActivePointers = new java.util.HashSet<>();
 
     @SuppressLint("ClickableViewAccessibility")
     @Override
@@ -123,9 +123,11 @@ public class ControlButton extends TextView implements ControlInterface {
                     if(gameSurface != null) gameSurface.dispatchTouchEvent(event);
                 }
 
-                //If out of bounds
-                if(event.getX() < getControlView().getLeft() || event.getX() > getControlView().getRight() ||
-                        event.getY() < getControlView().getTop()  || event.getY() > getControlView().getBottom()){
+                //If out of bounds of this button (local coordinates are 0..width, 0..height)
+                boolean isOutOfBounds = event.getX() < 0 || event.getX() > getWidth() ||
+                        event.getY() < 0 || event.getY() > getHeight();
+
+                if(isOutOfBounds){
                     if(getProperties().isSwipeable && !mIsPointerOutOfBounds){
                         //Remove keys
                         if(!triggerToggle()) {
@@ -133,13 +135,19 @@ public class ControlButton extends TextView implements ControlInterface {
                         }
                     }
                     mIsPointerOutOfBounds = true;
-                    getControlLayoutParent().onTouch(this, event);
+                    MotionEvent parentEvent = MotionEvent.obtain(event);
+                    parentEvent.offsetLocation(getX(), getY());
+                    getControlLayoutParent().onTouch(this, parentEvent);
+                    parentEvent.recycle();
                     break;
                 }
 
                 //Else if we now are in bounds
                 if(mIsPointerOutOfBounds) {
-                    getControlLayoutParent().onTouch(this, event);
+                    MotionEvent parentEvent = MotionEvent.obtain(event);
+                    parentEvent.offsetLocation(getX(), getY());
+                    getControlLayoutParent().onTouch(this, parentEvent);
+                    parentEvent.recycle();
                     //RE-press the button
                     if(getProperties().isSwipeable && !getProperties().isToggle){
                         sendKeyPresses(true);
@@ -149,27 +157,32 @@ public class ControlButton extends TextView implements ControlInterface {
                 break;
 
             case MotionEvent.ACTION_DOWN: // 0
-                mActivePointerId = event.getPointerId(0);
+                mActivePointers.add(event.getPointerId(0));
                 if(!getProperties().isToggle){
                     sendKeyPresses(true);
                 }
                 break;
             case MotionEvent.ACTION_POINTER_DOWN: // 5
-                mActivePointerId = event.getPointerId(actionIndex);
-                if(!getProperties().isToggle){
+                mActivePointers.add(event.getPointerId(actionIndex));
+                if(!getProperties().isToggle && mActivePointers.size() == 1){
                     sendKeyPresses(true);
                 }
                 break;
 
             case MotionEvent.ACTION_POINTER_UP: // 6
-                // Bug 15: Only release this button if the pointer that lifted is the one that pressed it!
-                if (event.getPointerId(actionIndex) == mActivePointerId) {
-                    mActivePointerId = MotionEvent.INVALID_POINTER_ID;
+                // Only release this button when all pointers that pressed it have lifted!
+                mActivePointers.remove(event.getPointerId(actionIndex));
+                if (mActivePointers.isEmpty()) {
                     if(getProperties().passThruEnabled){
                         View gameSurface = getControlLayoutParent().getGameSurface();
                         if(gameSurface != null) gameSurface.dispatchTouchEvent(event);
                     }
-                    if(mIsPointerOutOfBounds) getControlLayoutParent().onTouch(this, event);
+                    if(mIsPointerOutOfBounds) {
+                        MotionEvent parentEvent = MotionEvent.obtain(event);
+                        parentEvent.offsetLocation(getX(), getY());
+                        getControlLayoutParent().onTouch(this, parentEvent);
+                        parentEvent.recycle();
+                    }
                     mIsPointerOutOfBounds = false;
 
                     if(!triggerToggle()) {
@@ -180,12 +193,17 @@ public class ControlButton extends TextView implements ControlInterface {
 
             case MotionEvent.ACTION_UP: // 1
             case MotionEvent.ACTION_CANCEL: // 3
-                mActivePointerId = MotionEvent.INVALID_POINTER_ID;
+                mActivePointers.clear();
                 if(getProperties().passThruEnabled){
                     View gameSurface = getControlLayoutParent().getGameSurface();
                     if(gameSurface != null) gameSurface.dispatchTouchEvent(event);
                 }
-                if(mIsPointerOutOfBounds) getControlLayoutParent().onTouch(this, event);
+                if(mIsPointerOutOfBounds) {
+                    MotionEvent parentEvent = MotionEvent.obtain(event);
+                    parentEvent.offsetLocation(getX(), getY());
+                    getControlLayoutParent().onTouch(this, parentEvent);
+                    parentEvent.recycle();
+                }
                 mIsPointerOutOfBounds = false;
 
                 if(!triggerToggle()) {

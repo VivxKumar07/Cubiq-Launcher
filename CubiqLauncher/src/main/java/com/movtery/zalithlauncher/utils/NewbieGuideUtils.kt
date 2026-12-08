@@ -13,8 +13,10 @@ import java.io.File
 
 class NewbieGuideUtils {
     companion object {
-        private const val TEXT_COLOR = R.color.black_or_white
-        private const val TARGET_CIRCLE_COLOR = R.color.background_menu_element
+        private val TEXT_COLOR: Int
+            get() = R.color.black_or_white
+        private val TARGET_CIRCLE_COLOR: Int
+            get() = R.color.background_menu_element
         private val NEWBIE_TAGS: MutableList<String> = ArrayList()
         private val guideFile: File
             get() = File(PathManager.DIR_FILES_PRIVATE, "newbie_guide.json")
@@ -62,17 +64,25 @@ class NewbieGuideUtils {
 
         @JvmStatic
         fun getSimpleTarget(context: Context, view: View?, title: String, desc: String): TapTarget {
+            val circleColor = runCatching {
+                ContextCompat.getColor(context, TARGET_CIRCLE_COLOR)
+            }.getOrDefault(0xFF1F7281.toInt())
+
             return TapTarget.forView(view, title, desc)
                 .titleTextColor(TEXT_COLOR)
                 .descriptionTextColor(TEXT_COLOR)
-                .targetCircleColorInt(ContextCompat.getColor(context, TARGET_CIRCLE_COLOR))
+                .targetCircleColorInt(circleColor)
         }
 
         @JvmStatic
         fun getSimpleTarget(context: Context, view: View?, title: String): TapTarget {
+            val circleColor = runCatching {
+                ContextCompat.getColor(context, TARGET_CIRCLE_COLOR)
+            }.getOrDefault(0xFF1F7281.toInt())
+
             return TapTarget.forView(view, title)
                 .titleTextColor(TEXT_COLOR)
-                .targetCircleColorInt(ContextCompat.getColor(context, TARGET_CIRCLE_COLOR))
+                .targetCircleColorInt(circleColor)
         }
     }
 }

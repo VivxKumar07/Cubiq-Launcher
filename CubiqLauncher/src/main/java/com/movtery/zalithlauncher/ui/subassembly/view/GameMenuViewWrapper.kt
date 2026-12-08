@@ -108,15 +108,19 @@ class GameMenuViewWrapper(
 
     private fun startNewbieGuide(mainView: View) {
         if (NewbieGuideUtils.showOnlyOne(TAG)) return
-        TapTargetView.showFor(
-            activity,
-            NewbieGuideUtils.getSimpleTarget(
+        runCatching {
+            TapTargetView.showFor(
                 activity,
-                mainView,
-                activity.getString(R.string.setting_category_game_menu),
-                activity.getString(R.string.newbie_guide_game_menu)
+                NewbieGuideUtils.getSimpleTarget(
+                    activity,
+                    mainView,
+                    activity.getString(R.string.setting_category_game_menu),
+                    activity.getString(R.string.newbie_guide_game_menu)
+                )
             )
-        )
+        }.onFailure { e ->
+            com.movtery.zalithlauncher.utils.logging.Logger.warning(TAG, "Failed to show newbie guide", e)
+        }
     }
 
     fun setVisibility(visible: Boolean) {

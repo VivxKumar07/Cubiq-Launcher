@@ -71,6 +71,8 @@ public final class Tools {
         }
         org.lwjgl.glfw.CallbackBridge.physicalWidth = w;
         org.lwjgl.glfw.CallbackBridge.physicalHeight = h;
+        org.lwjgl.glfw.CallbackBridge.windowWidth = w;
+        org.lwjgl.glfw.CallbackBridge.windowHeight = h;
     }
 
     public static DisplayMetrics getDisplayMetrics(android.app.Activity activity) {

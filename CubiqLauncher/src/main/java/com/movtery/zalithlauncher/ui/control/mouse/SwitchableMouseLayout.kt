@@ -108,8 +108,10 @@ fun SwitchableMouseLayout(
     mouseSize: Dp = AllSettings.mouseSize.state.dp,
     cursorSensitivity: Int = AllSettings.cursorSensitivity.state,
     gamepadCursorSensitivity: Int = AllSettings.gamepadCursorSensitivity.state,
-    gamepadCameraSensitivity: Int = AllSettings.gamepadCameraSensitivity.state
+    gamepadCameraSensitivity: Int = AllSettings.gamepadCameraSensitivity.state,
+    forceVirtualMouse: Boolean = false
 ) {
+    val effectiveCursorMode = if (forceVirtualMouse) CURSOR_ENABLED else cursorMode
     val screenWidth: Float = screenSize.width.toFloat()
     val screenHeight: Float = screenSize.height.toFloat()
     val centerPos = Offset(screenWidth / 2f, screenHeight / 2f)
@@ -121,9 +123,9 @@ fun SwitchableMouseLayout(
     val lastVirtualMousePos = remember { object { var value: Offset? = null } }
 
     //判断鼠标是否正在被抓取
-    val isCaptured by remember(cursorMode) {
+    val isCaptured by remember(effectiveCursorMode) {
         mutableStateOf(
-            value = cursorMode == CURSOR_DISABLED
+            value = effectiveCursorMode == CURSOR_DISABLED
         )
     }
 
@@ -149,9 +151,15 @@ fun SwitchableMouseLayout(
     fun updateMousePointer(show: Boolean) {
         showMousePointer = show
     }
-    LaunchedEffect(cursorMode, hideMouseInClickMode, controlMode) {
+    LaunchedEffect(effectiveCursorMode, hideMouseInClickMode, controlMode, AllSettings.hideMouse.state, forceVirtualMouse) {
         updateMousePointer(
-            show = if (cursorMode == CURSOR_ENABLED) {
+            show = if (forceVirtualMouse) {
+                true
+            } else if (effectiveCursorMode == CURSOR_DISABLED) {
+                false
+            } else if (!AllSettings.hideMouse.state) {
+                true
+            } else if (effectiveCursorMode == CURSOR_ENABLED) {
                 when {
                     //物理鼠标已连接 && 当前为物理鼠标模式：是否为抓获控制模式
                     PhysicalMouseChecker.physicalMouseConnected && isPhysicalMouseMode -> requestPointerCapture
@@ -162,9 +170,9 @@ fun SwitchableMouseLayout(
         )
     }
 
-    val requestPointerCapture1 by remember(isCaptured) {
+    val requestPointerCapture1 by remember(isCaptured, requestPointerCapture) {
         mutableStateOf(
-            value = if (isCaptured) true //被抓取时，开启实体鼠标指针抓取模式
+            value = if (requestPointerCapture && isCaptured) true
             else requestPointerCapture
         )
     }
@@ -190,7 +198,7 @@ fun SwitchableMouseLayout(
     }
 
     gamepadViewModel?.let { viewModel ->
-        val isGrabbing = cursorMode == CURSOR_DISABLED
+        val isGrabbing = effectiveCursorMode == CURSOR_DISABLED
         GamepadStickCameraListener(
             gamepadViewModel = viewModel,
             isGrabbing = isGrabbing,
@@ -234,7 +242,7 @@ fun SwitchableMouseLayout(
 
         TouchpadLayout(
             modifier = Modifier.fillMaxSize(),
-            controlMode = if (cursorMode == CURSOR_ENABLED) {
+            controlMode = if (effectiveCursorMode == CURSOR_ENABLED) {
                 controlMode
             } else {
                 //捕获模式下，只有滑动控制模式才能获取到滑动偏移量
@@ -253,20 +261,24 @@ fun SwitchableMouseLayout(
                 checkPhysicalMouseMode(true)
             },
             onTap = { fingerPos ->
-                when (cursorMode) {
+                when (effectiveCursorMode) {
                     CURSOR_DISABLED -> {
                         onCapturedTap(fingerPos)
                     }
                     CURSOR_ENABLED -> {
-                        // Bug 16: In GUI/Inventory mode, direct tap on an inventory slot clicks where the finger tapped
-                        updateMousePointer(!isCaptured && !hideMouseInClickMode)
-                        pointerPosition = fingerPos
-                        onTap(fingerPos)
+                        val targetPos = if (controlMode == MouseControlMode.CLICK) {
+                            updateMousePointer(!isCaptured && !hideMouseInClickMode)
+                            pointerPosition = fingerPos
+                            fingerPos
+                        } else {
+                            pointerPosition
+                        }
+                        onTap(targetPos)
                     }
                 }
             },
             onLongPress = {
-                when (cursorMode) {
+                when (effectiveCursorMode) {
                     CURSOR_DISABLED -> {
                         onCapturedLongPress()
                     }
@@ -276,7 +288,7 @@ fun SwitchableMouseLayout(
                 }
             },
             onLongPressEnd = {
-                when (cursorMode) {
+                when (effectiveCursorMode) {
                     CURSOR_DISABLED -> {
                         onCapturedLongPressEnd()
                     }
@@ -286,7 +298,7 @@ fun SwitchableMouseLayout(
                 }
             },
             onPointerMove = { offset, isMoveOnly ->
-                when (cursorMode) {
+                when (effectiveCursorMode) {
                     CURSOR_DISABLED -> {
                         updateMousePointer(false)
                         onCapturedMove(offset)

@@ -128,8 +128,15 @@ class EditorViewModel : ViewModel() {
 
 
 
-    fun initLayout(layout: ControlLayout) {
-        if (!::observableLayout.isInitialized) {
+    fun initLayout(layout: ControlLayout, forceReset: Boolean = false) {
+        if (forceReset || !::observableLayout.isInitialized) {
+            selectedLayer = null
+            selectedWidget = null
+            selectedStyle = null
+            selectedJoystickStyle = null
+            editorOperation = EditorOperation.None
+            editorWidgetOperation = EditorWidgetOperation.None
+            editorWarningOperation = EditorWarningOperation.None
             this.observableLayout = ObservableControlLayout(layout)
         }
     }

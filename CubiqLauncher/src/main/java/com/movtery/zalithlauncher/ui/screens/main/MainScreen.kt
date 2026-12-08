@@ -166,13 +166,19 @@ fun MainScreen(
 
     val mainScreenKey = screenBackStackModel.mainScreen.currentKey
     val inLauncherScreen = mainScreenKey == null || mainScreenKey is NormalNavKey.LauncherMain
+    val customState = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state
 
     val isBackgroundValid = LocalBackgroundViewModel.current?.isValid == true
     val launcherBackgroundOpacity = AllSettings.launcherBackgroundOpacity.state.toFloat() / 100f
 
-    val backgroundColor = if (isBackgroundValid) {
-        backgroundColor().copy(alpha = launcherBackgroundOpacity)
-    } else backgroundColor()
+    val backgroundColor = when {
+        isBackgroundValid -> backgroundColor().copy(alpha = launcherBackgroundOpacity)
+        inLauncherScreen -> androidx.compose.ui.graphics.Color.Transparent
+        customState.backdrop != com.movtery.zalithlauncher.ui.theme.StageBackdrop.NONE ||
+            customState.festiveScene != com.movtery.zalithlauncher.ui.theme.FestiveScene.OFF ->
+            backgroundColor().copy(alpha = 0.62f)
+        else -> backgroundColor()
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -548,7 +554,7 @@ private fun NavigationUI(
                 onBack(backStack)
             },
             transitionSpec = rememberTransitionSpec(),
-            popTransitionSpec = rememberTransitionSpec(),
+            popTransitionSpec = rememberTransitionSpec(reverse = true),
             entryProvider = entryProvider {
                 entry<NormalNavKey.LauncherMain> {
                     LauncherScreen(
@@ -557,6 +563,11 @@ private fun NavigationUI(
                         onLaunchGame = { version ->
                             eventViewModel.sendEvent(
                                 EventViewModel.Event.Launch.Game(version)
+                            )
+                        },
+                        onQuickPlayServer = { version, address ->
+                            eventViewModel.sendEvent(
+                                EventViewModel.Event.Launch.PlayServer(version, address)
                             )
                         },
                         onOpenLink = {

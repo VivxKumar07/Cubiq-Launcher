@@ -43,6 +43,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -125,8 +127,8 @@ enum class MenuState {
 fun MenuSubscreen(
     state: MenuState,
     closeScreen: () -> Unit,
-    shape: Shape = RoundedCornerShape(4.dp),
-    backgroundColor: Color = Color.Black.copy(alpha = 0.25f),
+    shape: Shape = RoundedCornerShape(16.dp),
+    backgroundColor: Color = Color.Transparent,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val visible = state == MenuState.SHOW
@@ -185,9 +187,9 @@ fun MenuSubscreen(
 fun DualMenuSubscreen(
     state: MenuState,
     closeScreen: () -> Unit,
-    shape: Shape = RoundedCornerShape(4.dp),
-    backgroundColor: Color = Color.Black.copy(alpha = 0.25f),
-    titleHeight: Dp = 48.dp,
+    shape: Shape = RoundedCornerShape(16.dp),
+    backgroundColor: Color = Color.Transparent,
+    titleHeight: Dp = 46.dp,
     leftMenuTitle: (@Composable BoxScope.() -> Unit)? = null,
     leftMenuContent: @Composable ColumnScope.() -> Unit = {},
     rightMenuTitle: (@Composable BoxScope.() -> Unit)? = null,
@@ -219,7 +221,8 @@ fun DualMenuSubscreen(
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .fillMaxWidth(fraction = 1f / 3f)
+                .widthIn(min = 240.dp, max = 285.dp)
+                .width(276.dp)
                 .fillMaxHeight()
                 .padding(top = 12.dp, start = 12.dp, bottom = 12.dp)
         ) {
@@ -256,7 +259,8 @@ fun DualMenuSubscreen(
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .fillMaxWidth(fraction = 1f / 3f)
+                .widthIn(min = 240.dp, max = 285.dp)
+                .width(276.dp)
                 .fillMaxHeight()
                 .padding(top = 12.dp, end = 12.dp, bottom = 12.dp)
         ) {
@@ -318,7 +322,7 @@ fun MenuTextButton(
     text: String,
     enabled: Boolean = true,
     influencedByBackground: Boolean = false,
-    shape: Shape = RoundedCornerShape(4.dp),
+    shape: Shape = RoundedCornerShape(12.dp),
     color: Color = itemColor(influencedByBackground),
     contentColor: Color = onItemColor(),
     appendLayout: (@Composable () -> Unit)? = null,
@@ -334,12 +338,13 @@ fun MenuTextButton(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        MarqueeText(
+        Text(
             modifier = Modifier
-                .padding(all = 16.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
                 .alpha(if (enabled) 1f else DisabledAlpha)
                 .weight(1f),
             text = text,
+            maxLines = 2,
             style = MaterialTheme.typography.titleSmall.copy(fontFamily = MinecraftFontFamily)
         )
 
@@ -355,7 +360,7 @@ fun MenuSwitchButton(
     onSwitch: (Boolean) -> Unit,
     enabled: Boolean = true,
     influencedByBackground: Boolean = false,
-    shape: Shape = RoundedCornerShape(4.dp),
+    shape: Shape = RoundedCornerShape(12.dp),
     color: Color = itemColor(influencedByBackground),
     contentColor: Color = onItemColor(),
 ) {
@@ -407,7 +412,7 @@ fun <E> MenuListLayout(
     enabled: Boolean = true,
     maxListHeight: Dp = 200.dp,
     influencedByBackground: Boolean = false,
-    shape: Shape = RoundedCornerShape(4.dp),
+    shape: Shape = RoundedCornerShape(12.dp),
     color: Color = itemColor(influencedByBackground),
     contentColor: Color = onItemColor(),
 ) {
@@ -567,7 +572,7 @@ fun MenuSliderLayout(
     suffix: String? = null,
     influencedByBackground: Boolean = false,
     colors: SliderColors = SliderDefaults.colors(),
-    shape: Shape = RoundedCornerShape(4.dp),
+    shape: Shape = RoundedCornerShape(12.dp),
     color: Color = itemColor(influencedByBackground),
     contentColor: Color = onItemColor(),
 ) {
@@ -647,7 +652,7 @@ fun MenuSliderLayout(
     decimalFormat: String = "#0.00",
     influencedByBackground: Boolean = false,
     colors: SliderColors = SliderDefaults.colors(),
-    shape: Shape = RoundedCornerShape(4.dp),
+    shape: Shape = RoundedCornerShape(12.dp),
     color: Color = itemColor(influencedByBackground),
     contentColor: Color = onItemColor(),
 ) {
@@ -721,7 +726,7 @@ fun MenuButtonLayout(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     influencedByBackground: Boolean = false,
-    shape: Shape = RoundedCornerShape(4.dp),
+    shape: Shape = RoundedCornerShape(12.dp),
     color: Color = itemColor(influencedByBackground),
     contentColor: Color = onItemColor(),
     blur: Int = AllSettings.backgroundBlur.state,
@@ -740,7 +745,7 @@ fun MenuButtonLayout(
         shape = shape,
         color = color,
         contentColor = contentColor,
-        border = BorderStroke(1.dp, Color(0xFF3C3B3B)),
+        border = BorderStroke(1.dp, Color(0x28FFFFFF)),
         enabled = enabled,
         onClick = onClick
     ) {

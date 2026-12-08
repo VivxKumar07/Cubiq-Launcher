@@ -32,7 +32,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.firstOrNull
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
@@ -43,6 +47,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.movtery.guide.GuideHost
 import com.movtery.zalithlauncher.R
 import com.movtery.zalithlauncher.context.COPY_LABEL_LINK
+import com.movtery.zalithlauncher.context.getFileName
 import com.movtery.zalithlauncher.coroutine.Task
 import com.movtery.zalithlauncher.coroutine.TaskSystem
 import com.movtery.zalithlauncher.filemanager.FileManagerLauncher
@@ -77,7 +82,12 @@ import com.movtery.zalithlauncher.ui.screens.main.MainScreen
 import com.movtery.zalithlauncher.ui.screens.main.crashlogs.LogShareMenu
 import com.movtery.zalithlauncher.ui.screens.main.crashlogs.LogShareMenuOperation
 import com.movtery.zalithlauncher.ui.screens.main.crashlogs.ShareLinkOperation
+import com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager
+import com.movtery.zalithlauncher.ui.theme.StageBackdrop
 import com.movtery.zalithlauncher.ui.theme.ZalithLauncherTheme
+import com.movtery.zalithlauncher.ui.sound.CubiqUiAudio
+import com.movtery.zalithlauncher.ui.sound.LobbyAudioEngine
+import com.movtery.zalithlauncher.ui.components.CubiqLobbyBackground
 import com.movtery.zalithlauncher.ui.theme.festivals.FestivalEffects
 import com.movtery.zalithlauncher.ui.theme.festivals.FestivalTapObserver
 import com.movtery.zalithlauncher.ui.theme.showThemed
@@ -154,11 +164,34 @@ class MainActivity : BaseAppCompatActivity() {
         refreshIgnoreNotch()
     }
 
+    private var isMainResumed by mutableStateOf(false)
+
     override fun onResume() {
         super.onResume()
+        isMainResumed = true
         refreshFullscreen()
         refreshIgnoreNotch()
         ControlManager.checkDefaultAndRefresh(this@MainActivity)
+        com.movtery.zalithlauncher.game.horizon.HorizonManager.consumeLastError(this)?.let { horizonErr ->
+            errorViewModel.showError(
+                ErrorViewModel.ThrowableMessage(
+                    title = androidText("Minecraft Cubiq Edition Crashed"),
+                    message = androidText(horizonErr)
+                )
+            )
+        }
+    }
+
+    override fun onPause() {
+        isMainResumed = false
+        val cs = CubiqCustomizationManager.state
+        CubiqUiAudio.lobbyEngine?.syncConfig(
+            enabled = cs.musicEnabled,
+            selectedStation = cs.musicStation,
+            volumePct = cs.musicVolumePct,
+            isResumed = false,
+        )
+        super.onPause()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -226,16 +259,25 @@ class MainActivity : BaseAppCompatActivity() {
      */
     private var fmEventRegistrar: FileManagerEventRegistrar? = null
 
+    /**
+     * Cubiq Open Link Dialog State
+     */
+    var openLinkTarget by mutableStateOf<Pair<String, String?>?>(null)
+        internal set
+
+    fun showOpenLink(link: String, dataType: String? = null) {
+        openLinkTarget = link to dataType
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Apply saved orientation lock, automatically defaulting to landscape on tablets and emulators
+        // Apply saved orientation lock, defaulting to landscape mode
         val savedOrientation = AllSettings.launcherOrientationLock.getValue()
-        val isTabletOrEmu = isTabletOrEmulator(this)
-        if (savedOrientation == "landscape" || (savedOrientation == "unspecified" && isTabletOrEmu)) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        } else if (savedOrientation == "portrait") {
+        if (savedOrientation == "portrait") {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
 
         //处理外部导入
@@ -250,17 +292,26 @@ class MainActivity : BaseAppCompatActivity() {
         //注册文件管理器事件监听
         fmEventRegistrar = FileManagerEventRegistrar(this, ::onFileManagerEvent).also { it.start() }
 
-        // Initialize authentic Minecraft sound effect helper
+        // Initialize customization store, click sounds & lobby music
+        CubiqCustomizationManager.init(this)
         com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.init(this)
+        CubiqUiAudio.installClickHook()
+        if (CubiqUiAudio.lobbyEngine == null) {
+            CubiqUiAudio.lobbyEngine = LobbyAudioEngine(applicationContext, lifecycleScope)
+        }
+        lifecycleScope.launch(Dispatchers.IO) {
+            com.movtery.zalithlauncher.ui.screens.content.minecraft.MillidaWardrobeCatalog.restoreSavedWardrobe(applicationContext)
+        }
 
         //初始化通知管理（创建渠道）
         NotificationManager.initManager(this)
 
-        //检查更新
-        if (!isImporting && launcherUpgradeViewModel.operation == LauncherUpgradeOperation.None) {
-            lifecycleScope.launch {
-                launcherUpgradeViewModel.checkOnAppStart()
-            }
+        val isDirectShortcut = intent?.getBooleanExtra("EXTRA_DIRECT_LAUNCH_RUST", false) == true ||
+            !intent?.getStringExtra("EXTRA_DIRECT_LAUNCH_VERSION").isNullOrBlank()
+
+        //检查更新 via CubiqGitHubManager (in-app download & install only; skip on direct shortcut launch)
+        if (!isImporting && !isDirectShortcut) {
+            com.movtery.zalithlauncher.game.versioninfo.CubiqGitHubManager.fetchReleases()
         }
 
         //错误信息展示
@@ -290,7 +341,7 @@ class MainActivity : BaseAppCompatActivity() {
                     is EventViewModel.Event.OpenLink -> {
                         val url = event.url
                         withContext(Dispatchers.Main) {
-                            this@MainActivity.openLink(url)
+                            this@MainActivity.showOpenLink(url)
                         }
                     }
                     is EventViewModel.Event.CheckUpdate -> {
@@ -357,6 +408,29 @@ class MainActivity : BaseAppCompatActivity() {
         handleShortcutLaunch(intent)
 
         setContent {
+            val customState = CubiqCustomizationManager.state
+            var showOpeningIntro by androidx.compose.runtime.remember { mutableStateOf(true) }
+            LaunchedEffect(Unit) {
+                com.movtery.zalithlauncher.social.CubiqCloudSync.pullAndApply(applicationContext)
+                com.movtery.zalithlauncher.ui.screens.content.minecraft.MillidaWardrobeCatalog.restoreSavedWardrobe(
+                    applicationContext
+                )
+            }
+            LaunchedEffect(
+                customState.musicEnabled,
+                customState.musicStation,
+                customState.musicVolumePct,
+                isMainResumed,
+                showOpeningIntro,
+            ) {
+                CubiqUiAudio.lobbyEngine?.syncConfig(
+                    enabled = customState.musicEnabled,
+                    selectedStation = customState.musicStation,
+                    volumePct = customState.musicVolumePct,
+                    isResumed = isMainResumed && !showOpeningIntro,
+                )
+            }
+
             ZalithLauncherTheme(
                 backgroundViewModel = backgroundViewModel,
                 festivals = festivals
@@ -368,6 +442,24 @@ class MainActivity : BaseAppCompatActivity() {
                         modifier = Modifier.fillMaxSize(),
                         viewModel = backgroundViewModel
                     )
+                    CubiqLobbyBackground(
+                        state = customState,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
+                    if (customState.festiveScene != com.movtery.zalithlauncher.ui.theme.FestiveScene.OFF || customState.festiveSnowEnabled) {
+                        com.movtery.zalithlauncher.ui.components.FestiveLayer(
+                            scene = if (customState.festiveScene != com.movtery.zalithlauncher.ui.theme.FestiveScene.OFF) {
+                                customState.festiveScene
+                            } else {
+                                com.movtery.zalithlauncher.ui.theme.FestiveScene.WINTER
+                            },
+                            snow = customState.festiveSnowEnabled,
+                            motionOn = customState.wallpaperMotionOn,
+                            santaPalette = customState.isSantaThemeActive,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
                     MainScreen(
                         screenBackStackModel = screenBackStackModel,
@@ -378,11 +470,35 @@ class MainActivity : BaseAppCompatActivity() {
                         }
                     )
 
+                    com.movtery.zalithlauncher.ui.components.CubiqScreenWaveOverlay(
+                        routeKey = Triple(
+                            screenBackStackModel.mainScreen.currentKey,
+                            com.movtery.zalithlauncher.ui.screens.content.LauncherNavState.selectedBottomNav,
+                            com.movtery.zalithlauncher.ui.screens.content.LauncherNavState.activeTab,
+                        ),
+                        accentKey = "${customState.themePackId}:${customState.accentId}:${customState.customAccentHex}",
+                        modifier = Modifier.fillMaxSize(),
+                    )
+
                     //节日彩蛋效果层
                     FestivalEffects(
                         modifier = Modifier.fillMaxSize(),
                         festivals = festivals
                     )
+
+                    if (!customState.onboardingCompleted) {
+                        com.movtery.zalithlauncher.ui.screens.content.CubiqOnboardingOverlay(
+                            onFinished = { CubiqCustomizationManager.markOnboardingCompleted() },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    if (showOpeningIntro) {
+                        com.movtery.zalithlauncher.ui.components.CubiqOpeningIntroOverlay(
+                            onFinished = { showOpeningIntro = false },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
                     //启动游戏操作流程
                     LaunchGameOperation(
@@ -427,6 +543,26 @@ class MainActivity : BaseAppCompatActivity() {
                             tasks = launchTasks,
                             onCancel = {
                                 launchGameViewModel.cancel()
+                            }
+                        )
+                    }
+
+                    // Cubiq Open Link Confirmation Dialog
+                    val openLink = openLinkTarget
+                    if (openLink != null) {
+                        val (link, dataType) = openLink
+                        com.movtery.zalithlauncher.ui.components.OpenLinkDialog(
+                            link = link,
+                            onConfirm = {
+                                openLinkTarget = null
+                                openLinkInternal(link, dataType)
+                            },
+                            onCopy = {
+                                com.movtery.zalithlauncher.utils.copyText(com.movtery.zalithlauncher.context.COPY_LABEL_LINK, link, this@MainActivity)
+                                openLinkTarget = null
+                            },
+                            onDismiss = {
+                                openLinkTarget = null
                             }
                         )
                     }
@@ -523,26 +659,12 @@ class MainActivity : BaseAppCompatActivity() {
                     }
                 )
 
-                //检查更新操作流程
-                LauncherUpgradeOperation(
-                    operation = launcherUpgradeViewModel.operation,
-                    onChanged = { launcherUpgradeViewModel.operation = it },
-                    onIgnoredClick = { ver ->
-                        AllSettings.lastIgnoredVersion.save(ver)
-                    },
-                    onLinkClick = { eventViewModel.sendEvent(EventViewModel.Event.OpenLink(it)) }
-                )
-
-                // Cubiq Launcher GitHub Update Dialog
+                // Cubiq Launcher In-App Update Dialog (downloads & installs APK directly inside the launcher)
                 val cubiqUpdate by com.movtery.zalithlauncher.game.versioninfo.CubiqGitHubManager.newUpdate.collectAsStateWithLifecycle()
                 cubiqUpdate?.let { release ->
                     com.movtery.zalithlauncher.ui.screens.content.elements.CubiqUpdateDialog(
                         release = release,
-                        onDownloadNow = { url ->
-                            openLink(url)
-                            com.movtery.zalithlauncher.game.versioninfo.CubiqGitHubManager.dismissUpdate(ignoreForVersion = true)
-                        },
-                        onNotNow = {
+                        onDismiss = {
                             com.movtery.zalithlauncher.game.versioninfo.CubiqGitHubManager.dismissUpdate(ignoreForVersion = true)
                         }
                     )
@@ -579,6 +701,8 @@ class MainActivity : BaseAppCompatActivity() {
     }
 
     override fun onDestroy() {
+        CubiqUiAudio.lobbyEngine?.release()
+        CubiqUiAudio.lobbyEngine = null
         fmEventRegistrar?.stop()
         fmEventRegistrar = null
         super.onDestroy()
@@ -613,29 +737,22 @@ class MainActivity : BaseAppCompatActivity() {
      */
     private fun checkUpdate() {
         lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                val success = launcherUpgradeViewModel.checkManually(
-                    onInProgress = {
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(this@MainActivity, getString(R.string.generic_in_progress), Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onIsLatest = {
+            withContext(Dispatchers.Main) {
+                Toast.makeText(this@MainActivity, getString(R.string.generic_in_progress), Toast.LENGTH_SHORT).show()
+            }
+            com.movtery.zalithlauncher.game.versioninfo.CubiqGitHubManager.checkManually()
+                .onSuccess { release ->
+                    if (release == null) {
                         withContext(Dispatchers.Main) {
                             Toast.makeText(this@MainActivity, getString(R.string.upgrade_is_latest), Toast.LENGTH_SHORT).show()
                         }
                     }
-                )
-                if (!success) throw RuntimeException()
-            } catch (_: TooFrequentOperationException) {
-                //太频繁了
-                return@launch
-            } catch (_: Exception) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, getString(R.string.upgrade_get_remote_failed), Toast.LENGTH_SHORT).show()
                 }
-                return@launch
-            }
+                .onFailure {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(this@MainActivity, getString(R.string.upgrade_get_remote_failed), Toast.LENGTH_SHORT).show()
+                    }
+                }
         }
     }
 
@@ -707,12 +824,14 @@ class MainActivity : BaseAppCompatActivity() {
                 task = {
                     var done = false
                     uris.forEach { uri ->
+                        val targetFileName = getFileName(uri)
                         val inputStream = contentResolver.openInputStream(uri) ?: run {
                             showError(message = androidText(R.string.multirt_runtime_import_failed_input_stream))
                             return@forEach
                         }
                         ControlManager.importControl(
                             inputStream = inputStream,
+                            targetFileName = targetFileName,
                             onSerializationError = {
                                 showError(
                                     message = buildAppendedText {
@@ -820,8 +939,18 @@ class MainActivity : BaseAppCompatActivity() {
         if (!targetVer.isNullOrBlank()) {
             intent.removeExtra("EXTRA_DIRECT_LAUNCH_VERSION")
             lifecycleScope.launch {
-                val list = com.movtery.zalithlauncher.game.version.installed.VersionsManager.versions.value
-                val version = list.find { it.getVersionName() == targetVer } ?: list.firstOrNull()
+                val versionsFlow = com.movtery.zalithlauncher.game.version.installed.VersionsManager.versions
+                var version = versionsFlow.value.find { it.getVersionName() == targetVer }
+                if (version == null) {
+                    com.movtery.zalithlauncher.game.version.installed.VersionsManager.refresh("ShortcutLaunch")
+                    val waited = kotlinx.coroutines.withTimeoutOrNull(5000L) {
+                        versionsFlow.firstOrNull { list ->
+                            list.any { it.getVersionName() == targetVer } ||
+                                (!com.movtery.zalithlauncher.game.version.installed.VersionsManager.isRefreshing.value && list.isNotEmpty())
+                        }
+                    } ?: versionsFlow.value
+                    version = waited.find { it.getVersionName() == targetVer } ?: waited.firstOrNull()
+                }
                 if (version != null) {
                     launchGameViewModel.tryLaunch(version)
                 }

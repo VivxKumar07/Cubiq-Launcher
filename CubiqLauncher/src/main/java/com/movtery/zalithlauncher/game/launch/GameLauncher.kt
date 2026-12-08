@@ -468,6 +468,12 @@ private fun setRendererEnv(envMap: MutableMap<String, String>) {
         envMap["LIBGL_NOERROR"] = "1"
         envMap["LIBGL_NOINTOVLHACK"] = "1"
         envMap["LIBGL_NORMALIZE"] = "1"
+        envMap["LIBGL_USEVBO"] = "1"
+        envMap["LIBGL_BATCH"] = "1"
+        envMap["LIBGL_DEFAULT_VAO"] = "1"
+        envMap["LIBGL_NOTEXRECT"] = "1"
+        envMap["LIBGL_NOBANNER"] = "1"
+        envMap["LIBGL_STREAM_MERGE"] = "1"
     }
 
     envMap += renderer.getRendererEnv().value
@@ -537,6 +543,8 @@ private fun setRendererEnv(envMap: MutableMap<String, String>) {
         envMap["allow_higher_compat_version"] = "true"
         envMap["allow_glsl_extension_directive_midshader"] = "true"
         envMap["LIB_MESA_NAME"] = getRendererLibrary() ?: "null"
+        envMap["POJAV_VSYNC_IN_ZINK"] = "0"
+        envMap["mesa_glthread"] = "true"
     }
 
     if (!envMap.containsKey("LIBGL_ES")) {

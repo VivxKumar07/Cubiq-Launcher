@@ -51,6 +51,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.movtery.zalithlauncher.R
 import com.movtery.zalithlauncher.game.account.AccountsManager
 import com.movtery.zalithlauncher.game.horizon.HorizonManager
+import com.movtery.zalithlauncher.setting.AllSettings
+import com.movtery.zalithlauncher.setting.enums.MouseControlMode
 import com.movtery.zalithlauncher.ui.components.MinecraftButton
 import com.movtery.zalithlauncher.ui.components.MinecraftButtonStyle
 import com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily
@@ -94,6 +96,7 @@ fun HorizonSettingsDialog(
     // 15 Launch Settings State from android-launcher.json
     var rendering by remember { mutableStateOf("Vulkan / GPU batching") }
     var clientResolution by remember { mutableStateOf("100%") }
+    var guiScaleLabel by remember { mutableStateOf("3 (Large)") }
     var profile by remember { mutableStateOf("Profile 0") }
     var orientation by remember { mutableStateOf("Landscape (sensor)") }
     var inputHost by remember { mutableStateOf("Automatic") }
@@ -111,7 +114,48 @@ fun HorizonSettingsDialog(
     val packsList = remember { mutableStateListOf<HorizonContentItem>() }
     val shadersList = remember { mutableStateListOf<HorizonContentItem>() }
 
+    fun guiScaleToLabel(value: Int): String = when (value) {
+        0 -> "0 (Auto)"
+        1 -> "1 (Small)"
+        2 -> "2 (Normal)"
+        3 -> "3 (Large)"
+        4 -> "4 (X-Large)"
+        else -> "3 (Large)"
+    }
+
+    fun saveGuiScale(scaleValue: Int) {
+        val optFiles = listOf(
+            File(context.filesDir, "options.txt"),
+            File(HorizonManager.getHorizonClientDir(context), "options.txt")
+        )
+        for (optFile in optFiles) {
+            runCatching {
+                optFile.parentFile?.mkdirs()
+                if (!optFile.exists()) {
+                    optFile.writeText("guiScale:$scaleValue\n")
+                } else {
+                    val text = optFile.readText()
+                    val updated = if (text.contains("guiScale:")) {
+                        text.replace(Regex("""(?m)^guiScale:\d+"""), "guiScale:$scaleValue")
+                    } else {
+                        "${text.trim()}\nguiScale:$scaleValue"
+                    }
+                    optFile.writeText(updated.trim() + "\n")
+                }
+            }
+        }
+    }
+
     fun reloadConfig() {
+        val optFile = File(HorizonManager.getHorizonClientDir(context), "options.txt")
+            .takeIf { it.exists() } ?: File(context.filesDir, "options.txt")
+        if (optFile.exists()) {
+            runCatching {
+                val match = Regex("""(?m)^guiScale:(\d+)""").find(optFile.readText())
+                val v = match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 3
+                guiScaleLabel = guiScaleToLabel(v)
+            }
+        }
         if (launcherJsonFile.exists()) {
             try {
                 val json = JSONObject(launcherJsonFile.readText())
@@ -191,6 +235,24 @@ fun HorizonSettingsDialog(
             json.put("record_performance", performanceRecording)
             json.put("server", serverName)
             launcherJsonFile.writeText(json.toString(2))
+
+            val gfxApiValue = if (rendering.startsWith("OpenGL")) "gl" else "vulkan"
+            val scalePct = clientResolution.removeSuffix("%").toIntOrNull()?.coerceIn(25, 100) ?: 100
+            listOf(
+                File(context.filesDir, "horizon-graphics.txt"),
+                File(HorizonManager.getHorizonClientDir(context), "horizon-graphics.txt")
+            ).forEach { gf ->
+                if (gf.exists()) {
+                    var txt = gf.readText()
+                    txt = if (txt.contains("graphicsApi:")) {
+                        txt.replace(Regex("""(?m)^graphicsApi:\s*\S+"""), "graphicsApi:$gfxApiValue")
+                    } else "$txt\ngraphicsApi:$gfxApiValue"
+                    txt = if (txt.contains("resolutionScale:")) {
+                        txt.replace(Regex("""(?m)^resolutionScale:\s*\d+"""), "resolutionScale:$scalePct")
+                    } else "$txt\nresolutionScale:$scalePct"
+                    gf.writeText(txt.trim() + "\n")
+                }
+            }
         } catch (_: Exception) {}
     }
 
@@ -229,30 +291,41 @@ fun HorizonSettingsDialog(
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showAccountDialog = false },
             title = {
-                Text(
-                    text = "Microsoft / Xbox Account",
-                    color = Color.White,
-                    fontFamily = MinecraftFontFamily,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_cubiq_edition_logo),
+                        contentDescription = "Cubiq Edition",
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = "Microsoft / Xbox Account",
+                        color = Color.White,
+                        fontFamily = MinecraftFontFamily,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Current account: ${currentAcc?.username ?: "Offline Player"}",
-                        color = Color(0xFFDDDDDD),
+                        color = Color(0xFF4ADE80),
                         fontFamily = MinecraftFontFamily,
                         fontSize = 13.sp
                     )
                     Text(
                         text = "Type: ${if (currentAcc?.accountType == com.movtery.zalithlauncher.game.account.AccountType.MICROSOFT.tag) "Microsoft Account (MSA)" else "Offline / Local"}",
-                        color = Color(0xFFAAAAAA),
+                        color = Color(0xFFCBD5E1),
                         fontFamily = MinecraftFontFamily,
                         fontSize = 12.sp
                     )
                     Text(
-                        text = "Minecraft Rust uses your active Cubiq Launcher account session for authentication and skin loading.",
-                        color = Color(0xFF888899),
+                        text = "Minecraft Cubiq Edition uses your active Cubiq Launcher account session for authentication and skin loading.",
+                        color = Color(0xFF94A3B8),
                         fontFamily = MinecraftFontFamily,
                         fontSize = 11.sp
                     )
@@ -298,8 +371,8 @@ fun HorizonSettingsDialog(
         androidx.compose.runtime.SideEffect {
             dialogWindow?.let { win ->
                 win.setLayout(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
-                win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF101014.toInt()))
-                win.decorView.setBackgroundColor(0xFF101014.toInt())
+                win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(0xFF0E1117.toInt()))
+                win.decorView.setBackgroundColor(0xFF0E1117.toInt())
                 win.decorView.setPadding(0, 0, 0, 0)
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
                     val lp = win.attributes
@@ -312,50 +385,59 @@ fun HorizonSettingsDialog(
                     android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                     android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
                 )
-                win.statusBarColor = 0xFF101014.toInt()
-                win.navigationBarColor = 0xFF101014.toInt()
+                win.statusBarColor = 0xFF0E1117.toInt()
+                win.navigationBarColor = 0xFF0E1117.toInt()
             }
         }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF101014)),
+                .background(Color(0xFF0E1117)),
             contentAlignment = Alignment.Center
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF101014))
+                    .background(Color(0xFF0E1117))
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    // Top App Header: "Minecraft Rust Edition" and "Account: <User>"
+                    // Cubiq Launcher styled Header
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .background(Color(0xFF141821))
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.ic_rust_logo),
-                                contentDescription = "Rust Logo",
+                                painter = painterResource(R.drawable.ic_cubiq_edition_logo),
+                                contentDescription = "Cubiq Edition Logo",
                                 tint = Color.Unspecified,
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(30.dp)
                             )
-                            Text(
-                                text = "Minecraft Rust Edition",
-                                color = Color.White,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = MinecraftFontFamily
-                            )
+                            Column {
+                                Text(
+                                    text = "Minecraft Cubiq Edition",
+                                    color = Color.White,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = MinecraftFontFamily
+                                )
+                                Text(
+                                    text = "Native Engine Settings · 26.3",
+                                    color = Color(0xFF94A3B8),
+                                    fontSize = 11.sp,
+                                    fontFamily = MinecraftFontFamily
+                                )
+                            }
                         }
 
                         Row(
@@ -364,13 +446,15 @@ fun HorizonSettingsDialog(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(Color(0xFF1E1E26))
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF1B212C))
+                                    .border(BorderStroke(1.dp, Color(0xFF283142)), RoundedCornerShape(8.dp))
+                                    .clickable { showAccountDialog = true }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
                                     text = "Account: $accountName",
-                                    color = Color(0xFF55FF55),
+                                    color = Color(0xFF4ADE80),
                                     fontSize = 11.sp,
                                     fontFamily = MinecraftFontFamily
                                 )
@@ -378,9 +462,10 @@ fun HorizonSettingsDialog(
 
                             Box(
                                 modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(Color(0xFF22222A))
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFF1B212C))
+                                    .border(BorderStroke(1.dp, Color(0xFF283142)), RoundedCornerShape(8.dp))
                                     .clickable {
                                         saveConfig()
                                         onDismissRequest()
@@ -397,30 +482,37 @@ fun HorizonSettingsDialog(
                         }
                     }
 
-                    // Navigation Tabs Bar: [Play] [Mods] [Packs] [Shaders] [Installed] [Settings]
+                    // Cubiq pill tabs bar
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF16161C))
+                            .background(Color(0xFF12161F))
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         HorizonUiTab.values().forEach { tab ->
                             val isSelected = currentTab == tab
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .background(if (isSelected) Color(0xFF22C55E) else Color.Transparent)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isSelected) Color(0xFF22C55E) else Color(0xFF1A202B))
+                                    .border(
+                                        BorderStroke(1.dp, if (isSelected) Color(0xFF4ADE80) else Color(0xFF262D3B)),
+                                        RoundedCornerShape(8.dp)
+                                    )
                                     .clickable {
                                         com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
                                         currentTab = tab
                                     }
-                                    .padding(vertical = 10.dp),
+                                    .padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = tab.label,
-                                    color = if (isSelected) Color.White else Color(0xFF9E9EAA),
+                                    color = if (isSelected) Color(0xFF07130B) else Color(0xFFCBD5E1),
                                     fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    fontWeight = FontWeight.Bold,
                                     fontFamily = MinecraftFontFamily
                                 )
                             }
@@ -432,7 +524,7 @@ fun HorizonSettingsDialog(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(14.dp)
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
                         when (currentTab) {
                             HorizonUiTab.SETTINGS -> {
@@ -477,6 +569,43 @@ fun HorizonSettingsDialog(
                                             onSelect = {
                                                 clientResolution = it
                                                 saveConfig()
+                                            }
+                                        )
+                                    }
+
+                                    // 2b. GUI Scale
+                                    item {
+                                        HorizonDropdownRow(
+                                            label = "GUI Scale",
+                                            currentValue = guiScaleLabel,
+                                            options = listOf("0 (Auto)", "1 (Small)", "2 (Normal)", "3 (Large)", "4 (X-Large)"),
+                                            onSelect = { selected ->
+                                                guiScaleLabel = selected
+                                                val scaleVal = selected.substringBefore(" ").toIntOrNull() ?: 3
+                                                saveGuiScale(scaleVal)
+                                            }
+                                        )
+                                    }
+
+                                    // 2c. Virtual Mouse Mode (Cubiq Edition)
+                                    item {
+                                        val currentMouseMode = AllSettings.horizonMouseControlMode.state
+                                        val mouseModeLabel = if (currentMouseMode == MouseControlMode.SLIDE) {
+                                            "Slide Mode (Trackpad)"
+                                        } else {
+                                            "Touch / Click Mode"
+                                        }
+                                        HorizonDropdownRow(
+                                            label = "Virtual mouse mode",
+                                            currentValue = mouseModeLabel,
+                                            options = listOf("Slide Mode (Trackpad)", "Touch / Click Mode"),
+                                            onSelect = { selected ->
+                                                val nextMode = if (selected.startsWith("Slide")) {
+                                                    MouseControlMode.SLIDE
+                                                } else {
+                                                    MouseControlMode.CLICK
+                                                }
+                                                AllSettings.horizonMouseControlMode.save(nextMode)
                                             }
                                         )
                                     }
@@ -820,9 +949,23 @@ fun HorizonSettingsDialog(
 
                             HorizonUiTab.SHADERS -> {
                                 Column(modifier = Modifier.fillMaxSize()) {
-                                    Text("Shader Packs", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = MinecraftFontFamily)
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                    Text("No Horizon shader packs match this search. Try another query or import a .hshader.", color = Color(0xFF8E8E9A), fontSize = 11.sp, fontFamily = MinecraftFontFamily)
+                                    Text("Shaders", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, fontFamily = MinecraftFontFamily)
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF151923))
+                                            .border(BorderStroke(1.dp, Color(0xFF252B38)), RoundedCornerShape(10.dp))
+                                            .padding(16.dp)
+                                    ) {
+                                        Text(
+                                            text = "No shader packs installed yet. Import a compatible pack into Cubiq Edition's shaders folder.",
+                                            color = Color(0xFF94A3B8),
+                                            fontSize = 12.sp,
+                                            fontFamily = MinecraftFontFamily
+                                        )
+                                    }
                                 }
                             }
 
@@ -831,23 +974,29 @@ fun HorizonSettingsDialog(
                                     modifier = Modifier.fillMaxSize(),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    listOf("+ Mods (0)", "+ Resource Packs (0)", "+ Shaders (0)").forEach { category ->
+                                    listOf(
+                                        "Mods (${modsList.size})",
+                                        "Resource Packs (${packsList.size})",
+                                        "Shaders (${shadersList.size})"
+                                    ).forEach { category ->
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .background(Color(0xFF181820))
-                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(Color(0xFF151923))
+                                                .border(BorderStroke(1.dp, Color(0xFF252B38)), RoundedCornerShape(10.dp))
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(category, color = Color.White, fontSize = 13.sp, fontFamily = MinecraftFontFamily)
+                                            Text(category, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, fontFamily = MinecraftFontFamily)
                                             Box(
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(3.dp))
-                                                    .background(Color(0xFF22222C))
-                                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color(0xFF1E2432))
+                                                    .border(BorderStroke(1.dp, Color(0xFF2E374B)), RoundedCornerShape(8.dp))
                                                     .clickable { Toast.makeText(context, "Choose file to import", Toast.LENGTH_SHORT).show() }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
                                             ) {
                                                 Text("Import", color = Color.White, fontSize = 11.sp, fontFamily = MinecraftFontFamily)
                                             }
@@ -875,16 +1024,17 @@ private fun HorizonDropdownRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xFF14151C))
+            .height(48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF151923))
+            .border(BorderStroke(1.dp, Color(0xFF242A37)), RoundedCornerShape(10.dp))
             .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
-            color = Color(0xFFD4D4E0),
+            color = Color(0xFFE2E8F0),
             fontSize = 13.sp,
             fontFamily = MinecraftFontFamily
         )
@@ -892,8 +1042,9 @@ private fun HorizonDropdownRow(
         Box {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF1E1F28))
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF1E2432))
+                    .border(BorderStroke(1.dp, Color(0xFF2E374B)), RoundedCornerShape(8.dp))
                     .clickable { expanded = true }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -906,20 +1057,20 @@ private fun HorizonDropdownRow(
                     fontFamily = MinecraftFontFamily,
                     fontWeight = FontWeight.Bold
                 )
-                Text("v", color = Color(0xFF55FF55), fontSize = 11.sp, fontFamily = MinecraftFontFamily)
+                Text("v", color = Color(0xFF4ADE80), fontSize = 11.sp, fontFamily = MinecraftFontFamily)
             }
 
             DropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },
-                modifier = Modifier.background(Color(0xFF1B1B24))
+                modifier = Modifier.background(Color(0xFF181D28))
             ) {
                 options.forEach { option ->
                     DropdownMenuItem(
                         text = {
                             Text(
                                 text = option,
-                                color = if (option == currentValue) Color(0xFF55FF55) else Color.White,
+                                color = if (option == currentValue) Color(0xFF4ADE80) else Color.White,
                                 fontSize = 12.sp,
                                 fontFamily = MinecraftFontFamily
                             )
@@ -944,16 +1095,17 @@ private fun HorizonSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xFF14151C))
+            .height(48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF151923))
+            .border(BorderStroke(1.dp, Color(0xFF242A37)), RoundedCornerShape(10.dp))
             .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
-            color = Color(0xFFD4D4E0),
+            color = Color(0xFFE2E8F0),
             fontSize = 13.sp,
             fontFamily = MinecraftFontFamily
         )
@@ -964,8 +1116,8 @@ private fun HorizonSwitchRow(
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = Color(0xFF22C55E),
-                uncheckedThumbColor = Color(0xFF888894),
-                uncheckedTrackColor = Color(0xFF262632)
+                uncheckedThumbColor = Color(0xFF94A3B8),
+                uncheckedTrackColor = Color(0xFF252B38)
             )
         )
     }
@@ -980,24 +1132,26 @@ private fun HorizonActionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xFF14151C))
+            .height(48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF151923))
+            .border(BorderStroke(1.dp, Color(0xFF242A37)), RoundedCornerShape(10.dp))
             .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
-            color = Color(0xFFD4D4E0),
+            color = Color(0xFFE2E8F0),
             fontSize = 13.sp,
             fontFamily = MinecraftFontFamily
         )
 
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xFF1E1F28))
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF1E2432))
+                .border(BorderStroke(1.dp, Color(0xFF2E374B)), RoundedCornerShape(8.dp))
                 .clickable { onClick() }
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {

@@ -413,15 +413,12 @@ public class CallbackBridge {
 
 
     public static void sendCursorPos(float x, float y) {
+        mouseX = x;
+        mouseY = y;
         if (sNativeInputListener != null) {
             sNativeInputListener.onCursor(x, y);
             return;
         }
-
-
-        mouseX = x;
-
-        mouseY = y;
 
         deltaX = 0f;
 
@@ -974,6 +971,10 @@ public class CallbackBridge {
         if (isGrabbing != grabbing) {
             onGrabStateChanged(grabbing);
         }
+    }
+
+    public static void setGrabbed(final boolean grabbing) {
+        syncGrabStateFromSdl(grabbing);
     }
 
     //Called from JRE side or SDL relative-mouse hook

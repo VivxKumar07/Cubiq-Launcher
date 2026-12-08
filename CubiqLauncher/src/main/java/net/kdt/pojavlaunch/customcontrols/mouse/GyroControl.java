@@ -208,12 +208,12 @@ public class GyroControl implements SensorEventListener, GrabListener {
         mHistoryIndex ++;
         if(mHistoryIndex >= mAngleBuffer.length) mHistoryIndex = 0;
 
-        xTotal -= mAngleBuffer[mHistoryIndex][1];
+        xTotal -= (mAngleBuffer[mHistoryIndex][1] + mAngleBuffer[mHistoryIndex][0] * 0.75f);
         yTotal -= mAngleBuffer[mHistoryIndex][2];
 
         System.arraycopy(newAngleDifference, 0, mAngleBuffer[mHistoryIndex], 0, 3);
 
-        xTotal += mAngleBuffer[mHistoryIndex][1];
+        xTotal += (mAngleBuffer[mHistoryIndex][1] + mAngleBuffer[mHistoryIndex][0] * 0.75f);
         yTotal += mAngleBuffer[mHistoryIndex][2];
 
         // compute the moving average

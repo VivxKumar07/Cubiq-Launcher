@@ -1,0 +1,40 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Deep Obsidian Bevel Shield Frame -->
+    <path
+        android:fillColor="#0D1117"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="1.8"
+        android:pathData="M11,4 L37,4 Q44,4 44,11 L44,37 Q44,44 37,44 L11,44 Q4,44 4,37 L4,11 Q4,4 11,4 Z" />
+    <!-- Outer Energy Halo -->
+    <path
+        android:fillColor="#16283D"
+        android:pathData="M24,7 L39,15.5 L39,32.5 L24,41 L9,32.5 L9,15.5 Z" />
+    <!-- Isometric Cube Top Face (Bright Diamond Cyan-Emerald) -->
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M24,9.5 L36.5,16.7 L24,23.9 L11.5,16.7 Z" />
+    <!-- Top Inner Crystal Highlight -->
+    <path
+        android:fillColor="#A7F3D0"
+        android:pathData="M24,12 L32,16.6 L24,21.2 L16,16.6 Z" />
+    <!-- Left Face (Electric Cyan-Teal) -->
+    <path
+        android:fillColor="#0EA5E9"
+        android:pathData="M11.5,16.7 L24,23.9 L24,38.3 L11.5,31.1 Z" />
+    <!-- Right Face (Deep Indigo-Emerald Core) -->
+    <path
+        android:fillColor="#0369A1"
+        android:pathData="M36.5,16.7 L24,23.9 L24,38.3 L36.5,31.1 Z" />
+    <!-- Pixel 'Q' Emblem Crest on Right/Center -->
+    <path
+        android:fillColor="#F0FDFA"
+        android:pathData="M27,23.5 L33.5,19.8 L33.5,28.8 L27,32.5 Z M28.8,24.7 L28.8,29.3 L31.7,27.6 L31.7,23.0 Z M31.5,29.5 L34.5,31.2 L33.5,32.9 L30.5,31.2 Z" />
+    <!-- Gold Energy Corner Sparks -->
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M23,6.5h2v2h-2zM39.5,15h2v2h-2zM6.5,15h2v2h-2zM23,39.5h2v2h-2z" />
+</vector>

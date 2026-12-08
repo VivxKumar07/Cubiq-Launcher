@@ -85,14 +85,6 @@ public class ControlLayout extends FrameLayout {
 		if (jsonFile.exists()) {
 			try {
 				layout = LayoutConverter.loadAndConvertIfNecessary(getContext(), jsonFile.getAbsolutePath());
-				if (layout != null && layout.mControlDataList != null) {
-					for (ControlData cd : layout.mControlDataList) {
-						if ("DEBUG".equalsIgnoreCase(cd.name) || "CHAT".equalsIgnoreCase(cd.name) || "KEYBOARD".equalsIgnoreCase(cd.name)) {
-							layout = LayoutConverter.loadFromAssets(getContext(), "zalith_1_layout.json");
-							break;
-						}
-					}
-				}
 			} catch (Exception e) {
 				layout = null;
 			}
@@ -126,6 +118,21 @@ public class ControlLayout extends FrameLayout {
 		mInfoData = controlLayout == null ? null : controlLayout.mControlInfoDataList;
 		if (mInfoData == null) {
 			mInfoData = new ControlInfoData();
+		}
+		if (mInfoData.name == null || mInfoData.name.trim().isEmpty() || "null".equalsIgnoreCase(mInfoData.name.trim())) {
+			mInfoData.name = (mLayoutFileName != null && !mLayoutFileName.equalsIgnoreCase("null")) ? mLayoutFileName : "Custom Controls";
+		}
+		if (mInfoData.author == null || "null".equalsIgnoreCase(mInfoData.author.trim())) {
+			mInfoData.author = "Custom";
+		}
+		if (mInfoData.version == null || "null".equalsIgnoreCase(mInfoData.version.trim())) {
+			mInfoData.version = "1.0";
+		}
+		if (mInfoData.desc == null || "null".equalsIgnoreCase(mInfoData.desc.trim())) {
+			mInfoData.desc = "";
+		}
+		if (controlLayout != null) {
+			controlLayout.mControlInfoDataList = mInfoData;
 		}
 
 		if(mActionRow == null){
@@ -317,6 +324,13 @@ public class ControlLayout extends FrameLayout {
 		mControlVisible = isVisible;
 		for(ControlInterface button : getButtonChildren()){
 			button.setVisible(((button.getProperties().displayInGame && isGrabbing()) || (button.getProperties().displayInMenu && !isGrabbing())) && isVisible);
+		}
+	}
+
+	public void onGrabState(boolean isGrabbing) {
+		if (mModifiable) return;
+		for(ControlInterface button : getButtonChildren()){
+			button.onGrabState(isGrabbing);
 		}
 	}
 

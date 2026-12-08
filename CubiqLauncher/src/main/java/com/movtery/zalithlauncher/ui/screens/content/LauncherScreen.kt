@@ -527,9 +527,21 @@ object HorizonSetupNavState {
 
 
 
+enum class HeroThemePreset(val id: String, val label: String, val drawableRes: Int?) {
+    AUTO("auto", "Auto (Match Version)", null),
+    TRIAL_1_21("1.21", "1.21 Tricky Trials", R.drawable.img_mc_hero_1_21),
+    CHERRY_1_20("1.20", "1.20 Trails & Tales", R.drawable.img_mc_hero_1_20),
+    WILD_1_19("1.19", "1.19 The Wild", R.drawable.img_mc_hero_1_19),
+    CAVES_1_18("1.18", "1.18 Caves & Cliffs", R.drawable.img_mc_hero_1_18),
+    NETHER_1_16("1.16", "1.16 Nether Update", R.drawable.img_mc_hero_1_16),
+    VILLAGE_1_14("1.14", "1.14 Village & Pillage", R.drawable.img_mc_hero_1_14),
+    AQUATIC_1_13("1.13", "1.13 Update Aquatic", R.drawable.img_mc_hero_1_13),
+    CLASSIC("classic", "Classic Overworld", R.drawable.img_mc_hero_classic)
+}
+
 fun getHeroArtForVersion(version: Version?): Int {
-
-
+    val selectedTheme = AllSettings.homeHeroTheme.state
+    HeroThemePreset.entries.find { it.id == selectedTheme }?.drawableRes?.let { return it }
 
     val versionName = version?.getVersionName()?.lowercase() ?: "1.21"
 
@@ -609,7 +621,7 @@ fun LauncherScreen(
 
     onLaunchGame: (Version?) -> Unit,
 
-
+    onQuickPlayServer: (Version, String) -> Unit = { _, _ -> },
 
     onOpenLink: (String) -> Unit,
 
@@ -930,51 +942,7 @@ fun LauncherScreen(
 
 
 
-        var showForkWarning by rememberSaveable {
-
-
-
-            mutableStateOf(!com.movtery.zalithlauncher.setting.AllSettings.forkNoticeDismissed.getValue())
-
-
-
-        }
-
-
-
-        if (showForkWarning) {
-
-
-
-            ForkWarningDialog(
-
-
-
-                onDismiss = { showForkWarning = false },
-
-
-
-                onDontShowAgain = {
-
-
-
-                    com.movtery.zalithlauncher.setting.AllSettings.forkNoticeDismissed.save(true)
-
-
-
-                    showForkWarning = false
-
-
-
-                }
-
-
-
-            )
-
-
-
-        }
+        // Unofficial fork notice is rendered directly in the top bar (no blocking startup popup).
 
 
 
@@ -1152,21 +1120,9 @@ fun LauncherScreen(
 
 
             Box(
-
-
-
                 modifier = Modifier
-
-
-
                     .fillMaxSize()
-
-
-
-                    .background(Color(0xFF141414))
-
-
-
+                    .background(Color.Transparent)
             ) {
 
 
@@ -1180,10 +1136,7 @@ fun LauncherScreen(
 
 
                 ) {
-
-
-
-                    // Top Account Header with Interactive Account Switcher Dropdown and Files / Multiplayer Quick Actions
+                    // Top Account Header with Interactive Account Switcher Dropdown and Files / Friends & Party Quick Actions
 
 
 
@@ -1396,25 +1349,11 @@ fun LauncherScreen(
 
 
                             MinecraftProfileScreen(
-
-
-
                                 account = account,
-
-
-
                                 backStackViewModel = backStackViewModel,
-
-
-
-                                onBackClick = { LauncherNavState.selectedBottomNav = 1 }
-
-
-
+                                onBackClick = { LauncherNavState.selectedBottomNav = 1 },
+                                requestedTabIndex = activeTab
                             )
-
-
-
                         }
 
 
@@ -1662,21 +1601,32 @@ fun LauncherScreen(
 
 
                                                 VersionsManager.saveVersion(ver)
-
-
-
                                                 onLaunchGame(ver)
-
-
-
                                             }
-
-
-
                                         }
+                                    }
 
-
-
+                                    val handleQuickPlayServer: (Version, String) -> Unit = { ver, address ->
+                                        val isDownloading = runningTasks.any { it.id != com.movtery.zalithlauncher.game.account.MICROSOFT_LOGGING_TASK }
+                                        if (isDownloading) {
+                                            Toast.makeText(context, "Please wait for the game to finish downloading...", Toast.LENGTH_SHORT).show()
+                                        } else if (account == null) {
+                                            Toast.makeText(context, "Please create an account first!", Toast.LENGTH_SHORT).show()
+                                            LauncherNavState.selectedBottomNav = 3
+                                            LauncherNavState.activeTab = -1
+                                        } else {
+                                            val clientJar = ver.getClientJar()
+                                            val verMc = ver.getVersionInfo()?.minecraftVersion ?: ver.getVersionName()
+                                            val inheritedJar = ver.getInheritedClientJar(verMc)
+                                            val isDownloaded = (clientJar.exists() && clientJar.length() > 0) || (inheritedJar != null && inheritedJar.exists() && inheritedJar.length() > 0)
+                                            if (!isDownloaded) {
+                                                Toast.makeText(context, "Please download this installation in Installations tab first!", Toast.LENGTH_SHORT).show()
+                                                LauncherNavState.activeTab = 0
+                                            } else {
+                                                VersionsManager.saveVersion(ver)
+                                                onQuickPlayServer(ver, address)
+                                            }
+                                        }
                                     }
 
 
@@ -1687,15 +1637,14 @@ fun LauncherScreen(
 
                                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                                         val isLandscape = maxWidth > maxHeight
-                                        val contentPaddingHorizontal = if (isLandscape) 32.dp else 16.dp
-                                        val heroCardHeight = if (isLandscape) 250.dp else (maxWidth * 0.58f).coerceIn(210.dp, 270.dp)
+                                        val contentPaddingHorizontal = if (isLandscape) 32.dp else (if (maxWidth > 600.dp) ((maxWidth - 560.dp) / 2).coerceAtLeast(16.dp) else 14.dp)
+                                        val heroCardHeight = if (isLandscape) 250.dp else (maxWidth - (contentPaddingHorizontal * 2))
                                         val heroPagerHeight = heroCardHeight + 10.dp
 
                                         // Unified Responsive Layout (Hero Card carousel + Play Action + Installations)
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .widthIn(max = 480.dp)
                                                 .align(Alignment.TopCenter)
                                                 .verticalScroll(rememberScrollState())
                                                 .padding(bottom = 6.dp)
@@ -1996,7 +1945,7 @@ fun LauncherScreen(
 
 
 
-                                                                    color = Color(0xFF55FF55),
+                                                                    color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
 
 
@@ -2072,10 +2021,6 @@ fun LauncherScreen(
 
 
 
-
-
-
-
                                                 // Installed Versions Cards (Replaced Security Advisory Card)
 
 
@@ -2110,6 +2055,16 @@ fun LauncherScreen(
 
                                                     onAddNewClick = {
                                                         LauncherNavState.activeTab = 0
+                                                    }
+                                                )
+
+                                                QuickPlayServersSection(
+                                                    currentVersion = currentVersion,
+                                                    onJoinServer = { ver, address ->
+                                                        handleQuickPlayServer(ver, address)
+                                                    },
+                                                    onOpenMultiplayer = {
+                                                        backStackViewModel.mainScreen.navigateTo(NormalNavKey.Multiplayer)
                                                     }
                                                 )
                                             }
@@ -2560,7 +2515,7 @@ private fun MinecraftLaunchLoadingOverlay() {
 
 
 
-                        .background(Color(0xFF55FF55))
+                        .background(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent)
 
 
 
@@ -2745,77 +2700,27 @@ private fun TopAccountHeader(
 
 
         Row(
-
-
-
             modifier = Modifier
-
-
-
                 .fillMaxWidth()
-
-
-
-                .background(Color(0xFF161616))
-
-
-
+                .background(Color.Transparent)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
-
-
-
-            verticalAlignment = Alignment.CenterVertically
-
-
-
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
 
 
 
             // Left: Player Head and Name clickable for Account Switcher
-
-
-
             Row(
-
-
-
                 modifier = Modifier
-
-
-
-                    .weight(1f)
-
-
-
+                    .weight(1f, fill = false)
                     .clip(RoundedCornerShape(4.dp))
-
-
-
                     .clickable {
-
-
-
                         com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-
-
-
                         expanded = true
-
-
-
                     }
-
-
-
-                    .padding(end = 6.dp),
-
-
-
+                    .padding(end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
-
-
-
             ) {
 
 
@@ -2863,7 +2768,7 @@ private fun TopAccountHeader(
                         )
                     } else {
                         Image(
-                            painter = painterResource(R.drawable.ic_mc_pc_profile),
+                            painter = painterResource(R.drawable.ic_cubiq_player_head),
                             contentDescription = "Steve Face",
                             modifier = Modifier
                                 .size(34.dp)
@@ -2918,7 +2823,7 @@ private fun TopAccountHeader(
 
 
 
-                            text = account?.username ?: "Player",
+                            text = account?.username ?: com.movtery.zalithlauncher.social.CubiqSessionStore.session.value?.username ?: "Player",
 
 
 
@@ -2986,7 +2891,9 @@ private fun TopAccountHeader(
 
 
 
-                        text = account?.let { "(${getAccountTypeName(it)})" } ?: "(No Active Account)",
+                        text = account?.let { "(${getAccountTypeName(it)})" }
+                            ?: com.movtery.zalithlauncher.social.CubiqSessionStore.session.value?.let { "(Cubiq ID)" }
+                            ?: "(No Active Account)",
 
 
 
@@ -3023,261 +2930,68 @@ private fun TopAccountHeader(
 
 
             // Right: Orientation, Files and Multiplayer Action Buttons
-
-
-
             Row(
-
-
-
                 verticalAlignment = Alignment.CenterVertically,
-
-
-
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-
-
-
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-
-
-
                 // Orientation Toggle Button (Icon on the left of FILES)
-
-
-
                 val activity = context as? android.app.Activity
-
-
-
                 MinecraftButton(
-
-
-
                     onClick = {
-
-
-
                         com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-
-
-
                         val currentOrientation = activity?.resources?.configuration?.orientation
-
-
-
                         if (currentOrientation == Configuration.ORIENTATION_PORTRAIT) {
-
-
-
                             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-
-
-
                             com.movtery.zalithlauncher.setting.AllSettings.launcherOrientationLock.save("landscape")
-
-
-
                         } else {
-
-
-
                             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-
-
-
                             com.movtery.zalithlauncher.setting.AllSettings.launcherOrientationLock.save("portrait")
-
-
-
                         }
-
-
-
                     },
-
-
-
                     style = MinecraftButtonStyle.STONE,
-
-
-
                     modifier = Modifier
-
-
-
-                        .height(36.dp)
-
-
-
-                        .width(42.dp)
-
-
-
+                        .height(34.dp)
+                        .width(36.dp)
                 ) {
-
-
-
                     Icon(
-
-
-
                         painter = painterResource(R.drawable.ic_screen_rotation),
-
-
-
                         contentDescription = "Rotate Screen",
-
-
-
                         tint = Color.White,
-
-
-
-                        modifier = Modifier.size(18.dp)
-
-
-
+                        modifier = Modifier.size(16.dp)
                     )
-
-
-
                 }
 
-
-
-
-
-
-
                 // Files Quick Action (3D Beveled Stone Button)
-
-
-
                 MinecraftButton(
-
-
-
                     onClick = {
-
-
-
                         com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-
-
-
                         com.movtery.zalithlauncher.filemanager.FileManagerLauncher.launch(
-
-
-
                             context = context,
-
-
-
                             rootPath = com.movtery.zalithlauncher.path.PathManager.DIR_FILES_EXTERNAL.absolutePath,
-
-
-
                             currentPath = null,
-
-
-
                             logsDir = com.movtery.zalithlauncher.path.PathManager.DIR_LAUNCHER_LOGS.absolutePath
-
-
-
                         )
-
-
-
                     },
-
-
-
                     style = MinecraftButtonStyle.STONE,
-
-
-
                     text = "FILES",
-
-
-
-                    fontSize = 11.5.sp,
-
-
-
+                    fontSize = 11.sp,
                     modifier = Modifier
-
-
-
-                        .height(36.dp)
-
-
-
-                        .widthIn(min = 68.dp)
-
-
-
+                        .height(34.dp)
+                        .widthIn(min = 52.dp)
                 )
 
-
-
-
-
-
-
-                // Multiplayer Quick Action (3D Beveled Green Button)
-
-
-
+                // Friends & Party Quick Action (3D Beveled Primary Button)
                 MinecraftButton(
-
-
-
                     onClick = {
-
-
-
                         com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-
-
-
                         onOpenMultiplayer()
-
-
-
                     },
-
-
-
                     style = MinecraftButtonStyle.GREEN,
-
-
-
-                    text = "MULTIPLAYER",
-
-
-
-                    fontSize = 11.5.sp,
-
-
-
+                    text = "FRIENDS & PARTY",
+                    fontSize = 10.sp,
                     modifier = Modifier
-
-
-
-                        .height(36.dp)
-
-
-
-                        .widthIn(min = 106.dp)
-
-
-
+                        .height(34.dp)
                 )
-
-
-
             }
 
 
@@ -3386,7 +3100,7 @@ private fun TopAccountHeader(
 
 
 
-                        painter = painterResource(R.drawable.ic_person_outlined),
+                        painter = painterResource(R.drawable.ic_cubiq_player_head),
 
 
 
@@ -3394,7 +3108,7 @@ private fun TopAccountHeader(
 
 
 
-                        tint = Color(0xFF55FF55),
+                        tint = Color.Unspecified,
 
 
 
@@ -3670,7 +3384,7 @@ private fun TopAccountHeader(
 
 
 
-                                        if (isCurrent) Color(0xFF55FF55) else Color(0xFF333336)
+                                        if (isCurrent) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color(0xFF333336)
 
 
 
@@ -3734,7 +3448,7 @@ private fun TopAccountHeader(
 
 
 
-                                    color = if (isCurrent) Color(0xFF55FF55) else Color.White,
+                                    color = if (isCurrent) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent else Color.White,
 
 
 
@@ -3766,7 +3480,7 @@ private fun TopAccountHeader(
 
 
 
-                                    color = if (isCurrent) Color(0xFF99EE99) else Color(0xFF888888),
+                                    color = if (isCurrent) com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.8f) else Color(0xFF888888),
 
 
 
@@ -3802,7 +3516,7 @@ private fun TopAccountHeader(
 
 
 
-                                        .background(Color(0xFF2E6930))
+                                        .background(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = 0.22f))
 
 
 
@@ -3822,7 +3536,7 @@ private fun TopAccountHeader(
 
 
 
-                                        color = Color(0xFF55FF55),
+                                        color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
 
 
@@ -4482,7 +4196,7 @@ private fun TopAccountHeader(
 
 
 
-                    Text("+", color = Color(0xFF4ADE80), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("+", color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
 
 
 
@@ -4506,7 +4220,7 @@ private fun TopAccountHeader(
 
 
 
-                        color = Color(0xFF4ADE80),
+                        color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
 
 
@@ -4890,7 +4604,7 @@ private fun TopAccountHeader(
 
 
 
-                            focusedBorderColor = Color(0xFF55FF55),
+                            focusedBorderColor = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
 
 
@@ -5167,117 +4881,37 @@ private fun SubNavigationTabs(
 
 
     Row(
-
-
-
         modifier = Modifier
-
-
-
             .fillMaxWidth()
-
-
-
-            .background(Color(0xFF141416))
-
-
-
-            .padding(horizontal = 8.dp, vertical = 2.dp),
-
-
-
+            .background(Color.Transparent)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
-
-
-
         verticalAlignment = Alignment.CenterVertically
-
-
-
     ) {
-
-
-
         tabs.forEach { (title, tabIndex) ->
-
-
-
             val isSelected = activeTab == tabIndex
-
-
-
             Column(
-
-
-
                 modifier = Modifier
-
-
-
+                    .weight(1f)
                     .clip(RoundedCornerShape(3.dp))
-
-
-
                     .clickable {
-
-
-
                         com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-
-
-
                         onTabSelected(tabIndex)
-
-
-
                     }
-
-
-
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-
-
-
+                    .padding(horizontal = 4.dp, vertical = 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
-
-
-
             ) {
-
-
-
                 Text(
-
-
-
                     text = title,
-
-
-
                     color = if (isSelected) Color.White else Color(0xFF9E9E9E),
-
-
-
                     fontFamily = MinecraftFontFamily,
-
-
-
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-
-
-
-                    fontSize = 13.sp
-
-
-
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
                 )
-
-
-
                 Spacer(modifier = Modifier.height(3.dp))
-
-
-
                 if (isSelected) {
 
 
@@ -5302,7 +4936,7 @@ private fun SubNavigationTabs(
 
 
 
-                            .background(Color(0xFF38D122))
+                            .background(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent)
 
 
 
@@ -5408,18 +5042,17 @@ private fun HeroMinecraftCard(
 
 
 
-    MinecraftPixelBorderContainer(
+    val heroCustomState = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state
+    val heroColors = heroCustomState.resolveColors()
 
-
-
+    androidx.compose.material3.Surface(
         modifier = modifier,
-
-
-
-        borderColor = Color(0xFF55FF55)
-
-
-
+        shape = RoundedCornerShape(heroCustomState.effectiveCardCorner.coerceAtLeast(10.dp)),
+        color = heroColors.surface.copy(alpha = heroCustomState.effectiveCardAlpha),
+        border = BorderStroke(
+            1.5.dp,
+            if (heroCustomState.isSantaThemeActive) Color(0x77FFD54F) else heroColors.borderStrong
+        )
     ) {
 
 
@@ -5505,9 +5138,9 @@ private fun HeroMinecraftCard(
 
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 14.dp)
-                    .fillMaxWidth(0.78f)
-                    .height(48.dp),
+                    .padding(top = 20.dp)
+                    .fillMaxWidth(0.86f)
+                    .height(76.dp),
                 contentScale = ContentScale.Fit
             )
             }
@@ -5521,7 +5154,7 @@ private fun HeroMinecraftCard(
                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(3.dp))
                     .background(Color(0xCC1A1A1C))
                     .border(
-                        androidx.compose.foundation.BorderStroke(1.dp, if (autoScroll) Color(0xFF55FF55) else Color(0xFF444444)),
+                        androidx.compose.foundation.BorderStroke(1.dp, if (autoScroll) heroColors.accent else Color(0xFF444444)),
                         androidx.compose.foundation.shape.RoundedCornerShape(3.dp)
                     )
                     .clickable {
@@ -5539,11 +5172,11 @@ private fun HeroMinecraftCard(
                         modifier = Modifier
                             .size(6.dp)
                             .clip(androidx.compose.foundation.shape.CircleShape)
-                            .background(if (autoScroll) Color(0xFF55FF55) else Color(0xFF777777))
+                            .background(if (autoScroll) heroColors.accent else Color(0xFF777777))
                     )
                     Text(
                         text = if (autoScroll) "AUTO ON" else "AUTO OFF",
-                        color = if (autoScroll) Color(0xFF55FF55) else Color(0xFFCCCCCC),
+                        color = if (autoScroll) heroColors.accentText else Color(0xFFCCCCCC),
                         fontFamily = MinecraftFontFamily,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.Bold
@@ -5767,11 +5400,7 @@ private fun HeroMinecraftCard(
 
                     Spacer(modifier = Modifier.width(8.dp))
 
-
-
-                    Column {
-
-
+                    Column(modifier = Modifier.weight(1f)) {
 
                         Text(
 
@@ -6113,7 +5742,7 @@ private fun InstalledVersionsSection(
 
 
 
-                color = Color(0xFF55FF55),
+                color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
 
 
@@ -6365,6 +5994,7 @@ private fun InstalledVersionsSection(
 
 
 
+                val selectedAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
                 MinecraftPixelBorderContainer(
 
 
@@ -6397,7 +6027,7 @@ private fun InstalledVersionsSection(
 
 
 
-                    borderColor = if (isSelected) Color(0xFF55FF55) else Color(0xFF333333)
+                    borderColor = if (isSelected) selectedAccent else Color(0xFF333333)
 
 
 
@@ -6417,7 +6047,7 @@ private fun InstalledVersionsSection(
 
 
 
-                            .background(if (isSelected) Color(0xFF1E281C) else Color(0xFF1A1A1C))
+                            .background(if (isSelected) selectedAccent.copy(alpha = 0.14f) else Color(0xFF1A1A1C))
 
 
 
@@ -6457,7 +6087,7 @@ private fun InstalledVersionsSection(
 
 
 
-                                .border(BorderStroke(1.dp, if (isSelected) Color(0xFF55FF55) else Color(0xFF383838)), RoundedCornerShape(3.dp)),
+                                .border(BorderStroke(1.dp, if (isSelected) selectedAccent else Color(0xFF383838)), RoundedCornerShape(3.dp)),
 
 
 
@@ -6622,26 +6252,58 @@ private fun InstalledVersionsSection(
 
 
                             Text(
-
-
-
                                 text = subtitleText,
-
-
-
                                 color = Color(0xFFAAAAAA),
-
-
-
                                 fontFamily = MinecraftFontFamily,
-
-
-
-                                fontSize = 10.5.sp
-
-
-
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+
+                            val modCount = remember(ver) {
+                                runCatching {
+                                    val modsDir = com.movtery.zalithlauncher.game.version.installed.VersionFolders.MOD.getDir(ver.getGameDir())
+                                    modsDir.listFiles { f -> f.isFile && f.name.endsWith(".jar", ignoreCase = true) }?.size ?: 0
+                                }.getOrDefault(0)
+                            }
+                            val hasOptions = remember(ver) {
+                                File(ver.getGameDir(), "options.txt").exists()
+                            }
+                            if (modCount > 0 || hasOptions) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (modCount > 0) {
+                                        androidx.compose.material3.Surface(
+                                            shape = RoundedCornerShape(3.dp),
+                                            color = Color(0xFF28223D),
+                                            border = BorderStroke(1.dp, Color(0xFF534680))
+                                        ) {
+                                            Text(
+                                                text = "$modCount MODS",
+                                                color = Color(0xFFCBB8FF),
+                                                fontFamily = MinecraftFontFamily,
+                                                fontSize = 9.sp,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    if (hasOptions) {
+                                        androidx.compose.material3.Surface(
+                                            shape = RoundedCornerShape(3.dp),
+                                            color = Color(0xFF1A2E22),
+                                            border = BorderStroke(1.dp, Color(0xFF3A7D4E))
+                                        ) {
+                                            Text(
+                                                text = "READY",
+                                                color = Color(0xFF6CE594),
+                                                fontFamily = MinecraftFontFamily,
+                                                fontSize = 9.sp,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
 
 
 
@@ -6657,7 +6319,7 @@ private fun InstalledVersionsSection(
 
 
 
-                                    color = Color(0xFF55FF55),
+                                    color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
 
 
@@ -6793,7 +6455,7 @@ internal fun MinecraftPixelBorderContainer(
 
 
 
-    borderColor: Color = Color(0xFF3C8527),
+    borderColor: Color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
 
 
@@ -7817,7 +7479,7 @@ fun CompactBackgroundDownloadBar(
 
 
 
-                tint = Color(0xFF55FF55).copy(alpha = alpha),
+                tint = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = alpha),
 
 
 
@@ -8072,7 +7734,7 @@ fun CompactBackgroundDownloadBar(
 
 
 
-                            color = Color(0xFF55FF55),
+                            color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent,
 
 
 
@@ -8164,7 +7826,7 @@ fun CompactBackgroundDownloadBar(
 
 
 
-                                .background(Color(0xFF55FF55))
+                                .background(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent)
 
 
 
@@ -8192,7 +7854,7 @@ fun CompactBackgroundDownloadBar(
 
 
 
-                                .background(Color(0xFF3C8527).copy(alpha = alpha))
+                                .background(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent.copy(alpha = alpha * 0.7f))
 
 
 
@@ -8236,7 +7898,13 @@ fun CompactBackgroundDownloadBar(
 
 
 
-                    .clickable { onExpand() }
+                    .clickable {
+                        if (isHorizonOnly) {
+                            HorizonSetupNavState.showDialog = true
+                        } else {
+                            onExpand()
+                        }
+                    }
 
 
 
@@ -9072,6 +8740,292 @@ fun InstallationDownloadForegroundDialog() {
 
 
 
+}
+
+@Composable
+private fun QuickPlayServersSection(
+    currentVersion: Version?,
+    onJoinServer: (Version, String) -> Unit,
+    onOpenMultiplayer: () -> Unit
+) {
+    if (currentVersion == null) return
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val allServers = remember(currentVersion) {
+        com.movtery.zalithlauncher.game.version.multiplayer.AllServers()
+    }
+    var servers by remember(currentVersion) {
+        mutableStateOf<List<com.movtery.zalithlauncher.game.version.multiplayer.ServerData>>(emptyList())
+    }
+    var showAddServerDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentVersion) {
+        val dataFile = File(currentVersion.getGameDir(), "servers.dat")
+        allServers.loadServers(dataFile)
+        servers = allServers.serverList.toList()
+    }
+
+    if (showAddServerDialog) {
+        var nameInput by remember { mutableStateOf("My Server") }
+        var ipInput by remember { mutableStateOf("") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showAddServerDialog = false },
+            title = { Text("Add Quick-Play Server") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = { Text("Server Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = ipInput,
+                        onValueChange = { ipInput = it },
+                        label = { Text("Server Address (e.g. play.hypixel.net)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    onClick = {
+                        val trimmedIp = ipInput.trim()
+                        if (trimmedIp.isNotEmpty()) {
+                            val serverData = com.movtery.zalithlauncher.game.version.multiplayer.ServerData(
+                                name = nameInput.trim().ifBlank { trimmedIp },
+                                originIp = trimmedIp
+                            )
+                            allServers.addServer(serverData)
+                            servers = allServers.serverList.toList()
+                            scope.launch {
+                                allServers.save(currentVersion.getGameDir())
+                            }
+                            showAddServerDialog = false
+                            Toast.makeText(context, "Added ${serverData.name}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showAddServerDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "QUICK PLAY SERVERS",
+                color = Color(0xFFB5B5B8),
+                fontFamily = MinecraftFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.movtery.zalithlauncher.ui.components.MinecraftButton(
+                    onClick = {
+                        com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                        onOpenMultiplayer()
+                    },
+                    style = com.movtery.zalithlauncher.ui.components.MinecraftButtonStyle.STONE,
+                    text = "P2P LAN",
+                    fontSize = 10.sp,
+                    modifier = Modifier.height(28.dp)
+                )
+                com.movtery.zalithlauncher.ui.components.MinecraftButton(
+                    onClick = {
+                        com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                        showAddServerDialog = true
+                    },
+                    style = com.movtery.zalithlauncher.ui.components.MinecraftButtonStyle.STONE,
+                    text = "+ ADD",
+                    fontSize = 10.sp,
+                    modifier = Modifier.height(28.dp)
+                )
+            }
+        }
+
+        servers.take(4).forEach { server ->
+            com.movtery.zalithlauncher.ui.components.MinecraftBlockCard(
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = server.name.ifBlank { server.originIp },
+                            color = Color.White,
+                            fontFamily = MinecraftFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = server.originIp,
+                            color = Color(0xFF9E9EA4),
+                            fontSize = 11.sp,
+                            maxLines = 1
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    com.movtery.zalithlauncher.ui.components.MinecraftButton(
+                        onClick = {
+                            com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                            onJoinServer(currentVersion, server.originIp)
+                        },
+                        style = com.movtery.zalithlauncher.ui.components.MinecraftButtonStyle.GREEN,
+                        text = "JOIN",
+                        fontSize = 11.sp,
+                        modifier = Modifier
+                            .width(72.dp)
+                            .height(32.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayStatusPillRow(
+    onOpenSettings: () -> Unit
+) {
+    val context = LocalContext.current
+    val rendererName = remember(AllSettings.renderer.state) {
+        com.movtery.zalithlauncher.game.renderer.Renderers.getRenderers()
+            .find { it.getUniqueIdentifier() == AllSettings.renderer.state }
+            ?.getRendererName() ?: "Auto Renderer"
+    }
+    val resRatio = AllSettings.resolutionRatio.state
+    val powerProfile = AllSettings.powerProfile.state
+    val isOnline = remember(context) {
+        com.movtery.zalithlauncher.utils.network.isNetworkAvailable(context)
+    }
+    var showHeroThemeDialog by remember { mutableStateOf(false) }
+
+    if (showHeroThemeDialog) {
+        val currentTheme = AllSettings.homeHeroTheme.state
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showHeroThemeDialog = false },
+            title = { Text("Home Hero Artwork") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HeroThemePreset.entries.forEach { preset ->
+                        val selected = preset.id == currentTheme
+                        androidx.compose.material3.Surface(
+                            onClick = {
+                                AllSettings.homeHeroTheme.save(preset.id)
+                                showHeroThemeDialog = false
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (selected) Color(0xFF1A2E22) else Color(0xFF232429),
+                            border = if (selected) BorderStroke(1.dp, Color(0xFF40C463)) else null,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = if (selected) "✓ ${preset.label}" else preset.label,
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { showHeroThemeDialog = false }) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        androidx.compose.material3.Surface(
+            modifier = Modifier
+                .weight(1f)
+                .clickable {
+                    com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                    onOpenSettings()
+                },
+            shape = RoundedCornerShape(6.dp),
+            color = Color(0xFF1F2024),
+            border = BorderStroke(1.dp, Color(0xFF34363D))
+        ) {
+            Text(
+                text = "$rendererName • ${resRatio}% Res • ${powerProfile.displayName}",
+                color = Color(0xFFD0D0D5),
+                fontSize = 11.sp,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        }
+
+        androidx.compose.material3.Surface(
+            modifier = Modifier.clickable {
+                com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                showHeroThemeDialog = true
+            },
+            shape = RoundedCornerShape(6.dp),
+            color = Color(0xFF1F2024),
+            border = BorderStroke(1.dp, Color(0xFF34363D))
+        ) {
+            Text(
+                text = "THEME",
+                color = Color(0xFFD0D0D5),
+                fontFamily = MinecraftFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+            )
+        }
+
+        androidx.compose.material3.Surface(
+            shape = RoundedCornerShape(6.dp),
+            color = if (isOnline) Color(0xFF1A2E22) else Color(0xFF2D2518),
+            border = BorderStroke(
+                1.dp,
+                if (isOnline) Color(0xFF3A7D4E) else Color(0xFF9C7228)
+            )
+        ) {
+            Text(
+                text = if (isOnline) "ONLINE" else "OFFLINE",
+                color = if (isOnline) Color(0xFF6CE594) else Color(0xFFFFCA62),
+                fontFamily = MinecraftFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+            )
+        }
+    }
 }
 
 

@@ -65,6 +65,7 @@ object MCOptions {
 
             loadInternal()
             enforceSafeRenderDistance(context, version)
+            applyPowerProfileFpsCap()
             setupFileObserver()
         }
     }
@@ -115,6 +116,19 @@ object MCOptions {
             }
         }.onFailure {
             Logger.warning(TAG, "Failed to enforce safe render distance", it)
+        }
+    }
+
+    private fun applyPowerProfileFpsCap() {
+        runCatching {
+            val profile = com.movtery.zalithlauncher.setting.AllSettings.powerProfile.getValue()
+            val currentMaxFps = get("maxFps")?.toIntOrNull()
+            if (currentMaxFps == null || currentMaxFps > profile.maxFps) {
+                set("maxFps", profile.maxFps.toString())
+                save()
+            }
+        }.onFailure {
+            Logger.warning(TAG, "Failed to apply power profile FPS cap", it)
         }
     }
 

@@ -256,11 +256,18 @@ class GameHandler(
         textInputMode: TextInputMode
     ) {
         if (ControlManager.isZl1ControlModeActive()) {
-            LogBox(
-                enableLog = logState.value,
-                onClose = { logState = LogState.CLOSE },
-                modifier = Modifier.fillMaxSize()
-            )
+            androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
+                LogBox(
+                    enableLog = logState.value,
+                    onClose = { logState = LogState.CLOSE },
+                    modifier = Modifier.fillMaxSize()
+                )
+                if (com.movtery.zalithlauncher.setting.AllSettings.hudScreenCaptureTools.state) {
+                    com.movtery.zalithlauncher.ui.screens.game.elements.InGameCaptureHud(
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
             return
         }
         GameScreen(

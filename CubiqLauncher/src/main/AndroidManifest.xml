@@ -57,7 +57,7 @@
             android:exported="true"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|keyboard|navigation"
-            android:screenOrientation="unspecified">
+            android:screenOrientation="sensorLandscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
@@ -137,7 +137,7 @@
             android:name=".ui.activities.MainActivity"
             android:launchMode="singleTop"
             android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|keyboard|navigation"
-            android:screenOrientation="unspecified" />
+            android:screenOrientation="sensorLandscape" />
 
         <activity
             android:name="net.kdt.pojavlaunch.CustomControlsActivity"
@@ -260,11 +260,15 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/provider_paths" />
         </provider>
-        <!-- Horizon (Minecraft Rust Edition) Native Game Engine Activity -->
+        <!-- Horizon (Minecraft Cubiq Edition) Native Game Engine Activity -->
         <activity
             android:name="dev.horizon.android.HorizonActivity"
-            android:label="Minecraft Rust Edition"
+            android:label="Minecraft Cubiq Edition"
             android:process=":horizon"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.cubiq.app.horizon"
+            android:clearTaskOnLaunch="true"
+            android:multiprocess="false"
             android:exported="true"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|density|screenLayout"

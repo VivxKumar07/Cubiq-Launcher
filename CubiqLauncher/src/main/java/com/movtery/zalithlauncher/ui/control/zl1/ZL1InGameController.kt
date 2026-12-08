@@ -141,9 +141,7 @@ class ZL1InGameController(
 
     private val grabListener = GrabListener { isGrabbing ->
         rootBinding.mainTouchpad.post {
-            if (isGrabbing && rootBinding.mainTouchpad.displayState) {
-                rootBinding.mainTouchpad.disable()
-            } else if (!isGrabbing && AllSettings.virtualMouseStart.getValue() && !rootBinding.mainTouchpad.displayState) {
+            if (!isGrabbing && (AllSettings.virtualMouseStart.getValue() || rootBinding.mainTouchpad.displayState)) {
                 rootBinding.mainTouchpad.enable(true)
             }
         }
@@ -208,6 +206,12 @@ class ZL1InGameController(
         if (AllSettings.gyroscopeControl.getValue()) {
             gyroControl.enable()
         }
+
+        if (AllSettings.autoHideTouchOnExternalInput.getValue() &&
+            com.movtery.zalithlauncher.utils.device.PhysicalMouseChecker.hasAnyExternalInput
+        ) {
+            rootBinding.mainControlLayout.setControlVisible(false)
+        }
     }
 
     private fun loadConfiguredControlLayout() {
@@ -221,7 +225,9 @@ class ZL1InGameController(
         } catch (e: IOException) {
             Tools.showError(activity, e)
         }
-        gameMenuWrapper.setVisibility(!rootBinding.mainControlLayout.hasMenuButton())
+        gameMenuWrapper.setVisibility(
+            AllSettings.showMenuBall.getValue() && !rootBinding.mainControlLayout.hasMenuButton()
+        )
     }
 
     fun switchKeyboardState() {
@@ -270,6 +276,10 @@ class ZL1InGameController(
         }
         if (rootBinding.mainTouchCharInput.hasFocus()) {
             rootBinding.mainTouchCharInput.disable()
+            return true
+        }
+        if (!AllSettings.showMenuBall.getValue()) {
+            onClickedMenu()
             return true
         }
         CallbackBridge.sendKeyPress(LwjglGlfwKeycode.GLFW_KEY_ESCAPE.toInt())
@@ -396,6 +406,41 @@ class ZL1InGameController(
                 "px"
             )
 
+            // Inject Cubiq ZL1 toggles (Show Menu Button, Screen Recorder HUD, Temp & Battery HUD)
+            (binding.openFpsInfo.parent as? android.view.ViewGroup)?.let { container ->
+                val idx = container.indexOfChild(binding.openFpsInfo) + 1
+                val addSwitch = { title: String, initial: Boolean, onToggle: (Boolean) -> Unit ->
+                    val sw = androidx.appcompat.widget.SwitchCompat(activity).apply {
+                        text = title
+                        isChecked = initial
+                        setTextColor(android.graphics.Color.WHITE)
+                        textSize = 14f
+                        setPadding(
+                            binding.openFpsInfo.paddingLeft,
+                            binding.openFpsInfo.paddingTop,
+                            binding.openFpsInfo.paddingRight,
+                            binding.openFpsInfo.paddingBottom
+                        )
+                        setOnCheckedChangeListener { _, checked -> onToggle(checked) }
+                    }
+                    container.addView(sw, idx)
+                }
+                addSwitch("Show Menu Button", AllSettings.showMenuBall.getValue()) { checked ->
+                    AllSettings.showMenuBall.save(checked)
+                    gameMenuWrapper.setVisibility(checked && !rootBinding.mainControlLayout.hasMenuButton())
+                    if (!checked) {
+                        Toast.makeText(activity, "Menu button hidden. Press Back to open menu.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                addSwitch("Screen Recorder / HUD", AllSettings.hudScreenCaptureTools.getValue()) { checked ->
+                    AllSettings.hudScreenCaptureTools.save(checked)
+                }
+                addSwitch("Show Temp & Battery HUD", AllSettings.showThermalHud.getValue()) { checked ->
+                    AllSettings.showThermalHud.save(checked)
+                    gameMenuWrapper.refreshSettingsState()
+                }
+            }
+
             binding.openMemoryInfo.isChecked = AllSettings.gameMenuShowMemory.getValue()
             binding.openFpsInfo.isChecked = AllSettings.gameMenuShowFPS.getValue()
             binding.disableGestures.isChecked = AllSettings.disableGestures.getValue()
@@ -512,7 +557,9 @@ class ZL1InGameController(
                     ControlManager.selectLayoutByFileName(file.name)
                     if (ControlManager.isZl1LayoutFile(file)) {
                         rootBinding.mainControlLayout.loadLayout(file.absolutePath)
-                        gameMenuWrapper.setVisibility(!rootBinding.mainControlLayout.hasMenuButton())
+                        gameMenuWrapper.setVisibility(
+            AllSettings.showMenuBall.getValue() && !rootBinding.mainControlLayout.hasMenuButton()
+        )
                     } else {
                         Toast.makeText(activity, "Switched default layout to ${file.nameWithoutExtension}. It will take effect on next launch.", Toast.LENGTH_LONG).show()
                     }

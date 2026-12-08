@@ -10,20 +10,24 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.movtery.zalithlauncher.BuildConfig
 import com.movtery.zalithlauncher.BuildKeys
+import com.movtery.zalithlauncher.path.DOWNLOAD_OKHTTP_CLIENT
 import com.movtery.zalithlauncher.path.PathManager
+import com.movtery.zalithlauncher.path.createRequestBuilder
 import com.movtery.zalithlauncher.setting.AllSettings
 import com.movtery.zalithlauncher.utils.GSON
 import com.movtery.zalithlauncher.utils.device.Architecture
 import com.movtery.zalithlauncher.utils.logging.Logger
-import com.movtery.zalithlauncher.utils.network.fetchStringFromUrls
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import java.io.File
+import java.io.IOException
 
 data class CubiqReleaseItem(
     val tagName: String,
@@ -54,13 +58,54 @@ object CubiqGitHubManager {
         fetchReleases()
     }
 
+    private suspend fun fetchFreshReleasesJson(): String = runInterruptible(Dispatchers.IO) {
+        val url = "$URL_RELEASES?per_page=15&_ts=${System.currentTimeMillis()}"
+        val request = createRequestBuilder(url)
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .header("Accept", "application/vnd.github+json")
+            .header("Cache-Control", "no-cache, no-store, must-revalidate")
+            .header("Pragma", "no-cache")
+            .build()
+        DOWNLOAD_OKHTTP_CLIENT.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IOException("HTTP ${response.code} - ${response.message}")
+            }
+            response.body.use { it.string() }
+        }
+    }
+
+    suspend fun checkManually(): Result<CubiqReleaseItem?> = withContext(Dispatchers.IO) {
+        runCatching {
+            _isLoading.value = true
+            try {
+                val json = fetchFreshReleasesJson()
+                parseReleases(json, ignoreDismissed = false)
+                runCatching {
+                    val cacheFile = File(PathManager.DIR_CACHE_HOME_PAGE, "cubiq_releases.json")
+                    cacheFile.parentFile?.mkdirs()
+                    cacheFile.writeText(json)
+                }
+                val latest = _releases.value.firstOrNull()
+                val currentVer = BuildConfig.VERSION_NAME.removePrefix("v").trim()
+                if (latest != null && isVersionGreater(latest.tagName.removePrefix("v").trim(), currentVer)) {
+                    _newUpdate.value = latest
+                    latest
+                } else {
+                    null
+                }
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
     fun fetchReleases(force: Boolean = false) {
         scope.launch {
             _isLoading.value = true
             withContext(Dispatchers.IO) {
                 try {
-                    val json = fetchStringFromUrls(listOf(URL_RELEASES))
-                    parseReleases(json)
+                    val json = fetchFreshReleasesJson()
+                    parseReleases(json, ignoreDismissed = !force)
                     runCatching {
                         val cacheFile = File(PathManager.DIR_CACHE_HOME_PAGE, "cubiq_releases.json")
                         cacheFile.parentFile?.mkdirs()
@@ -75,7 +120,7 @@ object CubiqGitHubManager {
         }
     }
 
-    private fun parseReleases(json: String) {
+    private fun parseReleases(json: String, ignoreDismissed: Boolean = true) {
         try {
             val array = GSON.fromJson(json, JsonArray::class.java) ?: return
             val list = mutableListOf<CubiqReleaseItem>()
@@ -117,8 +162,10 @@ object CubiqGitHubManager {
 
                     downloadUrl = matched?.second ?: apkList.firstOrNull()?.second
                 }
-                if (downloadUrl == null) {
-                    downloadUrl = htmlUrl
+                if (downloadUrl == null || !downloadUrl.endsWith(".apk", ignoreCase = true)) {
+                    val targetKeyword = getTargetApkKeyword()
+                    val cleanTag = tagName.removePrefix("v").trim()
+                    downloadUrl = "https://github.com/VivxKumar07/Cubiq-Launcher/releases/download/$tagName/Cubiq-$cleanTag-$targetKeyword.apk"
                 }
 
                 list.add(CubiqReleaseItem(tagName, title, body, publishedAt, htmlUrl, downloadUrl))
@@ -126,14 +173,14 @@ object CubiqGitHubManager {
 
             if (list.isNotEmpty()) {
                 _releases.value = list
-                checkUpdateAvailable(list.first())
+                checkUpdateAvailable(list.first(), ignoreDismissed)
             }
         } catch (e: Exception) {
             Logger.warning(TAG, "Error parsing GitHub releases: ${e.message}")
         }
     }
 
-    private fun getTargetApkKeyword(): String {
+    fun getTargetApkKeyword(): String {
         val arch = runCatching { BuildKeys.BUILD_ARCH.lowercase().trim() }.getOrDefault("")
         return when (arch) {
             "arm", "armeabi-v7a", "v7a" -> "armeabi-v7a"
@@ -153,14 +200,14 @@ object CubiqGitHubManager {
         }
     }
 
-    private fun checkUpdateAvailable(latest: CubiqReleaseItem) {
+    private fun checkUpdateAvailable(latest: CubiqReleaseItem, ignoreDismissed: Boolean = true) {
         val currentVer = BuildConfig.VERSION_NAME.removePrefix("v").trim()
         val latestVer = latest.tagName.removePrefix("v").trim()
 
         if (isVersionGreater(latestVer, currentVer)) {
             val ignoredVersion = AllSettings.lastIgnoredVersion.getValue()
             val latestCode = parseVersionToCode(latestVer)
-            if (ignoredVersion == null || ignoredVersion != latestCode) {
+            if (!ignoreDismissed || ignoredVersion == null || ignoredVersion != latestCode) {
                 _newUpdate.value = latest
             }
         }

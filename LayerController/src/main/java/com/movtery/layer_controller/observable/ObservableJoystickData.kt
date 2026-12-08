@@ -117,6 +117,19 @@ class ObservableJoystickData(data: JoystickData) : ObservableWidget() {
      * 上一次拖动的位置
      */
     private var lastDragPosition = Offset.Zero
+    private var northHoldStartMs: Long = 0L
+
+    /**
+     * Activates sprint/forward-lock after holding North for a short duration.
+     */
+    internal fun activateHoldLock(eventHandler: EventHandler) {
+        if (!canLock || currentDirection != JoystickDirection.North || isLocked) return
+        if (!canLockState) {
+            canLockState = true
+            eventHandler.onKeyPressed(lockEvents, true)
+        }
+        isLocked = true
+    }
 
     override val behavior: InteractionBehavior
         get() = InteractionBehavior.Press
@@ -279,16 +292,29 @@ class ObservableJoystickData(data: JoystickData) : ObservableWidget() {
             backgroundCenter = centerPoint,
             deadZoneRadius = deadZoneRadius
         )
+        val wasNorth = currentDirection == JoystickDirection.North
         updateDirection(direction, eventHandler)
+
+        if (direction == JoystickDirection.North && !wasNorth) {
+            northHoldStartMs = android.os.SystemClock.uptimeMillis()
+        } else if (direction != JoystickDirection.North) {
+            northHoldStartMs = 0L
+        }
+
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        val heldNorthLongEnough = northHoldStartMs > 0L && (nowMs - northHoldStartMs) >= 1200L
+        val draggedUpNearOrPastTop =
+            lastDragPosition.y < (centerPoint.y - internalRenderSize.height.coerceAtLeast(1) * 0.42f) ||
+            lastDragPosition.y < -lockThresholdPx
 
         val newCanLockState =
             canLock &&
                     direction == JoystickDirection.North &&
-                    lastDragPosition.y < -lockThresholdPx
+                    (draggedUpNearOrPastTop || heldNorthLongEnough)
 
         if (newCanLockState && !canLockState) {
             eventHandler.onKeyPressed(lockEvents, true)
-        } else if (!newCanLockState && canLockState) {
+        } else if (!newCanLockState && canLockState && !isLocked) {
             eventHandler.onKeyPressed(lockEvents, false)
         }
 
@@ -330,6 +356,9 @@ class ObservableJoystickData(data: JoystickData) : ObservableWidget() {
                                     // 如果当前锁定中，解锁
                                     if (isLocked) {
                                         isLocked = false
+                                        canLockState = false
+                                        northHoldStartMs = 0L
+                                        eventHandler.onKeyPressed(lockEvents, false)
                                     }
 
                                     if (triggerMode == JoystickTriggerMode.TOUCH) {
@@ -399,7 +428,7 @@ class ObservableJoystickData(data: JoystickData) : ObservableWidget() {
                             val deadZoneRadius = bgRadius * deadZoneRatio
                             val lockThresholdPx = bgRadius * lockThreshold
 
-                            if (canLockState) {
+                            if (canLockState || isLocked) {
                                 isLocked = true
                                 canLockState = false
                                 val lockPosition = Offset(centerPoint.x, 0f)

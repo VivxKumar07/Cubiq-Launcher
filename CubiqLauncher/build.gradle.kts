@@ -124,6 +124,10 @@ android {
         }
     }
 
+    androidResources {
+        noCompress += listOf("mp4", "ogg", "mp3", "wav")
+    }
+
     compileOptions {
         // sora-editor language-textmate
         isCoreLibraryDesugaringEnabled = true
@@ -242,6 +246,7 @@ dependencies {
     implementation("com.getkeepsafe.taptargetview:taptargetview:1.14.0")
     implementation("org.greenrobot:eventbus:3.3.1")
     implementation("com.github.Mathias-Boulay:android_gamepad_remapper:2.0.3")
+    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.lifecycle.runtime.ktx)

@@ -25,11 +25,14 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.scene.Scene
 import com.movtery.zalithlauncher.setting.AllSettings
+import com.movtery.zalithlauncher.utils.animation.StepsEasing
 import com.movtery.zalithlauncher.utils.animation.TransitionAnimationType
 import com.movtery.zalithlauncher.utils.animation.getAnimateSpeed
 import kotlin.reflect.KClass
@@ -130,20 +133,53 @@ fun rememberSwapTween(): FiniteAnimationSpec<Float> {
 }
 
 @Composable
-fun <T : Any> rememberTransitionSpec(): AnimatedContentTransitionScope<Scene<T>>.() -> ContentTransform {
+fun <T : Any> rememberTransitionSpec(
+    reverse: Boolean = false
+): AnimatedContentTransitionScope<Scene<T>>.() -> ContentTransform {
     val type = AllSettings.launcherSwapAnimateType.state
     val speed = AllSettings.launcherAnimateSpeed.state
-    return remember(type, speed) {
-        val tween: FiniteAnimationSpec<Float> = when (type) {
+    return remember(type, speed, reverse) {
+        val durationMs: Int = (getAnimateSpeed() / 5) * 2
+        val fadeSpec: FiniteAnimationSpec<Float> = when (type) {
             TransitionAnimationType.CLOSE -> snap()
-            else -> tween(durationMillis = (getAnimateSpeed() / 5) * 2)
+            else -> tween(durationMillis = durationMs)
+        }
+        val millida = type == TransitionAnimationType.MILLIDA_SLIDE
+        // Millida's screen hop is short and quantised; keep it inside that window even if
+        // the global animation speed slider is wired to something much longer.
+        val millidaMs: Int = when {
+            durationMs < 120 -> 120
+            durationMs > 260 -> 260
+            else -> durationMs
         }
 
         {
-            ContentTransform(
-                fadeIn(animationSpec = tween),
-                fadeOut(animationSpec = tween),
-            )
+            if (millida) {
+                val direction = if (reverse) -1 else 1
+                val smoothSpec = tween<androidx.compose.ui.unit.IntOffset>(
+                    durationMillis = millidaMs,
+                    easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+                )
+                val smoothFade = tween<Float>(
+                    durationMillis = millidaMs,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing
+                )
+                ContentTransform(
+                    targetContentEnter = slideInHorizontally(
+                        animationSpec = smoothSpec,
+                        initialOffsetX = { full -> direction * (full / 10) }
+                    ) + fadeIn(animationSpec = smoothFade),
+                    initialContentExit = slideOutHorizontally(
+                        animationSpec = smoothSpec,
+                        targetOffsetX = { full -> -direction * (full / 16) }
+                    ) + fadeOut(animationSpec = smoothFade),
+                )
+            } else {
+                ContentTransform(
+                    fadeIn(animationSpec = fadeSpec),
+                    fadeOut(animationSpec = fadeSpec),
+                )
+            }
         }
     }
 }

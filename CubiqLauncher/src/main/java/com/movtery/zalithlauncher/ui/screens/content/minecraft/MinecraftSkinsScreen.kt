@@ -1,10 +1,11 @@
 /*
  * Cubiq Launcher
- * Minecraft PC Launcher Skins Screen (Centered Full-Body Player & Skin + Cape Wardrobe)
+ * Minecraft Skins, Capes & Cubiq 3D Cosmetics Wardrobe
  */
 
 package com.movtery.zalithlauncher.ui.screens.content.minecraft
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
@@ -18,6 +19,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -27,15 +30,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -44,90 +56,200 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import kotlin.math.roundToInt
 import com.movtery.zalithlauncher.R
 import com.movtery.zalithlauncher.game.account.Account
 import com.movtery.zalithlauncher.game.account.AccountsManager
 import com.movtery.zalithlauncher.game.account.wardrobe.SkinModelType
 import com.movtery.zalithlauncher.path.PathManager
+import com.movtery.zalithlauncher.ui.components.Cubiq3DSkinStage
 import com.movtery.zalithlauncher.ui.components.MinecraftButton
 import com.movtery.zalithlauncher.ui.components.MinecraftButtonStyle
-import com.movtery.zalithlauncher.ui.components.SkinPreview3D
-import com.movtery.zalithlauncher.ui.components.verticalScrollWithBar
-import com.movtery.zalithlauncher.ui.screens.content.elements.PlayerFace
+import com.movtery.zalithlauncher.ui.components.SkinPose
+import com.movtery.zalithlauncher.ui.screens.content.CubiqStageWardrobeState
+import com.movtery.zalithlauncher.ui.sound.CubiqUiAudio
+import com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper
+import com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager
 import com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.apache.commons.io.FileUtils
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.roundToInt
 
-data class CapePreset(
-    val id: String,
-    val name: String,
-    val assetPath: String?
-)
+private object CubiqSkinsNavStore {
+    var selectedTab by mutableIntStateOf(0)
+    var skinClassification by mutableStateOf("top")
+    var capeClassification by mutableStateOf("all")
+    var cosmeticCategory by mutableStateOf("All")
+}
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MinecraftSkinsScreen(
     account: Account?,
-    onBackClick: () -> Unit
+    onBackClick: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val customState = CubiqCustomizationManager.state
+    val customColors = remember(customState.themePackId, customState.accentId, customState.customAccentHex) {
+        customState.resolveColors()
+    }
     val refreshWardrobe by AccountsManager.refreshWardrobe.collectAsStateWithLifecycle()
 
-    // 0: Skins, 1: Capes
-    var selectedWardrobeTab by remember { mutableIntStateOf(0) }
+    // 0 = Skins, 1 = Cubiq Capes, 2 = 3D Cosmetics & Pets
+    var selectedTab by remember { mutableIntStateOf(CubiqSkinsNavStore.selectedTab) }
+    var skinClassification by remember { mutableStateOf(CubiqSkinsNavStore.skinClassification) }
+    var capeClassification by remember { mutableStateOf(CubiqSkinsNavStore.capeClassification) }
+    var cosmeticCategory by remember { mutableStateOf(CubiqSkinsNavStore.cosmeticCategory) }
+    LaunchedEffect(selectedTab, skinClassification, capeClassification, cosmeticCategory) {
+        CubiqSkinsNavStore.selectedTab = selectedTab
+        CubiqSkinsNavStore.skinClassification = skinClassification
+        CubiqSkinsNavStore.capeClassification = capeClassification
+        CubiqSkinsNavStore.cosmeticCategory = cosmeticCategory
+    }
 
     var isSlimModel by remember { mutableStateOf(account?.skinModelType == SkinModelType.ALEX) }
-    var selectedSkinPreset by remember { mutableStateOf("Current") }
-    var selectedCapeId by remember { mutableStateOf("Current") }
+    var searchUsername by remember { mutableStateOf("") }
+    var previewSkinOverride by remember { mutableStateOf<MillidaSkinItem?>(null) }
+    var previewPose by remember { mutableStateOf(SkinPose.DANCE) }
+    var capeFlutterOn by remember { mutableStateOf(true) }
 
-    val presetCharacters = listOf(
-        "Current" to (account?.username ?: "Steve"),
-        "Steve" to "Steve",
-        "Alex" to "Alex",
-        "Ari" to "Ari",
-        "Efe" to "Efe",
-        "Makena" to "Makena",
-        "Noor" to "Noor",
-        "Sunny" to "Sunny",
-        "Zuri" to "Zuri",
-        "Kai" to "Kai"
-    )
+    // Real fetched catalogs from MeliDa Store + appended Community Archive (strictly below MeliDa)
+    var topSkins by remember { mutableStateOf<List<MillidaSkinItem>>(emptyList()) }
+    var newSkins by remember { mutableStateOf<List<MillidaSkinItem>>(emptyList()) }
+    var randomSkins by remember { mutableStateOf<List<MillidaSkinItem>>(emptyList()) }
+    var communitySkins by remember { mutableStateOf<List<MillidaSkinItem>>(emptyList()) }
+    var communityAfterCursor by remember { mutableStateOf<String?>(null) }
+    var millidaCapes by remember { mutableStateOf<List<MillidaCapeItem>>(emptyList()) }
+    var communityCapes by remember { mutableStateOf<List<MillidaCapeItem>>(emptyList()) }
+    var millidaCosmetics by remember { mutableStateOf<List<MillidaCosmeticItem>>(emptyList()) }
+    var isLoadingStore by remember { mutableStateOf(true) }
+    var isLoadingMoreSkins by remember { mutableStateOf(false) }
+    var hasMoreTop by remember { mutableStateOf(true) }
+    var hasMoreNew by remember { mutableStateOf(true) }
+    var equippedCosmeticsMap by remember { mutableStateOf<Map<String, MillidaCosmeticItem>>(emptyMap()) }
 
-    val presetCapes = remember {
-        listOf(
-            CapePreset("None", "None", null),
-            CapePreset("Migrator", "Migrator", "capes/migrator.png"),
-            CapePreset("15th_anniversary", "15th Anniv.", "capes/15th_anniversary.png"),
-            CapePreset("cherry", "Cherry", "capes/cherry.png"),
-            CapePreset("minecon_2011", "Minecon 11", "capes/minecon_2011.png"),
-            CapePreset("minecon_2012", "Minecon 12", "capes/minecon_2012.png"),
-            CapePreset("minecon_2013", "Minecon 13", "capes/minecon_2013.png"),
-            CapePreset("minecon_2015", "Minecon 15", "capes/minecon_2015.png"),
-            CapePreset("minecon_2016", "Minecon 16", "capes/minecon_2016.png"),
-            CapePreset("vanilla", "Vanilla", "capes/vanilla.png")
-        )
+    LaunchedEffect(Unit) {
+        isLoadingStore = true
+        val topJob = async { MillidaWardrobeCatalog.fetchStoreSkins("top", limit = 36, offset = 0) }
+        val catJob = async { MillidaWardrobeCatalog.fetchCatalog() }
+
+        topSkins = topJob.await().distinctBy { it.id }.also { hasMoreTop = it.size >= 24 }
+        val (capes, cosmetics) = catJob.await()
+        millidaCapes = capes
+        millidaCosmetics = cosmetics
+        if (CubiqStageWardrobeState.equippedCosmeticIds.isNotEmpty()) {
+            equippedCosmeticsMap = cosmetics
+                .filter { it.id in CubiqStageWardrobeState.equippedCosmeticIds }
+                .associateBy { it.slot }
+        }
+        isLoadingStore = false
+
+        // Fetch secondary tabs in background without blocking initial Skins render
+        launch {
+            newSkins = MillidaWardrobeCatalog.fetchStoreSkins("new", limit = 36, offset = 0)
+                .distinctBy { it.id }
+                .also { hasMoreNew = it.size >= 24 }
+        }
+        launch {
+            randomSkins = MillidaWardrobeCatalog.fetchStoreSkins("random", limit = 36, offset = 0)
+                .distinctBy { it.id }
+        }
+        launch {
+            val (cSkins, nextCursor) = MillidaWardrobeCatalog.fetchCommunitySkins(size = 24)
+            communitySkins = cSkins.distinctBy { it.id }
+            communityAfterCursor = nextCursor
+        }
+        launch {
+            communityCapes = MillidaWardrobeCatalog.fetchCommunityCapes()
+        }
+    }
+
+    fun loadMoreSkinsFor(kind: String) {
+        if (isLoadingMoreSkins) return
+        isLoadingMoreSkins = true
+        scope.launch {
+            if (kind == "community") {
+                val (nextComm, nextCursor) = MillidaWardrobeCatalog.fetchCommunitySkins(after = communityAfterCursor, size = 24)
+                val existingIds = communitySkins.mapTo(HashSet()) { it.id }
+                communitySkins = communitySkins + nextComm.filter { it.id !in existingIds }
+                communityAfterCursor = nextCursor
+                isLoadingMoreSkins = false
+                return@launch
+            }
+            val existing = when (kind) {
+                "top" -> topSkins
+                "new" -> newSkins
+                else -> randomSkins
+            }
+            val nextBatch = MillidaWardrobeCatalog.fetchStoreSkins(kind, limit = 60, offset = existing.size)
+            val existingIds = existing.mapTo(HashSet()) { it.id }
+            val unique = nextBatch.filter { it.id !in existingIds }
+            when (kind) {
+                "top" -> {
+                    topSkins = topSkins + unique
+                    if (nextBatch.size < 40) hasMoreTop = false
+                }
+                "new" -> {
+                    newSkins = newSkins + unique
+                    if (nextBatch.size < 40) hasMoreNew = false
+                }
+                else -> randomSkins = randomSkins + unique
+            }
+            if (communityAfterCursor != null) {
+                val (nextComm, nextCursor) = MillidaWardrobeCatalog.fetchCommunitySkins(after = communityAfterCursor, size = 24)
+                val cIds = communitySkins.mapTo(HashSet()) { it.id }
+                communitySkins = communitySkins + nextComm.filter { it.id !in cIds }
+                communityAfterCursor = nextCursor
+            }
+            isLoadingMoreSkins = false
+        }
     }
 
     val activeSkinFile = remember(account, refreshWardrobe) {
         account?.getSkinFile()?.takeIf { it.exists() }
     }
-
     val activeCapeFile = remember(account, refreshWardrobe) {
         account?.getCapeFile()?.takeIf { it.exists() }
+    }
+
+    val previewSkinBitmap by produceState<Bitmap?>(initialValue = null, previewSkinOverride, activeSkinFile, refreshWardrobe, CubiqStageWardrobeState.wardrobeRevision) {
+        value = withContext(Dispatchers.IO) {
+            val ov = previewSkinOverride
+            if (ov != null) {
+                MillidaWardrobeCatalog.loadBitmap(ov.textureUrl)
+            } else if (activeSkinFile != null) {
+                runCatching { BitmapFactory.decodeFile(activeSkinFile.absolutePath) }.getOrNull()
+            } else if (CubiqStageWardrobeState.guestSkinBitmap != null) {
+                CubiqStageWardrobeState.guestSkinBitmap
+            } else {
+                runCatching { context.assets.open("steve.png").use { BitmapFactory.decodeStream(it) } }.getOrNull()
+            }
+        }
+    }
+
+    val previewCapeBitmap by produceState<Bitmap?>(initialValue = null, activeCapeFile, refreshWardrobe, CubiqStageWardrobeState.wardrobeRevision) {
+        value = withContext(Dispatchers.IO) {
+            activeCapeFile?.let { runCatching { BitmapFactory.decodeFile(it.absolutePath) }.getOrNull() }
+                ?: CubiqStageWardrobeState.guestCapeBitmap
+        }
     }
 
     val skinPickerLauncher = rememberLauncherForActivityResult(
@@ -135,28 +257,23 @@ fun MinecraftSkinsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch(Dispatchers.IO) {
-                try {
-                    val currentAcc = AccountsManager.currentAccountFlow.value
-                    if (currentAcc != null) {
-                        val skinDir = PathManager.DIR_ACCOUNT_SKIN
-                        if (!skinDir.exists()) skinDir.mkdirs()
-                        val destFile = File(skinDir, "${currentAcc.uniqueUUID}.png")
+                val currentAcc = AccountsManager.currentAccountFlow.value
+                if (currentAcc != null) {
+                    val skinDir = PathManager.DIR_ACCOUNT_SKIN
+                    if (!skinDir.exists()) skinDir.mkdirs()
+                    val destFile = File(skinDir, "${currentAcc.uniqueUUID}.png")
+                    runCatching {
                         context.contentResolver.openInputStream(uri)?.use { input ->
-                            FileOutputStream(destFile).use { output ->
-                                input.copyTo(output)
-                            }
+                            FileOutputStream(destFile).use { output -> input.copyTo(output) }
                         }
                         currentAcc.skinModelType = if (isSlimModel) SkinModelType.ALEX else SkinModelType.STEVE
                         AccountsManager.saveAccount(currentAcc)
                         AccountsManager.refreshWardrobe()
-                    }
-                    withContext(Dispatchers.Main) {
-                        selectedSkinPreset = "Current"
-                        Toast.makeText(context, "Custom skin applied successfully!", Toast.LENGTH_SHORT).show()
-                    }
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Failed to apply skin: ${e.message}", Toast.LENGTH_SHORT).show()
+                    }.onSuccess {
+                        withContext(Dispatchers.Main) {
+                            previewSkinOverride = null
+                            Toast.makeText(context, "Custom skin applied!", Toast.LENGTH_SHORT).show()
+                        }
                     }
                 }
             }
@@ -168,638 +285,732 @@ fun MinecraftSkinsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             scope.launch(Dispatchers.IO) {
-                try {
-                    val currentAcc = AccountsManager.currentAccountFlow.value
-                    if (currentAcc != null) {
-                        val capeDir = PathManager.DIR_ACCOUNT_CAPE
-                        if (!capeDir.exists()) capeDir.mkdirs()
-                        val destFile = currentAcc.getCapeFile()
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            FileOutputStream(destFile).use { output ->
-                                input.copyTo(output)
-                            }
-                        }
-                        AccountsManager.refreshWardrobe()
+                val currentAcc = AccountsManager.currentAccountFlow.value ?: return@launch
+                val capeDir = PathManager.DIR_ACCOUNT_CAPE
+                if (!capeDir.exists()) capeDir.mkdirs()
+                val destFile = currentAcc.getCapeFile()
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(destFile).use { output -> input.copyTo(output) }
                     }
+                    AccountsManager.refreshWardrobe()
+                    val decoded = BitmapFactory.decodeFile(destFile.absolutePath)
+                    CubiqStageWardrobeState.activeAnimatedCapeId = "custom"
+                    CubiqStageWardrobeState.animatedCapeFrames = decoded?.let { MillidaWardrobeCatalog.sliceCapeFrames(it) }
+                }.onSuccess {
                     withContext(Dispatchers.Main) {
-                        selectedCapeId = "Custom"
-                        Toast.makeText(context, "Custom cape applied successfully!", Toast.LENGTH_SHORT).show()
-                    }
-                } catch (e: Exception) {
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Failed to apply cape: ${e.message}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Custom cape applied!", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
         }
     }
 
-    fun equipCape(preset: CapePreset) {
-        scope.launch(Dispatchers.IO) {
-            val currentAcc = AccountsManager.currentAccountFlow.value ?: return@launch
-            val targetFile = currentAcc.getCapeFile()
-            if (preset.id == "None") {
-                FileUtils.deleteQuietly(targetFile)
-                AccountsManager.refreshWardrobe()
-                withContext(Dispatchers.Main) {
-                    selectedCapeId = "None"
-                    Toast.makeText(context, "Cape removed", Toast.LENGTH_SHORT).show()
+    fun applySkinItem(item: MillidaSkinItem) {
+        previewSkinOverride = item
+        isSlimModel = item.slim
+        scope.launch {
+            MillidaWardrobeCatalog.saveGuestSkin(context, item.textureUrl, item.slim)
+            val currentAcc = AccountsManager.currentAccountFlow.value
+            if (currentAcc == null) {
+                Toast.makeText(context, "Applied ${item.name} to 3D Lobby & Preview!", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val destFile = File(PathManager.DIR_ACCOUNT_SKIN, "${currentAcc.uniqueUUID}.png")
+            val ok = MillidaWardrobeCatalog.downloadBitmapToFile(item.textureUrl, destFile)
+            if (ok) {
+                val modelType = if (item.slim) SkinModelType.ALEX else SkinModelType.STEVE
+                currentAcc.skinModelType = modelType
+                if (currentAcc.accountType == com.movtery.zalithlauncher.game.account.AccountType.LOCAL.tag) {
+                    currentAcc.profileId = com.movtery.zalithlauncher.game.account.wardrobe.getLocalUUIDWithSkinModel(
+                        currentAcc.username,
+                        modelType,
+                    )
                 }
-            } else if (preset.assetPath != null) {
-                runCatching {
-                    val capeDir = PathManager.DIR_ACCOUNT_CAPE
-                    if (!capeDir.exists()) capeDir.mkdirs()
-                    context.assets.open(preset.assetPath).use { input ->
-                        FileOutputStream(targetFile).use { output ->
-                            input.copyTo(output)
+                AccountsManager.saveAccount(currentAcc)
+                AccountsManager.refreshWardrobe()
+                CubiqStageWardrobeState.notifyChanged()
+                com.movtery.zalithlauncher.social.CubiqCloudSync.notifyChanged(context)
+                Toast.makeText(context, "Equipped ${item.name} on ${currentAcc.username}!", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "Applied ${item.name} in preview!", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun equipCapeItem(cape: MillidaCapeItem?) {
+        scope.launch {
+            val currentAcc = AccountsManager.currentAccountFlow.value
+            if (cape == null) {
+                if (currentAcc != null) {
+                    withContext(Dispatchers.IO) { FileUtils.deleteQuietly(currentAcc.getCapeFile()) }
+                    AccountsManager.refreshWardrobe()
+                }
+                MillidaWardrobeCatalog.saveAndRestoreWardrobe(
+                    context = context,
+                    animatedCape = null,
+                    cosmetics = equippedCosmeticsMap.values.toList(),
+                )
+                com.movtery.zalithlauncher.social.CubiqCloudSync.notifyChanged(context)
+                Toast.makeText(context, "Cape removed", Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+
+            if (currentAcc != null) {
+                val targetFile = currentAcc.getCapeFile()
+                targetFile.parentFile?.mkdirs()
+                val copied = when {
+                    cape.textureUrl != null -> MillidaWardrobeCatalog.downloadBitmapToFile(cape.textureUrl, targetFile)
+                    cape.assetPath != null -> withContext(Dispatchers.IO) {
+                        runCatching {
+                            context.assets.open(cape.assetPath).use { input ->
+                                FileOutputStream(targetFile).use { output -> input.copyTo(output) }
+                            }
+                            true
+                        }.getOrDefault(false)
+                    }
+                    else -> false
+                }
+                if (copied) {
+                    // Ensure animated vertical spritesheets (e.g. 64x512) are cropped to a valid 2:1 static frame (64x32) for Java/Rust worlds
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val bmp = android.graphics.BitmapFactory.decodeFile(targetFile.absolutePath)
+                            if (bmp != null) {
+                                if (bmp.height > bmp.width && bmp.width >= 22) {
+                                    val frameH = (bmp.width / 2).coerceAtLeast(17).coerceAtMost(bmp.height)
+                                    val cropped = android.graphics.Bitmap.createBitmap(bmp, 0, 0, bmp.width, frameH)
+                                    FileOutputStream(targetFile).use { out ->
+                                        cropped.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                                    }
+                                    cropped.recycle()
+                                }
+                                bmp.recycle()
+                            }
                         }
                     }
                     AccountsManager.refreshWardrobe()
-                    withContext(Dispatchers.Main) {
-                        selectedCapeId = preset.id
-                        Toast.makeText(context, "${preset.name} Cape equipped!", Toast.LENGTH_SHORT).show()
-                    }
-                }.onFailure { e ->
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, "Failed to equip cape: ${e.message}", Toast.LENGTH_SHORT).show()
-                    }
                 }
             }
+
+            MillidaWardrobeCatalog.saveAndRestoreWardrobe(
+                context = context,
+                animatedCape = cape,
+                cosmetics = equippedCosmeticsMap.values.toList(),
+            )
+            com.movtery.zalithlauncher.social.CubiqCloudSync.notifyChanged(context)
+            Toast.makeText(context, "${cape.name} equipped in 3D & world!", Toast.LENGTH_SHORT).show()
         }
     }
 
-    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val scrollState = rememberScrollState()
+    fun toggleCosmetic(item: MillidaCosmeticItem) {
+        val next = equippedCosmeticsMap.toMutableMap()
+        if (next[item.slot]?.id == item.id) {
+            next.remove(item.slot)
+        } else {
+            next[item.slot] = item
+        }
+        equippedCosmeticsMap = next
+        val activeCape = millidaCapes.find { it.id == CubiqStageWardrobeState.activeAnimatedCapeId }
+            ?: MillidaWardrobeCatalog.mojangCapes.find { it.id == CubiqStageWardrobeState.activeAnimatedCapeId }
+            ?: communityCapes.find { it.id == CubiqStageWardrobeState.activeAnimatedCapeId }
+        CubiqStageWardrobeState.guestSlim = isSlimModel
+        scope.launch {
+            MillidaWardrobeCatalog.saveAndRestoreWardrobe(
+                context = context,
+                animatedCape = activeCape,
+                cosmetics = next.values.toList(),
+            )
+            Toast.makeText(
+                context,
+                if (next[item.slot]?.id == item.id) "Equipped ${item.name} (${item.slot})" else "Removed ${item.name}",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
 
-    val activeModelType = if (isSlimModel) SkinModelType.ALEX else SkinModelType.STEVE
-    val previewSkinFile = if (selectedSkinPreset == "Current") activeSkinFile else null
-    val previewSkinAsset = when (selectedSkinPreset) {
-        "Steve" -> "steve.png"
-        "Alex" -> "alex.png"
-        else -> null
-    }
-    val previewSkinUrl = when {
-        selectedSkinPreset == "Current" && activeSkinFile == null && account != null && account.username.isNotBlank() -> "https://minotar.net/skin/${account.username}"
-        selectedSkinPreset != "Current" && selectedSkinPreset != "Steve" && selectedSkinPreset != "Alex" -> "https://minotar.net/skin/$selectedSkinPreset"
-        else -> null
-    }
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
     @Composable
-    fun Stage3DPreview(modifier: Modifier = Modifier) {
+    fun Stage3DCard(modifier: Modifier = Modifier) {
+        val effectivePose = remember(previewPose, CubiqUiAudio.lobbyEngine?.isPlayingState) {
+            if (previewPose == SkinPose.DANCE && CubiqUiAudio.lobbyEngine?.isPlayingState == false) {
+                SkinPose.IDLE
+            } else {
+                previewPose
+            }
+        }
         Box(
             modifier = modifier
-                .clip(RoundedCornerShape(4.dp))
+                .clip(RoundedCornerShape(customState.cardCornerDp.coerceIn(6, 18).dp))
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF24272B),
-                            Color(0xFF181A1C),
-                            Color(0xFF101112)
-                        )
+                        listOf(customColors.surface2, customColors.surface, customColors.bg)
                     )
                 )
-                .border(BorderStroke(1.5.dp, Color(0xFF383838)), RoundedCornerShape(4.dp)),
-            contentAlignment = Alignment.Center
+                .border(
+                    BorderStroke(1.dp, customColors.border),
+                    RoundedCornerShape(customState.cardCornerDp.coerceIn(6, 18).dp),
+                ),
         ) {
-            val activePresetCape = presetCapes.find { it.id == selectedCapeId }
-            val currentCapeAsset = activePresetCape?.assetPath
-            val currentCapeFile = if (selectedCapeId == "Custom" || (selectedCapeId == "Current" && activeCapeFile != null)) activeCapeFile else null
-
-            SkinPreview3D(
-                skinFile = previewSkinFile,
-                skinUrl = previewSkinUrl,
-                skinAsset = previewSkinAsset,
-                capeFile = currentCapeFile,
-                capeAsset = if (currentCapeFile == null && selectedCapeId != "None") currentCapeAsset else null,
-                modelType = activeModelType,
-                azimuth = if (selectedWardrobeTab == 1) 145 else -35,
-                pitch = 10,
-                modifier = Modifier.fillMaxSize(),
-                interactionEnabled = true,
-                refreshKey = remember(selectedSkinPreset, isSlimModel, activeSkinFile, activeCapeFile, previewSkinUrl, selectedCapeId, selectedWardrobeTab, refreshWardrobe) {
-                    "$selectedSkinPreset-$isSlimModel-${activeSkinFile?.path}-${activeCapeFile?.path}-$previewSkinUrl-$previewSkinAsset-$selectedCapeId-$selectedWardrobeTab-$refreshWardrobe"
-                }
+            Cubiq3DSkinStage(
+                skinBitmap = previewSkinBitmap,
+                capeBitmap = previewCapeBitmap,
+                slim = previewSkinOverride?.slim ?: isSlimModel,
+                pose = effectivePose,
+                interactive = true,
+                heroZoom = 1.06f,
+                animatedCapeFrames = CubiqStageWardrobeState.animatedCapeFrames,
+                capeFlutter = capeFlutterOn,
+                cosmeticBoxes = CubiqStageWardrobeState.activeCosmeticBoxes,
+                modifier = Modifier.fillMaxSize().padding(bottom = 42.dp),
             )
 
-            // Overlay Info Badge at Bottom
+            // Bottom Pose & Label Controls
             Column(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                val socialUser = com.movtery.zalithlauncher.social.CubiqSessionStore.session.value?.username
                 Text(
-                    text = if (selectedWardrobeTab == 0) {
-                        if (selectedSkinPreset == "Current") (account?.username ?: "Player (Active)") else selectedSkinPreset
-                    } else {
-                        if (activeCapeFile != null) "Active Cape Equipped" else "No Cape Equipped"
-                    },
+                    text = "${previewSkinOverride?.name ?: account?.username ?: socialUser ?: "Steve"} • ${equippedCosmeticsMap.size} 3D Gear",
                     color = Color.White,
                     fontFamily = MinecraftFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.5.sp
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-
-                Text(
-                    text = if (selectedWardrobeTab == 0) {
-                        if (isSlimModel) "Slim Model (3px Arms) • Drag 360°" else "Classic Model (4px Arms) • Drag 360°"
-                    } else {
-                        "Waving Cape Physics • Drag 360°"
-                    },
-                    color = Color(0xFF55FF55),
-                    fontFamily = MinecraftFontFamily,
-                    fontSize = 9.5.sp
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(SkinPose.DANCE, SkinPose.IDLE, SkinPose.WALKING, SkinPose.WAVING).forEach { p ->
+                        val active = previewPose == p
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (active) customColors.accent.copy(alpha = 0.25f) else Color(0x44000000),
+                            border = BorderStroke(1.dp, if (active) customColors.accent else Color(0x33FFFFFF)),
+                            modifier = Modifier.clickable { previewPose = p },
+                        ) {
+                            Text(
+                                text = p.label,
+                                color = if (active) customColors.accent else Color.White,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 
     @Composable
-    fun WardrobeControls(modifier: Modifier = Modifier) {
-        Column(
-            modifier = modifier,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Sub-Tabs: [ SKINS ] | [ CAPES ]
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // Skins Tab Button
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(if (selectedWardrobeTab == 0) Color(0xFF2A5520) else Color(0xFF222224))
-                        .border(
-                            BorderStroke(
-                                1.5.dp,
-                                if (selectedWardrobeTab == 0) Color(0xFF55FF55) else Color(0xFF383838)
-                            ),
-                            RoundedCornerShape(3.dp)
-                        )
-                        .clickable {
-                            com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-                            selectedWardrobeTab = 0
-                        }
-                        .padding(vertical = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "SKINS",
-                        color = if (selectedWardrobeTab == 0) Color(0xFF55FF55) else Color.White,
-                        fontFamily = MinecraftFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                    )
-                }
+    fun WardrobeRightGrid(modifier: Modifier = Modifier) {
+        // MeliDa skins are prioritized on top; large Community archive always loads BELOW MeliDa.
+        val visibleSkins = remember(skinClassification, topSkins, newSkins, randomSkins, communitySkins) {
+            val primary = when (skinClassification) {
+                "top" -> topSkins
+                "new" -> newSkins
+                "random" -> randomSkins
+                "official" -> MillidaWardrobeCatalog.officialSkins
+                "community" -> communitySkins
+                else -> topSkins
+            }
+            when (skinClassification) {
+                "official", "community" -> primary.ifEmpty { MillidaWardrobeCatalog.officialSkins }
+                else -> (primary.ifEmpty { MillidaWardrobeCatalog.officialSkins }) + communitySkins
+            }
+        }
 
-                // Capes Tab Button
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(if (selectedWardrobeTab == 1) Color(0xFF2A5520) else Color(0xFF222224))
-                        .border(
-                            BorderStroke(
-                                1.5.dp,
-                                if (selectedWardrobeTab == 1) Color(0xFF55FF55) else Color(0xFF383838)
-                            ),
-                            RoundedCornerShape(3.dp)
-                        )
-                        .clickable {
-                            com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-                            selectedWardrobeTab = 1
-                        }
-                        .padding(vertical = 9.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "CAPES",
-                        color = if (selectedWardrobeTab == 1) Color(0xFF55FF55) else Color.White,
-                        fontFamily = MinecraftFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+        // MeliDa capes & Official capes always lead; Community Capes always sit BELOW them.
+        val allCapes = remember(millidaCapes, communityCapes, capeClassification) {
+            when (capeClassification) {
+                "cubiq", "millida" -> millidaCapes
+                "official" -> MillidaWardrobeCatalog.mojangCapes
+                "community" -> communityCapes
+                else -> millidaCapes + MillidaWardrobeCatalog.mojangCapes + communityCapes
+            }
+        }
+
+        val cosmeticCategories = remember {
+            listOf("All", "Hats & Hair", "Face & Ears", "Wings & Back", "Outer 3D Suit", "3D Pets")
+        }
+        val visibleCosmetics = remember(millidaCosmetics, cosmeticCategory) {
+            if (cosmeticCategory == "All") millidaCosmetics
+            else millidaCosmetics.filter { it.category == cosmeticCategory }
+        }
+
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Top 3 Sub-Tabs
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("CUBIQ SKINS", "CUBIQ CAPES", "3D OUTER GEAR & PETS").forEachIndexed { idx, title ->
+                    val active = selectedTab == idx
+                    MinecraftButton(
+                        onClick = {
+                            MinecraftSoundHelper.playClickSound()
+                            selectedTab = idx
+                        },
+                        style = if (active) MinecraftButtonStyle.GREEN else MinecraftButtonStyle.STONE,
+                        text = title,
+                        fontSize = 10.sp,
+                        modifier = Modifier.weight(1f).height(34.dp),
                     )
                 }
             }
 
-            if (selectedWardrobeTab == 0) {
-                // ==================== SKINS SUB-TAB ====================
-                Text(
-                    text = "PLAYER MODEL",
-                    color = Color(0xFFAAAAAA),
-                    fontFamily = MinecraftFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Classic (4px)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(if (!isSlimModel) Color(0xFF3C8527) else Color(0xFF222224))
-                            .border(
-                                BorderStroke(
-                                    1.5.dp,
-                                    if (!isSlimModel) Color(0xFF55FF55) else Color(0xFF383838)
-                                ),
-                                RoundedCornerShape(3.dp)
-                            )
-                            .clickable {
-                                com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-                                isSlimModel = false
-                                account?.let {
-                                    it.skinModelType = SkinModelType.STEVE
-                                    AccountsManager.saveAccount(it)
-                                }
-                            }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "CLASSIC (4px)",
-                            color = Color.White,
-                            fontFamily = MinecraftFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.5.sp
-                        )
-                    }
-
-                    // Slim (3px)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(if (isSlimModel) Color(0xFF3C8527) else Color(0xFF222224))
-                            .border(
-                                BorderStroke(
-                                    1.5.dp,
-                                    if (isSlimModel) Color(0xFF55FF55) else Color(0xFF383838)
-                                ),
-                                RoundedCornerShape(3.dp)
-                            )
-                            .clickable {
-                                com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-                                isSlimModel = true
-                                account?.let {
-                                    it.skinModelType = SkinModelType.ALEX
-                                    AccountsManager.saveAccount(it)
-                                }
-                            }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "SLIM (3px)",
-                            color = Color.White,
-                            fontFamily = MinecraftFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.5.sp
-                        )
-                    }
-                }
-
-                // Action: BROWSE CUSTOM SKIN (.PNG)
-                MinecraftButton(
-                    onClick = {
-                        com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-                        skinPickerLauncher.launch("image/png")
-                    },
-                    style = MinecraftButtonStyle.GREEN,
-                    text = "+ BROWSE CUSTOM SKIN (.PNG)",
-                    fontSize = 11.5.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp)
-                )
-
-                // Official Character Library
-                Text(
-                    text = "OFFICIAL CHARACTERS LIBRARY",
-                    color = Color(0xFFAAAAAA),
-                    fontFamily = MinecraftFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                )
-
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(presetCharacters) { (label, username) ->
-                        val isSelected = selectedSkinPreset == label
-                        val isCurrentSkin = label == "Current"
-                        Box(
-                            modifier = Modifier
-                                .width(84.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(
-                                    if (isSelected) Color(0xFF2A3A2A)
-                                    else Color(0xFF1E1E20)
-                                )
-                                .border(
-                                    BorderStroke(
-                                        1.5.dp,
-                                        if (isSelected) Color(0xFF55FF55)
-                                        else Color(0xFF383838)
+            // Vertically Scrollable Wardrobe Grid
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 104.dp),
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 20.dp),
+            ) {
+                when (selectedTab) {
+                    0 -> {
+                        // Header Controls for Skins
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                // Uniform 3x2 grid of equal-width filter controls
+                                UniformChipGrid(
+                                    items = listOf(
+                                        Triple("Top (${topSkins.size})", skinClassification == "top") { skinClassification = "top" },
+                                        Triple("New (${newSkins.size})", skinClassification == "new") { skinClassification = "new" },
+                                        Triple("Discover (${randomSkins.size})", skinClassification == "random") { skinClassification = "random" },
+                                        Triple("Official (${MillidaWardrobeCatalog.officialSkins.size})", skinClassification == "official") { skinClassification = "official" },
+                                        Triple("Community (${communitySkins.size})", skinClassification == "community") { skinClassification = "community" },
+                                        Triple(if (isSlimModel) "Arms: Alex (3px)" else "Arms: Steve (4px)", isSlimModel) { isSlimModel = !isSlimModel },
                                     ),
-                                    RoundedCornerShape(3.dp)
+                                    accent = customColors.accent,
+                                    columns = 3,
                                 )
-                                .clickable {
-                                    com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-                                    selectedSkinPreset = label
-                                    if (label != "Current") {
-                                        Toast.makeText(context, "$label skin selected", Toast.LENGTH_SHORT).show()
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = Color(0xFF14171D),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (searchUsername.isNotEmpty()) customColors.accent else Color(0xFF383C44),
+                                        ),
+                                        modifier = Modifier.weight(1f).height(40.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+                                            contentAlignment = Alignment.CenterStart,
+                                        ) {
+                                            if (searchUsername.isEmpty()) {
+                                                Text(
+                                                    text = "Player Name Lookup",
+                                                    color = Color(0xFF7B8494),
+                                                    fontSize = 11.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                            BasicTextField(
+                                                value = searchUsername,
+                                                onValueChange = { searchUsername = it },
+                                                singleLine = true,
+                                                textStyle = TextStyle(
+                                                    color = Color.White,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                ),
+                                                cursorBrush = SolidColor(customColors.accent),
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                                    MinecraftButton(
+                                        onClick = {
+                                            if (searchUsername.isNotBlank()) {
+                                                applySkinItem(MillidaWardrobeCatalog.byNick(searchUsername.trim(), slim = isSlimModel))
+                                            }
+                                        },
+                                        style = MinecraftButtonStyle.GREEN,
+                                        text = "FIND",
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.height(40.dp).width(68.dp),
+                                    )
+                                    MinecraftButton(
+                                        onClick = { skinPickerLauncher.launch("image/png") },
+                                        style = MinecraftButtonStyle.STONE,
+                                        text = "+ .PNG",
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.height(40.dp).width(74.dp),
+                                    )
+                                }
+
+                                if (isLoadingStore) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                        Text("Fetching live Cubiq Skins...", color = customColors.fgMuted, fontSize = 11.sp)
                                     }
                                 }
-                                .padding(8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(Color(0xFF28282A)),
-                                    contentAlignment = Alignment.Center
+                            }
+                        }
+
+                        items(visibleSkins, key = { it.id }) { skin ->
+                            val selected = previewSkinOverride?.id == skin.id
+                            val cardSkinBmp by produceState<Bitmap?>(initialValue = null, skin.textureUrl) {
+                                value = MillidaWardrobeCatalog.loadBitmap(skin.textureUrl)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) customColors.accent.copy(alpha = 0.2f) else customColors.surface,
+                                border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) customColors.accent else customColors.border),
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                                    MinecraftSoundHelper.playClickSound()
+                                    applySkinItem(skin)
+                                },
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    if (isCurrentSkin) {
-                                        if (account != null) {
-                                            PlayerFace(
-                                                account = account,
-                                                avatarSize = 34.dp,
-                                                refreshKey = refreshWardrobe
+                                    Cubiq3DSkinStage(
+                                        skinBitmap = cardSkinBmp,
+                                        capeBitmap = null,
+                                        slim = skin.slim,
+                                        pose = SkinPose.STILL,
+                                        interactive = false,
+                                        heroZoom = 1.06f,
+                                        snapshotKey = "grid:${skin.id}",
+                                        modifier = Modifier.size(width = 74.dp, height = 94.dp),
+                                    )
+                                    Text(
+                                        text = skin.name,
+                                        color = if (selected) customColors.accent else Color.White,
+                                        fontFamily = MinecraftFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = if (skin.views > 0) "${skin.views} views" else if (skin.slim) "Alex Slim" else "Classic",
+                                        color = customColors.fgSubtle,
+                                        fontSize = 9.5.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+
+                        if ((skinClassification == "top" && hasMoreTop) ||
+                            (skinClassification == "new" && hasMoreNew) ||
+                            skinClassification == "random" ||
+                            (skinClassification == "community" && communityAfterCursor != null)
+                        ) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                MinecraftButton(
+                                    onClick = { loadMoreSkinsFor(skinClassification) },
+                                    style = MinecraftButtonStyle.STONE,
+                                    isLoading = isLoadingMoreSkins,
+                                    text = if (isLoadingMoreSkins) "LOADING MORE SKINS..." else "LOAD MORE CUBIQ SKINS",
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.fillMaxWidth().height(36.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    1 -> {
+                        // Header Controls for Capes & 3D Moving Capes
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                UniformChipGrid(
+                                    items = listOf(
+                                        Triple("All Capes (${millidaCapes.size + MillidaWardrobeCatalog.mojangCapes.size + communityCapes.size})", capeClassification == "all") { capeClassification = "all" },
+                                        Triple("Cubiq 3D (${millidaCapes.size})", capeClassification == "cubiq") { capeClassification = "cubiq" },
+                                        Triple("Official Mojang (${MillidaWardrobeCatalog.mojangCapes.size})", capeClassification == "official") { capeClassification = "official" },
+                                        Triple("Community Capes (${communityCapes.size})", capeClassification == "community") { capeClassification = "community" },
+                                    ),
+                                    accent = customColors.accent,
+                                    columns = 2,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    MinecraftButton(
+                                        onClick = { capePickerLauncher.launch("image/png") },
+                                        style = MinecraftButtonStyle.GREEN,
+                                        text = "+ IMPORT .PNG",
+                                        fontSize = 9.5.sp,
+                                        modifier = Modifier.weight(1f).height(34.dp),
+                                    )
+                                    MinecraftButton(
+                                        onClick = { capeFlutterOn = !capeFlutterOn },
+                                        style = if (capeFlutterOn) MinecraftButtonStyle.GREEN else MinecraftButtonStyle.STONE,
+                                        text = if (capeFlutterOn) "FLUTTER: ON" else "FLUTTER: OFF",
+                                        fontSize = 9.5.sp,
+                                        modifier = Modifier.weight(0.85f).height(34.dp),
+                                    )
+                                    MinecraftButton(
+                                        onClick = { equipCapeItem(null) },
+                                        style = MinecraftButtonStyle.STONE,
+                                        text = "REMOVE",
+                                        fontSize = 9.5.sp,
+                                        modifier = Modifier.weight(0.7f).height(34.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        items(allCapes, key = { it.id }) { cape ->
+                            val selected = CubiqStageWardrobeState.activeAnimatedCapeId == cape.id
+                            val frontCapeBmp by produceState<ImageBitmap?>(initialValue = null, cape.id, cape.assetPath, cape.textureUrl, cape.previewUrl) {
+                                value = withContext(Dispatchers.IO) {
+                                    when {
+                                        cape.assetPath != null -> runCatching {
+                                            context.assets.open(cape.assetPath).use { BitmapFactory.decodeStream(it)?.let(::getCapeFront2DLayer) }
+                                        }.getOrNull()
+                                        cape.previewUrl != null -> null // AsyncImage loads crisp store preview
+                                        cape.textureUrl != null -> MillidaWardrobeCatalog.loadBitmap(cape.textureUrl)?.let(::getCapeFront2DLayer)
+                                        else -> null
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) customColors.accent.copy(alpha = 0.2f) else customColors.surface,
+                                border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) customColors.accent else customColors.border),
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                                    MinecraftSoundHelper.playClickSound()
+                                    equipCapeItem(cape)
+                                },
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 48.dp, height = 64.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(Color(0xFF202226)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (frontCapeBmp != null) {
+                                            Image(
+                                                bitmap = frontCapeBmp!!,
+                                                contentDescription = cape.name,
+                                                contentScale = ContentScale.FillBounds,
+                                                filterQuality = FilterQuality.None,
+                                                modifier = Modifier.fillMaxSize().padding(3.dp),
                                             )
                                         } else {
-                                            Image(
-                                                painter = painterResource(R.drawable.img_minecraft),
-                                                contentDescription = label,
-                                                modifier = Modifier.size(34.dp)
+                                            AsyncImage(
+                                                model = cape.previewUrl ?: cape.textureUrl,
+                                                contentDescription = cape.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
                                             )
                                         }
-                                    } else {
-                                        AsyncImage(
-                                            model = "https://mc-heads.net/avatar/$username/64.png",
-                                            contentDescription = label,
-                                            modifier = Modifier.size(36.dp),
-                                            fallback = painterResource(R.drawable.img_minecraft),
-                                            error = painterResource(R.drawable.img_minecraft)
-                                        )
                                     }
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = if (isCurrentSkin) "CURRENT" else label,
-                                    color = if (isSelected) Color(0xFF55FF55) else Color.White,
-                                    fontFamily = MinecraftFontFamily,
-                                    fontSize = 10.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                )
-                                if (isSelected) {
                                     Text(
-                                        text = "ACTIVE",
-                                        color = Color(0xFF55FF55),
-                                        fontFamily = MinecraftFontFamily,
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.Bold
+                                        text = cape.name,
+                                        color = if (selected) customColors.accent else Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                } else {
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = if (cape.category.contains("Cubiq") || cape.category.contains("3D")) "3D CAPE" else cape.rarity,
+                                        color = if (cape.category.contains("Cubiq") || cape.category.contains("3D")) customColors.warning else customColors.fgSubtle,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
                                 }
                             }
                         }
                     }
-                }
-            } else {
-                // ==================== CAPES SUB-TAB ====================
-                Text(
-                    text = "CUSTOM CAPES",
-                    color = Color(0xFFAAAAAA),
-                    fontFamily = MinecraftFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                )
 
-                // Action: BROWSE CUSTOM CAPE (.PNG)
-                MinecraftButton(
-                    onClick = {
-                        com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-                        capePickerLauncher.launch("image/png")
-                    },
-                    style = MinecraftButtonStyle.GREEN,
-                    text = "+ BROWSE CUSTOM CAPE (.PNG)",
-                    fontSize = 11.5.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp)
-                )
-
-                // Official Cape Library
-                Text(
-                    text = "OFFICIAL CAPES LIBRARY",
-                    color = Color(0xFFAAAAAA),
-                    fontFamily = MinecraftFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp
-                )
-
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(presetCapes) { preset ->
-                        val isSelected = (selectedCapeId == preset.id) || (selectedCapeId == "Current" && preset.id == "None" && activeCapeFile == null)
-                        val capeBitmap = remember(preset.assetPath) {
-                            preset.assetPath?.let { path ->
-                                runCatching {
-                                    context.assets.open(path).use { stream ->
-                                        BitmapFactory.decodeStream(stream)?.let { fullBitmap ->
-                                            getCapeFront2DLayer(fullBitmap)
-                                        }
+                    else -> {
+                        // Header Controls for Cubiq 3D Outer Textures, Hats, Wings & Pets
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                UniformChipGrid(
+                                    items = cosmeticCategories.map { cat ->
+                                        Triple(cat, cosmeticCategory == cat) { cosmeticCategory = cat }
+                                    },
+                                    accent = customColors.accent,
+                                    columns = 3,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "Cubiq 3D Store (${visibleCosmetics.size} items) • Tap to wear in 3D",
+                                        color = customColors.fgSubtle,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (equippedCosmeticsMap.isNotEmpty()) {
+                                        MinecraftButton(
+                                            onClick = {
+                                                equippedCosmeticsMap = emptyMap()
+                                                scope.launch {
+                                                    val activeCape = millidaCapes.find { it.id == CubiqStageWardrobeState.activeAnimatedCapeId }
+                                                        ?: MillidaWardrobeCatalog.mojangCapes.find { it.id == CubiqStageWardrobeState.activeAnimatedCapeId }
+                                                        ?: communityCapes.find { it.id == CubiqStageWardrobeState.activeAnimatedCapeId }
+                                                    MillidaWardrobeCatalog.saveAndRestoreWardrobe(context, activeCape, emptyList())
+                                                }
+                                            },
+                                            style = MinecraftButtonStyle.STONE,
+                                            text = "CLEAR GEAR",
+                                            fontSize = 9.5.sp,
+                                            modifier = Modifier.height(34.dp).widthIn(min = 124.dp),
+                                        )
                                     }
-                                }.getOrNull()
+                                }
                             }
                         }
 
-                        Box(
-                            modifier = Modifier
-                                .width(88.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(
-                                    if (isSelected) Color(0xFF2A3A2A)
-                                    else Color(0xFF1E1E20)
-                                )
-                                .border(
-                                    BorderStroke(
-                                        1.5.dp,
-                                        if (isSelected) Color(0xFF55FF55)
-                                        else Color(0xFF383838)
-                                    ),
-                                    RoundedCornerShape(3.dp)
-                                )
-                                .clickable {
-                                    com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-                                    equipCape(preset)
-                                }
-                                .padding(8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(width = 36.dp, height = 48.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(Color(0xFF28282A))
-                                        .border(BorderStroke(1.dp, Color(0xFF3C3C3E)), RoundedCornerShape(2.dp)),
-                                    contentAlignment = Alignment.Center
+                        items(visibleCosmetics, key = { it.id }) { item ->
+                            val equipped = equippedCosmeticsMap[item.slot]?.id == item.id
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (equipped) customColors.accent.copy(alpha = 0.22f) else customColors.surface,
+                                border = BorderStroke(if (equipped) 1.5.dp else 1.dp, if (equipped) customColors.accent else customColors.border),
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                                    MinecraftSoundHelper.playClickSound()
+                                    toggleCosmetic(item)
+                                },
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    if (preset.id == "None") {
-                                        Text(
-                                            text = "NONE",
-                                            color = Color(0xFFAAAAAA),
-                                            fontFamily = MinecraftFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 9.sp
-                                        )
-                                    } else if (capeBitmap != null) {
-                                        Image(
-                                            bitmap = capeBitmap,
-                                            contentDescription = preset.name,
-                                            contentScale = ContentScale.FillBounds,
-                                            filterQuality = androidx.compose.ui.graphics.FilterQuality.None,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(vertical = 2.dp, horizontal = 5.dp)
-                                        )
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(4.dp))
-
-                                Text(
-                                    text = preset.name,
-                                    color = if (isSelected) Color(0xFF55FF55) else Color.White,
-                                    fontFamily = MinecraftFontFamily,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    maxLines = 1
-                                )
-
-                                if (isSelected) {
-                                    Text(
-                                        text = "ACTIVE",
-                                        color = Color(0xFF55FF55),
-                                        fontFamily = MinecraftFontFamily,
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.Bold
+                                    AsyncImage(
+                                        model = item.previewUrl,
+                                        contentDescription = item.name,
+                                        modifier = Modifier
+                                            .size(56.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xFF1F2227)),
+                                        contentScale = ContentScale.Fit,
                                     )
-                                } else {
-                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = item.name,
+                                        color = if (equipped) customColors.accent else Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${item.slot} • ${item.rarity}",
+                                        color = if (equipped) customColors.accent else customColors.fgSubtle,
+                                        fontSize = 9.sp,
+                                        maxLines = 1,
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF141414))
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .background(Color.Transparent)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         if (isLandscape) {
-            // Landscape 2-Column Layout: Left Stage (Interactive), Right Controls (Scrollable)
             Row(
                 modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Left 3D Stage (Fixed width, full height)
-                Column(
-                    modifier = Modifier
-                        .width(260.dp)
-                        .fillMaxHeight()
-                ) {
+                Column(modifier = Modifier.width(248.dp).fillMaxHeight()) {
                     Text(
-                        text = "SKINS & WARDROBE",
+                        text = "SKINS, 3D CAPES & GEAR",
                         color = Color.White,
                         fontFamily = MinecraftFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
+                        fontSize = 13.sp,
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Stage3DPreview(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                    )
+                    Spacer(Modifier.height(6.dp))
+                    Stage3DCard(modifier = Modifier.fillMaxWidth().weight(1f))
                 }
-
-                // Right Scrollable Controls
-                WardrobeControls(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .verticalScrollWithBar(scrollState)
-                )
+                WardrobeRightGrid(modifier = Modifier.weight(1f).fillMaxHeight())
             }
         } else {
-            // Portrait Layout: Single Column
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScrollWithBar(scrollState),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // Header
-                Text(
-                    text = "SKINS & WARDROBE",
-                    color = Color.White,
-                    fontFamily = MinecraftFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
-                )
-                Text(
-                    text = "Full body 3D preview & official Minecraft skins & capes",
-                    color = Color(0xFF888888),
-                    fontFamily = MinecraftFontFamily,
-                    fontSize = 11.sp
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Stage3DPreview(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(280.dp)
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                WardrobeControls(modifier = Modifier.fillMaxWidth())
+            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Stage3DCard(modifier = Modifier.fillMaxWidth().height(230.dp))
+                WardrobeRightGrid(modifier = Modifier.fillMaxWidth().weight(1f))
             }
         }
     }
 }
 
-private fun getCapeFront2DLayer(cape: android.graphics.Bitmap): androidx.compose.ui.graphics.ImageBitmap {
+@Composable
+private fun UniformChipGrid(
+    items: List<Triple<String, Boolean, () -> Unit>>,
+    accent: Color,
+    columns: Int = 3,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items.chunked(columns).forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                rowItems.forEach { (label, selected, onClick) ->
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (selected) accent.copy(alpha = 0.22f) else Color(0xFF1E2025),
+                        border = BorderStroke(1.dp, if (selected) accent else Color(0xFF383C44)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onClick),
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (selected) accent else Color(0xFFE0E4EC),
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                repeat(columns - rowItems.size) {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+private fun getCapeFront2DLayer(cape: Bitmap): ImageBitmap {
     val scaleFactor = cape.width / 64.0f
     val startX = (1 * scaleFactor).roundToInt().coerceIn(0, cape.width - 1)
     val startY = (1 * scaleFactor).roundToInt().coerceIn(0, cape.height - 1)
     val capeWidth = (10 * scaleFactor).roundToInt().coerceAtMost(cape.width - startX)
     val capeHeight = (16 * scaleFactor).roundToInt().coerceAtMost(cape.height - startY)
-
-    val frontBitmap = android.graphics.Bitmap.createBitmap(cape, startX, startY, capeWidth, capeHeight)
-    return frontBitmap.asImageBitmap()
+    return Bitmap.createBitmap(cape, startX, startY, capeWidth, capeHeight).asImageBitmap()
 }

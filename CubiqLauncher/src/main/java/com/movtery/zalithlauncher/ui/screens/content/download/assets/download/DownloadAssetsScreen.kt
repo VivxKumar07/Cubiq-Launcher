@@ -438,6 +438,8 @@ fun DownloadAssetsScreen(
             Column(
                 modifier = Modifier.fillMaxSize()
             ) {
+                val dlAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
+                val dlAccentBg = androidx.compose.ui.graphics.lerp(dlAccent, Color.Black, 0.42f)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -449,7 +451,7 @@ fun DownloadAssetsScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(if (selectedPortraitTab == 0) Color(0xFF3C8527) else Color(0xFF28282A))
+                            .background(if (selectedPortraitTab == 0) dlAccentBg else Color(0xFF28282A))
                             .clickable { selectedPortraitTab = 0 }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
@@ -466,7 +468,7 @@ fun DownloadAssetsScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(if (selectedPortraitTab == 1) Color(0xFF3C8527) else Color(0xFF28282A))
+                            .background(if (selectedPortraitTab == 1) dlAccentBg else Color(0xFF28282A))
                             .clickable { selectedPortraitTab = 1 }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
@@ -583,122 +585,120 @@ private fun Versions(
             }
         }
         is DownloadAssetsState.Success -> {
-            Column(modifier = modifier) {
-                // Search and release filter controls
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(Color(0xFF222224))
-                            .border(BorderStroke(1.dp, Color(0xFF383838)), RoundedCornerShape(3.dp))
-                            .padding(horizontal = 6.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        BasicTextField(
-                            value = viewModel.searchMCVersion,
-                            onValueChange = { viewModel.filterWith(searchMCVersion = it) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            textStyle = TextStyle(color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 10.5.sp),
-                            cursorBrush = SolidColor(Color(0xFF55FF55)),
-                            decorationBox = { inner ->
-                                if (viewModel.searchMCVersion.isEmpty()) {
-                                    Text(
-                                        text = "Search MC...",
-                                        style = TextStyle(color = Color(0xFF777777), fontFamily = MinecraftFontFamily, fontSize = 10.sp)
-                                    )
-                                }
-                                inner()
-                            }
-                        )
-                    }
+            val verAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
+            val verAccentBg = androidx.compose.ui.graphics.lerp(verAccent, Color(0xFF18181A), 0.78f)
+            val scrollState = rememberLazyListState()
 
-                    Box(
-                        modifier = Modifier
-                            .height(32.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(if (viewModel.showOnlyMCRelease) Color(0xFF263820) else Color(0xFF222224))
-                            .border(
-                                BorderStroke(1.dp, if (viewModel.showOnlyMCRelease) Color(0xFF55FF55) else Color(0xFF383838)),
-                                RoundedCornerShape(3.dp)
-                            )
-                            .clickable {
-                                viewModel.filterWith(showOnlyMCRelease = !viewModel.showOnlyMCRelease)
-                            }
-                            .padding(horizontal = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
+            LaunchedEffect(Unit) {
+                delay(100L.milliseconds)
+                runCatching {
+                    val result = versions.result
+                    val index = versions.result.indexOfFirst { it.isAdapt }
+                    if (index >= 0 && index < result.size) {
+                        // 自动滚动到适配的资源版本 (+1 for header)
+                        scrollState.animateScrollToItem(index + 1)
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = modifier,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                state = scrollState
+            ) {
+                item(key = "versions_filter_header") {
+                    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (viewModel.showOnlyMCRelease) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_check),
-                                    contentDescription = null,
-                                    tint = Color(0xFF55FF55),
-                                    modifier = Modifier.size(11.dp)
-                                )
-                            }
-                            Text(
-                                text = "RELEASE",
-                                color = if (viewModel.showOnlyMCRelease) Color(0xFF55FF55) else Color(0xFFCCCCCC),
-                                fontFamily = MinecraftFontFamily,
-                                fontSize = 9.sp
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .fillMaxWidth(),
-                    color = Color(0xFF383838)
-                )
-
-                val scrollState = rememberLazyListState()
-
-                LaunchedEffect(Unit) {
-                    delay(100L.milliseconds)
-                    runCatching {
-                        val result = versions.result
-                        val index = versions.result.indexOfFirst { it.isAdapt }
-                        if (index >= 0 && index < result.size) {
-                            //自动滚动到适配的资源版本
-                            scrollState.animateScrollToItem(index)
-                        }
-                    }
-                }
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    state = scrollState
-                ) {
-                    items(
-                        items = versions.result,
-                        key = { "${it.gameVersion}_${it.loader?.getDisplayName()}" }
-                    ) { info ->
-                        AssetsVersionItemLayout(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                            infoMap = info,
-                            installedChecker = installedChecker,
-                            onItemClicked = onItemClicked
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(32.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(Color(0xFF222224))
+                                    .border(BorderStroke(1.dp, Color(0xFF383838)), RoundedCornerShape(3.dp))
+                                    .padding(horizontal = 6.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                BasicTextField(
+                                    value = viewModel.searchMCVersion,
+                                    onValueChange = { viewModel.filterWith(searchMCVersion = it) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    textStyle = TextStyle(color = Color.White, fontFamily = MinecraftFontFamily, fontSize = 10.5.sp),
+                                    cursorBrush = SolidColor(verAccent),
+                                    decorationBox = { inner ->
+                                        if (viewModel.searchMCVersion.isEmpty()) {
+                                            Text(
+                                                text = "Search MC...",
+                                                style = TextStyle(color = Color(0xFF777777), fontFamily = MinecraftFontFamily, fontSize = 10.sp)
+                                            )
+                                        }
+                                        inner()
+                                    }
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .height(32.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(if (viewModel.showOnlyMCRelease) verAccentBg else Color(0xFF222224))
+                                    .border(
+                                        BorderStroke(1.dp, if (viewModel.showOnlyMCRelease) verAccent else Color(0xFF383838)),
+                                        RoundedCornerShape(3.dp)
+                                    )
+                                    .clickable {
+                                        viewModel.filterWith(showOnlyMCRelease = !viewModel.showOnlyMCRelease)
+                                    }
+                                    .padding(horizontal = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (viewModel.showOnlyMCRelease) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_check),
+                                            contentDescription = null,
+                                            tint = verAccent,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = "RELEASE",
+                                        color = if (viewModel.showOnlyMCRelease) verAccent else Color(0xFFCCCCCC),
+                                        fontFamily = MinecraftFontFamily,
+                                        fontSize = 9.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            color = Color(0xFF383838)
                         )
                     }
+                }
+                items(
+                    items = versions.result,
+                    key = { "${it.gameVersion}_${it.loader?.getDisplayName()}" }
+                ) { info ->
+                    AssetsVersionItemLayout(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        infoMap = info,
+                        installedChecker = installedChecker,
+                        onItemClicked = onItemClicked
+                    )
                 }
             }
         }
@@ -906,7 +906,7 @@ private fun ProjectInfo(
                                         text = stringResource(R.string.download_assets_links),
                                         style = MaterialTheme.typography.titleMedium.copy(
                                             fontFamily = MinecraftFontFamily,
-                                            color = Color(0xFF55FF55)
+                                            color = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
                                         )
                                     )
 

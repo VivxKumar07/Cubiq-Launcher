@@ -775,6 +775,18 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
         PhysicalMouseChecker.initChecker(this)
 
+        if (AllSettings.inGameMicEnabled.getValue()) {
+            if (com.movtery.zalithlauncher.utils.microphone.CubiqMicManager.hasMicPermission(this)) {
+                com.movtery.zalithlauncher.utils.microphone.CubiqMicManager.setMicEnabled(this, true)
+            } else {
+                androidx.core.app.ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(android.Manifest.permission.RECORD_AUDIO),
+                    9042
+                )
+            }
+        }
+
 
 
         // Performance & Thread Priority for silky-smooth 60+ FPS gameplay
@@ -1043,15 +1055,6 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                     withHandler {
                         ComposableLayout(vmViewModel.textInputMode)
                     }
-
-                    if (AllSettings.hudScreenCaptureTools.state) {
-                        com.movtery.zalithlauncher.ui.screens.game.elements.InGameCaptureHud(
-                            modifier = Modifier,
-                            alpha = (AllSettings.controlsOpacity.state.toFloat() / 100f).coerceIn(0.25f, 0.9f)
-                        )
-                    }
-
-
 
                     if (!isZl1GameMode && vmViewModel.textInputMode == TextInputMode.ENABLE) {
 

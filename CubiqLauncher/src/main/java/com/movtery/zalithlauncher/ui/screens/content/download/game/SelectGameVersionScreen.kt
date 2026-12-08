@@ -260,29 +260,28 @@ fun SelectGameVersionScreen(
                 }
 
                 is VersionState.None -> {
-                    Column {
-                        VersionHeader(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp),
-                            versionFilter = viewModel.versionFilter,
-                            onVersionFilterChange = { viewModel.filterWith(it) },
-                            itemContainerColor = cardColor(),
-                            itemContentColor = onCardColor(),
-                            onRefreshClick = {
-                                viewModel.refresh(true)
-                            }
-                        )
-
-                        VersionList(
-                            modifier = Modifier.weight(1f),
-                            versions = state.versions,
-                            onVersionSelect = onVersionSelect,
-                            openLink = { url ->
-                                eventViewModel.sendEvent(EventViewModel.Event.OpenLink(url))
-                            }
-                        )
-                    }
+                    VersionList(
+                        modifier = Modifier.fillMaxSize(),
+                        versions = state.versions,
+                        header = {
+                            VersionHeader(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp),
+                                versionFilter = viewModel.versionFilter,
+                                onVersionFilterChange = { viewModel.filterWith(it) },
+                                itemContainerColor = cardColor(),
+                                itemContentColor = onCardColor(),
+                                onRefreshClick = {
+                                    viewModel.refresh(true)
+                                }
+                            )
+                        },
+                        onVersionSelect = onVersionSelect,
+                        openLink = { url ->
+                            eventViewModel.sendEvent(EventViewModel.Event.OpenLink(url))
+                        }
+                    )
                 }
             }
         }
@@ -364,6 +363,7 @@ private fun VersionHeader(
         }
 
         // Cubiq Blocky Search Box & Refresh Button
+        val headerAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -378,7 +378,7 @@ private fun VersionHeader(
                     .border(
                         BorderStroke(
                             1.dp,
-                            if (versionFilter.id.isNotEmpty()) Color(0xFF55FF55) else Color(0xFF383838)
+                            if (versionFilter.id.isNotEmpty()) headerAccent else Color(0xFF383838)
                         ),
                         RoundedCornerShape(3.dp)
                     )
@@ -392,7 +392,7 @@ private fun VersionHeader(
                     Icon(
                         painter = painterResource(R.drawable.ic_search),
                         contentDescription = null,
-                        tint = if (versionFilter.id.isNotEmpty()) Color(0xFF55FF55) else Color(0xFF888888),
+                        tint = if (versionFilter.id.isNotEmpty()) headerAccent else Color(0xFF888888),
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
@@ -415,7 +415,7 @@ private fun VersionHeader(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             ),
-                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Color(0xFF55FF55)),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(headerAccent),
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -459,20 +459,29 @@ private fun VersionTypeItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val outerBorder = if (selected) Color(0xFF1B4E12) else Color(0xFF38383C)
+    val customState = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state
+    val themeAccent = remember(customState.themePackId, customState.accentId, customState.customAccentHex) {
+        customState.resolveColors().accent
+    }
+    val accentDark = androidx.compose.ui.graphics.lerp(themeAccent, Color.Black, 0.55f)
+    val accentLight = androidx.compose.ui.graphics.lerp(themeAccent, Color.White, 0.25f)
+    val accentMid = androidx.compose.ui.graphics.lerp(themeAccent, Color.Black, 0.28f)
+    val accentDeep = androidx.compose.ui.graphics.lerp(themeAccent, Color.Black, 0.42f)
+
+    val outerBorder = if (selected) accentDark else Color(0xFF38383C)
     val topHighlight = if (selected) {
-        if (isPressed) Color(0xFF194411) else Color(0xFF5AC636)
+        if (isPressed) accentDark else accentLight
     } else {
         if (isPressed) Color(0xFF1E1E22) else Color(0xFF3E3E44)
     }
     val bottomShadow = if (selected) {
-        if (isPressed) Color(0xFF5AC636) else Color(0xFF194411)
+        if (isPressed) accentLight else accentDark
     } else {
         if (isPressed) Color(0xFF3E3E44) else Color(0xFF141416)
     }
     val bgGradient = if (selected) {
-        if (isPressed) listOf(Color(0xFF286D19), Color(0xFF205814))
-        else listOf(Color(0xFF388E23), Color(0xFF2C741B))
+        if (isPressed) listOf(accentDeep, accentDark)
+        else listOf(accentMid, accentDeep)
     } else {
         if (isPressed) listOf(Color(0xFF1A1A1E), Color(0xFF161618))
         else listOf(Color(0xFF2A2A2E), Color(0xFF202024))
@@ -523,7 +532,7 @@ private fun VersionTypeItem(
             fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             style = TextStyle(
                 shadow = Shadow(
-                    color = if (selected) Color(0xFF0F2B0A) else Color.Black,
+                    color = if (selected) accentDark else Color.Black,
                     offset = Offset(1.5f, 1.5f),
                     blurRadius = 0f
                 )
@@ -536,6 +545,7 @@ private fun VersionTypeItem(
 private fun VersionList(
     modifier: Modifier = Modifier,
     versions: List<MinecraftVersion>,
+    header: @Composable () -> Unit = {},
     onVersionSelect: (String) -> Unit,
     openLink: (url: String) -> Unit
 ) {
@@ -548,6 +558,9 @@ private fun VersionList(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
         state = scrollState,
     ) {
+        item(key = "version_header") {
+            header()
+        }
         items(versions) { version ->
             VersionItemLayout(
                 modifier = Modifier

@@ -178,12 +178,13 @@ fun MinecraftModsScreen(
 
             // Current Version Manager Card (if version selected)
             if (currentVersion != null) {
+                val accent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF1A241C))
-                        .border(BorderStroke(1.dp, Color(0xFF3C8527)), RoundedCornerShape(4.dp))
+                        .background(accent.copy(alpha = 0.10f))
+                        .border(BorderStroke(1.dp, accent.copy(alpha = 0.7f)), RoundedCornerShape(4.dp))
                         .padding(12.dp)
                 ) {
                     Row(
@@ -194,7 +195,7 @@ fun MinecraftModsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "ACTIVE: ${currentVersion.getVersionName()}",
-                                color = Color(0xFF55FF55),
+                                color = accent,
                                 fontFamily = MinecraftFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
@@ -258,6 +259,7 @@ fun MinecraftModsScreen(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val catAccent = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent
                             // Icon Box
                             Box(
                                 modifier = Modifier
@@ -270,7 +272,7 @@ fun MinecraftModsScreen(
                                 Icon(
                                     painter = painterResource(item.iconRes),
                                     contentDescription = item.title,
-                                    tint = Color(0xFF55FF55),
+                                    tint = catAccent,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
@@ -292,12 +294,12 @@ fun MinecraftModsScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(2.dp))
-                                            .background(Color(0xFF2E382E))
+                                            .background(catAccent.copy(alpha = 0.16f))
                                             .padding(horizontal = 5.dp, vertical = 2.dp)
                                     ) {
                                         Text(
                                             text = item.badge,
-                                            color = Color(0xFF55FF55),
+                                            color = catAccent,
                                             fontFamily = MinecraftFontFamily,
                                             fontSize = 9.sp,
                                             fontWeight = FontWeight.Bold

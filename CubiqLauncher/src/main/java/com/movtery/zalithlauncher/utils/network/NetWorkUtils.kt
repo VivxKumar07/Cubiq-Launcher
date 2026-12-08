@@ -23,8 +23,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.view.Window
+import android.graphics.drawable.ColorDrawable
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.net.toUri
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.movtery.zalithlauncher.R
 import com.movtery.zalithlauncher.context.COPY_LABEL_LINK
 import com.movtery.zalithlauncher.game.download.engine.DownloadEngine
@@ -32,7 +35,9 @@ import com.movtery.zalithlauncher.game.download.engine.DownloadRequest
 import com.movtery.zalithlauncher.path.DOWNLOAD_OKHTTP_CLIENT
 import com.movtery.zalithlauncher.path.TIME_OUT
 import com.movtery.zalithlauncher.path.createRequestBuilder
-import com.movtery.zalithlauncher.ui.theme.showThemed
+import com.movtery.zalithlauncher.ui.activities.MainActivity
+import com.movtery.zalithlauncher.ui.components.OpenLinkDialog
+import com.movtery.zalithlauncher.ui.theme.ZalithLauncherTheme
 import com.movtery.zalithlauncher.utils.copyText
 import com.movtery.zalithlauncher.utils.logging.Logger
 import com.movtery.zalithlauncher.utils.string.isEmptyOrBlank
@@ -241,20 +246,41 @@ fun Activity.openLink(link: String, dataType: String?) {
         return
     }
 
-    MaterialAlertDialogBuilder(this)
-        .setTitle(R.string.generic_open_link)
-        .setMessage(link)
-        .setPositiveButton(R.string.generic_confirm) { _, _ ->
-            openLinkInternal(link, dataType)
+    if (this is MainActivity) {
+        this.showOpenLink(link, dataType)
+        return
+    }
+
+    showComposeOpenLinkDialog(link, dataType)
+}
+
+fun Activity.showComposeOpenLinkDialog(link: String, dataType: String? = null) {
+    val dialog = android.app.Dialog(this)
+    dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+    dialog.window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+    val composeView = ComposeView(this).apply {
+        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
+        setContent {
+            ZalithLauncherTheme {
+                OpenLinkDialog(
+                    link = link,
+                    onConfirm = {
+                        dialog.dismiss()
+                        openLinkInternal(link, dataType)
+                    },
+                    onCopy = {
+                        copyText(COPY_LABEL_LINK, link, this@showComposeOpenLinkDialog)
+                        dialog.dismiss()
+                    },
+                    onDismiss = {
+                        dialog.dismiss()
+                    }
+                )
+            }
         }
-        .setNegativeButton(R.string.generic_cancel) { dialog, _ ->
-            dialog.dismiss()
-        }
-        .setNeutralButton(R.string.generic_copy) { dialog, _ ->
-            copyText(COPY_LABEL_LINK, link, this)
-            dialog.dismiss()
-        }
-        .showThemed()
+    }
+    dialog.setContentView(composeView)
+    dialog.show()
 }
 
 /**

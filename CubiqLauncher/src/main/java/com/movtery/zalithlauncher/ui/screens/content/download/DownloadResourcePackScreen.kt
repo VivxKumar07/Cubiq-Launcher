@@ -103,7 +103,7 @@ fun DownloadResourcePackScreen(
                 rememberViewModelStoreNavEntryDecorator()
             ),
             transitionSpec = rememberTransitionSpec(),
-            popTransitionSpec = rememberTransitionSpec(),
+            popTransitionSpec = rememberTransitionSpec(reverse = true),
             entryProvider = entryProvider {
                 entry<NormalNavKey.SearchResourcePack> {
                     SearchResourcePackScreen(

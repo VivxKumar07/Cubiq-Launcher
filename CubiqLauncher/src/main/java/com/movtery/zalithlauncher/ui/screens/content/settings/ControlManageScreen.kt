@@ -1154,6 +1154,56 @@ private fun ControlListHeader(
 
             )
 
+            var showImportCodeDialog by remember { mutableStateOf(false) }
+            val importContext = androidx.compose.ui.platform.LocalContext.current
+            if (showImportCodeDialog) {
+                var codeInput by remember { mutableStateOf("") }
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { showImportCodeDialog = false },
+                    title = { Text("Import Control Share Code") },
+                    text = {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = codeInput,
+                            onValueChange = { codeInput = it },
+                            label = { Text("Paste CUBIQ-CTRL:... code or JSON") },
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                val res = com.movtery.zalithlauncher.game.control.ControlPresetShare.importFromCode(codeInput)
+                                if (res.isSuccess) {
+                                    android.widget.Toast.makeText(importContext, "Control layout imported!", android.widget.Toast.LENGTH_SHORT).show()
+                                    showImportCodeDialog = false
+                                } else {
+                                    android.widget.Toast.makeText(
+                                        importContext,
+                                        "Invalid code: ${res.exceptionOrNull()?.message ?: "unknown error"}",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        ) {
+                            Text("Import")
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { showImportCodeDialog = false }) {
+                            Text(stringResource(R.string.generic_cancel))
+                        }
+                    }
+                )
+            }
+
+            IconTextButton(
+                onClick = { showImportCodeDialog = true },
+                painter = painterResource(R.drawable.ic_download_2_filled),
+                contentDescription = "Import Code",
+                text = "Import Code",
+            )
+
         }
 
     }
@@ -1618,9 +1668,24 @@ private fun ControlLayoutInfo(
 
                     .padding(bottom = 12.dp),
 
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
 
             ) {
+                val shareContext = androidx.compose.ui.platform.LocalContext.current
+                ScalingActionButton(
+                    modifier = Modifier.weight(1f, fill = false),
+                    onClick = {
+                        val encoded = com.movtery.zalithlauncher.game.control.ControlPresetShare.encodeFile(data.file)
+                        encoded.onSuccess { code ->
+                            com.movtery.zalithlauncher.utils.copyText("Cubiq Control Code", code, shareContext)
+                            android.widget.Toast.makeText(shareContext, "Share code copied!", android.widget.Toast.LENGTH_SHORT).show()
+                        }.onFailure {
+                            android.widget.Toast.makeText(shareContext, "Failed to encode layout", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                ) {
+                    MarqueeText(text = "Copy Code")
+                }
 
                 ScalingActionButton(
 

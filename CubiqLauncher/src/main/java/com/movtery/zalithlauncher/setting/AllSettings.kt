@@ -74,6 +74,8 @@ import com.movtery.zalithlauncher.setting.enums.MirrorSourceType
 
 import com.movtery.zalithlauncher.setting.enums.MouseControlMode
 
+import com.movtery.zalithlauncher.setting.enums.PowerProfile
+
 import com.movtery.zalithlauncher.setting.enums.ResolutionRule
 
 import com.movtery.zalithlauncher.ui.control.HotbarRule
@@ -495,12 +497,14 @@ object AllSettings : SettingsRegistry() {
 
 
     /**
-
      * 虚拟鼠标控制模式
-
      */
+    val mouseControlMode = enumSetting("mouseControlMode", MouseControlMode.SLIDE)
 
-    val mouseControlMode = enumSetting("mouseControlMode", MouseControlMode.CLICK)
+    /**
+     * Cubiq Edition (Horizon) 虚拟鼠标控制模式 (默认滑动模式)
+     */
+    val horizonMouseControlMode = enumSetting("horizonMouseControlMode", MouseControlMode.SLIDE)
 
 
 
@@ -545,7 +549,7 @@ object AllSettings : SettingsRegistry() {
 
      */
 
-    val sdlAutoShowIme = boolSetting("sdlAutoShowIme", true)
+    val sdlAutoShowIme = boolSetting("sdlAutoShowIme", false)
 
 
 
@@ -741,10 +745,16 @@ object AllSettings : SettingsRegistry() {
 
     /** Show real-time recording timer counter on HUD */
     val hudShowRecordTimer = boolSetting("hudShowRecordTimer", true)
+
+    /** Record only the game window/surface without on-screen controls, HUD, or Android screen-capture popup */
+    val hudRecordGameOnly = boolSetting("hudRecordGameOnly", true)
     val recordResolution = stringSetting("recordResolution", "1080p")
     val recordFps = intSetting("recordFps", 60, 15..120)
     val recordBitrate = intSetting("recordBitrate", 8, 2..50)
     val recordAudioSource = stringSetting("recordAudioSource", "both")
+
+    /** Enable in-game microphone capture for Minecraft voice chat mods */
+    val inGameMicEnabled = boolSetting("inGameMicEnabled", false)
 
 
 
@@ -1286,22 +1296,19 @@ object AllSettings : SettingsRegistry() {
 
 
     /**
-
-     * Cubiq Launcher custom font style ("minecraft", "sans", "system", "custom")
-
+     * Cubiq Launcher custom font style ("manrope", "minecraft", "plus_jakarta", "outfit", "space_grotesk", "jetbrains_mono", "sans", "serif", "system", "custom")
      */
-
-    val launcherFont = stringSetting("launcherFont", "minecraft")
-
-
+    val launcherFont = stringSetting("launcherFont", "manrope")
 
     /**
-
      * Custom font file path
-
      */
-
     val customFontPath = stringSetting("customFontPath", "")
+
+    /**
+     * Play authentic Minecraft click sound on UI interactions across the launcher
+     */
+    val launcherClickSound = boolSetting("launcherClickSound", false)
 
 
 
@@ -1332,12 +1339,9 @@ object AllSettings : SettingsRegistry() {
 
 
     /**
-
-     * Launcher Orientation Lock ("unspecified", "portrait", "landscape")
-
+     * Launcher Orientation Lock ("landscape", "portrait", "unspecified")
      */
-
-    val launcherOrientationLock = stringSetting("launcherOrientationLock", "unspecified")
+    val launcherOrientationLock = stringSetting("launcherOrientationLock", "landscape")
 
 
 
@@ -1385,6 +1389,46 @@ object AllSettings : SettingsRegistry() {
     val zl1HotbarWidth = intSetting("zl1HotbarWidth", 0, 0..8192)
     @JvmField
     val zl1HotbarHeight = intSetting("zl1HotbarHeight", 0, 0..8192)
+
+    /**
+     * 首次启动自动硬件配置标志
+     */
+    val hasRunAutoProfiler = boolSetting("hasRunAutoProfiler", false)
+
+    /**
+     * 外接手柄或鼠标操作时自动隐藏触控按钮
+     */
+    val autoHideTouchOnExternalInput = boolSetting("autoHideTouchOnExternalInput", true)
+
+    /**
+     * 触控按钮与快捷轮盘触觉反馈
+     */
+    val touchControlsHaptics = boolSetting("touchControlsHaptics", true)
+
+    /**
+     * 快捷轮盘自定义动作配置 (JSON)
+     */
+    val radialWheelActions = stringSetting("radialWheelActions", "")
+
+    /**
+     * 性能与功耗预设模式
+     */
+    val powerProfile = enumSetting("powerProfile", PowerProfile.BALANCED)
+
+    /**
+     * 在悬浮球显示设备温度与电量状态
+     */
+    val showThermalHud = boolSetting("showThermalHud", true)
+
+    /**
+     * 主页 Hero 背景主题 ("auto" 或特定版本艺术图 ID)
+     */
+    val homeHeroTheme = stringSetting("homeHeroTheme", "auto")
+
+    /**
+     * Cubiq 社交账号会话 (JSON)
+     */
+    val cubiqSocialSessionJson = stringSetting("cubiqSocialSessionJson", "")
 
     @JvmStatic fun getButtonAllCaps() = buttonAllCaps
     @JvmStatic fun getButtonSnapping() = buttonSnapping

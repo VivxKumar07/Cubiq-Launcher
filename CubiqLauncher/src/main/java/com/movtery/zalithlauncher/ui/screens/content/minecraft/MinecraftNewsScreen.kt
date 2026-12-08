@@ -14,21 +14,33 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,6 +64,7 @@ import com.movtery.zalithlauncher.game.versioninfo.OfficialNewsItem
 import com.movtery.zalithlauncher.ui.components.MinecraftButton
 import com.movtery.zalithlauncher.ui.components.MinecraftButtonStyle
 import com.movtery.zalithlauncher.ui.components.verticalScrollWithBar
+import com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager
 import com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily
 
 @Composable
@@ -92,7 +105,71 @@ fun MinecraftNewsScreen(
     }
 
     val displayNews = if (liveNews.isNotEmpty()) liveNews else fallbackNews
-    val scrollState = rememberScrollState()
+    val gridState = rememberLazyGridState()
+    val customColors = CubiqCustomizationManager.state.resolveColors()
+    val accent = customColors.accent
+    var selectedReleaseForDetail by remember { mutableStateOf<CubiqReleaseItem?>(null) }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 1) {
+            CubiqGitHubManager.fetchReleases(force = true)
+        }
+    }
+
+    selectedReleaseForDetail?.let { rel ->
+        AlertDialog(
+            onDismissRequest = { selectedReleaseForDetail = null },
+            containerColor = Color(0xFF1A1A1D),
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = rel.tagName.uppercase(),
+                        color = accent,
+                        fontFamily = MinecraftFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp
+                    )
+                    Text(
+                        text = rel.title,
+                        color = Color.White,
+                        fontFamily = MinecraftFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(260.dp)
+                        .verticalScrollWithBar(rememberScrollState())
+                ) {
+                    Text(
+                        text = rel.body.ifBlank { "No changelog provided." },
+                        color = Color(0xFFE0E0E0),
+                        fontFamily = MinecraftFontFamily,
+                        fontSize = 11.5.sp,
+                        lineHeight = 17.sp
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val url = rel.htmlUrl.ifBlank { "https://github.com/VivxKumar07/Cubiq-Launcher/releases" }
+                    selectedReleaseForDetail = null
+                    onOpenLink(url)
+                }) {
+                    Text("OPEN ON GITHUB", color = accent, fontFamily = MinecraftFontFamily, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { selectedReleaseForDetail = null }) {
+                    Text("CLOSE", color = Color(0xFFAAAAAA), fontFamily = MinecraftFontFamily)
+                }
+            }
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -117,9 +194,9 @@ fun MinecraftNewsScreen(
                     modifier = Modifier
                         .height(34.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(if (selectedTab == 0) Color(0xFF2E6930) else Color(0xFF222428))
+                        .background(if (selectedTab == 0) accent.copy(alpha = 0.24f) else Color(0xFF222428))
                         .border(
-                            BorderStroke(1.dp, if (selectedTab == 0) Color(0xFF55FF55) else Color(0xFF3A3A3E)),
+                            BorderStroke(1.dp, if (selectedTab == 0) accent else Color(0xFF3A3A3E)),
                             RoundedCornerShape(3.dp)
                         )
                         .clickable {
@@ -143,17 +220,15 @@ fun MinecraftNewsScreen(
                     modifier = Modifier
                         .height(34.dp)
                         .clip(RoundedCornerShape(3.dp))
-                        .background(if (selectedTab == 1) Color(0xFF1D4ED8) else Color(0xFF222428))
+                        .background(if (selectedTab == 1) accent.copy(alpha = 0.24f) else Color(0xFF222428))
                         .border(
-                            BorderStroke(1.dp, if (selectedTab == 1) Color(0xFF60A5FA) else Color(0xFF3A3A3E)),
+                            BorderStroke(1.dp, if (selectedTab == 1) accent else Color(0xFF3A3A3E)),
                             RoundedCornerShape(3.dp)
                         )
                         .clickable {
                             com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
                             selectedTab = 1
-                            if (cubiqReleases.isEmpty()) {
-                                CubiqGitHubManager.fetchReleases()
-                            }
+                            CubiqGitHubManager.fetchReleases(force = true)
                         }
                         .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center
@@ -172,101 +247,84 @@ fun MinecraftNewsScreen(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(RoundedCornerShape(4.dp))
-                                    .background(Color(0xFF55FF55))
+                                    .background(accent)
                             )
                         }
+                    }
+                }
+
+                if (selectedTab == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    Box(
+                        modifier = Modifier
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(Color(0xFF222428))
+                            .border(BorderStroke(1.dp, Color(0xFF3A3A3E)), RoundedCornerShape(3.dp))
+                            .clickable(enabled = !isGitHubLoading) {
+                                com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                                CubiqGitHubManager.fetchReleases(force = true)
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isGitHubLoading) "SYNCING..." else "REFRESH",
+                            color = accent,
+                            fontFamily = MinecraftFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 10.sp
+                        )
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            // Scrollable News Content Area with Vertical Slider
-            Column(
+            // Lazy News Grid (composes only visible cards instead of everything at once)
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(if (isLandscape) 2 else 1),
+                state = gridState,
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScrollWithBar(scrollState),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (selectedTab == 0) {
-                    // Minecraft Official News List
-                    if (isLandscape) {
-                        // 2-Column Responsive Layout in Landscape
-                        val chunked = displayNews.chunked(2)
-                        for (rowItems in chunked) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                for (item in rowItems) {
-                                    Box(modifier = Modifier.weight(1f)) {
-                                        NewsArticleCard(
-                                            news = item,
-                                            isLandscape = true,
-                                            onClick = { onOpenLink(item.readMoreUrl) }
-                                        )
-                                    }
-                                }
-                                if (rowItems.size == 1) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
-                    } else {
-                        // 1-Column Portrait Layout
-                        displayNews.forEach { item ->
-                            NewsArticleCard(
-                                news = item,
-                                isLandscape = false,
-                                onClick = { onOpenLink(item.readMoreUrl) }
-                            )
-                        }
+                    items(displayNews, key = { "${it.title}:${it.readMoreUrl}" }) { item ->
+                        NewsArticleCard(
+                            news = item,
+                            isLandscape = isLandscape,
+                            onClick = { onOpenLink(item.readMoreUrl) }
+                        )
                     }
                 } else {
-                    // Cubiq GitHub News & Announcements
                     if (cubiqReleases.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 40.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (isGitHubLoading) "Fetching announcements from GitHub..." else "No announcements found. Check back later!",
-                                color = Color(0xFF888888),
-                                fontFamily = MinecraftFontFamily,
-                                fontSize = 12.sp
-                            )
-                        }
-                    } else {
-                        if (isLandscape) {
-                            val chunkedReleases = cubiqReleases.chunked(2)
-                            for (rowItems in chunkedReleases) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    for (release in rowItems) {
-                                        Box(modifier = Modifier.weight(1f)) {
-                                            CubiqReleaseCard(
-                                                release = release,
-                                                onClick = { onOpenLink(release.downloadUrl ?: release.htmlUrl) }
-                                            )
-                                        }
-                                    }
-                                    if (rowItems.size == 1) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        } else {
-                            cubiqReleases.forEach { release ->
-                                CubiqReleaseCard(
-                                    release = release,
-                                    onClick = { onOpenLink(release.downloadUrl ?: release.htmlUrl) }
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 40.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (isGitHubLoading) "Fetching announcements from GitHub..." else "No announcements found. Check back later!",
+                                    color = Color(0xFF888888),
+                                    fontFamily = MinecraftFontFamily,
+                                    fontSize = 12.sp
                                 )
                             }
+                        }
+                    } else {
+                        items(cubiqReleases, key = { it.tagName.ifBlank { it.title } }) { release ->
+                            CubiqReleaseCard(
+                                release = release,
+                                accent = accent,
+                                onReadMore = { selectedReleaseForDetail = release },
+                                onClick = { onOpenLink(release.htmlUrl.ifBlank { "https://github.com/VivxKumar07/Cubiq-Launcher/releases" }) }
+                            )
                         }
                     }
                 }
@@ -284,6 +342,7 @@ private fun NewsArticleCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .fillMaxHeight()
             .clip(RoundedCornerShape(4.dp))
             .background(Color(0xFF1E1E20))
             .border(BorderStroke(1.dp, Color(0xFF333333)), RoundedCornerShape(4.dp))
@@ -312,18 +371,19 @@ private fun NewsArticleCard(
             )
         }
 
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().weight(1f, fill = false).padding(12.dp)) {
+            val badgeAccent = CubiqCustomizationManager.state.resolveColors().accent
             // Category Badge
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(2.dp))
-                    .background(Color(0xFF283824))
-                    .border(BorderStroke(1.dp, Color(0xFF3C8527)), RoundedCornerShape(2.dp))
+                    .background(badgeAccent.copy(alpha = 0.16f))
+                    .border(BorderStroke(1.dp, badgeAccent.copy(alpha = 0.55f)), RoundedCornerShape(2.dp))
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
                     text = news.category.uppercase(),
-                    color = Color(0xFF55FF55),
+                    color = badgeAccent,
                     fontFamily = MinecraftFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 9.5.sp
@@ -344,6 +404,7 @@ private fun NewsArticleCard(
                 overflow = TextOverflow.Ellipsis
             )
 
+            Spacer(modifier = Modifier.weight(1f))
             Spacer(modifier = Modifier.height(10.dp))
 
             // Read More Button
@@ -363,14 +424,21 @@ private fun NewsArticleCard(
 @Composable
 private fun CubiqReleaseCard(
     release: CubiqReleaseItem,
+    accent: Color,
+    onReadMore: () -> Unit,
     onClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .fillMaxHeight()
             .clip(RoundedCornerShape(4.dp))
             .background(Color(0xFF1E1E20))
             .border(BorderStroke(1.dp, Color(0xFF383838)), RoundedCornerShape(4.dp))
+            .clickable {
+                com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                onReadMore()
+            }
             .padding(14.dp)
     ) {
         Row(
@@ -382,13 +450,13 @@ private fun CubiqReleaseCard(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(2.dp))
-                    .background(Color(0xFF1E3A5F))
-                    .border(BorderStroke(1.dp, Color(0xFF3B82F6)), RoundedCornerShape(2.dp))
+                    .background(accent.copy(alpha = 0.18f))
+                    .border(BorderStroke(1.dp, accent.copy(alpha = 0.6f)), RoundedCornerShape(2.dp))
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
                     text = release.tagName.uppercase(),
-                    color = Color(0xFF93C5FD),
+                    color = accent,
                     fontFamily = MinecraftFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.sp
@@ -421,26 +489,41 @@ private fun CubiqReleaseCard(
 
         // Changelog preview
         Text(
-            text = release.body.take(280) + if (release.body.length > 280) "..." else "",
+            text = release.body.ifBlank { "No changelog provided." },
             color = Color(0xFFCCCCCC),
             fontFamily = MinecraftFontFamily,
             fontSize = 10.5.sp,
             lineHeight = 15.sp,
-            maxLines = 4,
+            maxLines = 7,
             overflow = TextOverflow.Ellipsis
         )
 
+        Spacer(modifier = Modifier.weight(1f))
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Action Button
-        MinecraftButton(
-            onClick = onClick,
-            style = MinecraftButtonStyle.GREEN,
-            text = "VIEW ON GITHUB / DOWNLOAD",
-            fontSize = 10.5.sp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp)
-        )
+        // Action Buttons
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MinecraftButton(
+                onClick = onReadMore,
+                style = MinecraftButtonStyle.DARK,
+                text = "READ FULL",
+                fontSize = 10.sp,
+                modifier = Modifier
+                    .weight(0.9f)
+                    .height(34.dp)
+            )
+            MinecraftButton(
+                onClick = onClick,
+                style = MinecraftButtonStyle.GREEN,
+                text = "GITHUB / APK",
+                fontSize = 10.sp,
+                modifier = Modifier
+                    .weight(1.1f)
+                    .height(34.dp)
+            )
+        }
     }
 }

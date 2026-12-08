@@ -86,11 +86,10 @@ class FileManagerActivity : ComponentActivity() {
         enableEdgeToEdge()
         loadAllSettings(this, true)
         val savedOrientation = com.movtery.zalithlauncher.setting.AllSettings.launcherOrientationLock.getValue()
-        val isLandscapeExtra = intent.getBooleanExtra(com.movtery.zalithlauncher.filemanager.FileManagerLauncher.EXTRA_IS_LANDSCAPE, false)
-        if (savedOrientation == "landscape" || (savedOrientation == "unspecified" && isLandscapeExtra)) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        } else if (savedOrientation == "portrait") {
+        if (savedOrientation == "portrait") {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
         initializeFromIntent()
 
@@ -115,11 +114,10 @@ class FileManagerActivity : ComponentActivity() {
         setIntent(intent)
         loadAllSettings(this, true)
         val savedOrientation = com.movtery.zalithlauncher.setting.AllSettings.launcherOrientationLock.getValue()
-        val isLandscapeExtra = intent.getBooleanExtra(com.movtery.zalithlauncher.filemanager.FileManagerLauncher.EXTRA_IS_LANDSCAPE, false)
-        if (savedOrientation == "landscape" || (savedOrientation == "unspecified" && isLandscapeExtra)) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        } else if (savedOrientation == "portrait") {
+        if (savedOrientation == "portrait") {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
         }
         initializeFromIntent()
     }

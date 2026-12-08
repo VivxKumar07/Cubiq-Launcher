@@ -182,6 +182,18 @@ internal fun JoystickWidgetRenderer(
             (joystickStyle?.name?.contains("pocket edition", ignoreCase = true) == true)
 
     if (visible && !data.isTemporarilyHidden) {
+        if (!isEditMode && eventHandler != null) {
+            LaunchedEffect(data.currentDirection, data.canLock, data.isLocked, data.activePointer) {
+                if (data.canLock &&
+                    data.currentDirection == com.movtery.layer_controller.data.JoystickDirection.North &&
+                    !data.isLocked &&
+                    data.activePointer != null
+                ) {
+                    kotlinx.coroutines.delay(1200L)
+                    data.activateHoldLock(eventHandler)
+                }
+            }
+        }
         Box(
             modifier = Modifier
                 .onSizeChanged { size ->
@@ -485,7 +497,7 @@ fun JoystickStyleWidget(
 
         internalCanLock =
             direction == JoystickDirection.North &&
-            lastDragPosition.y < -lockThresholdPx
+            (lastDragPosition.y < (centerPoint.y - backgroundSizePx * 0.42f) || lastDragPosition.y < -lockThresholdPx)
     }
 
     val currentBackgroundColor = remember(theme.backgroundColor, theme.alpha) {

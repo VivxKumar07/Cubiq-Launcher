@@ -46,6 +46,16 @@ class Zl1GyroControl(context: Context) : SensorEventListener, GrabListener {
     private var storedY = 0f
     var onDeltaListener: ((deltaX: Float, deltaY: Float) -> Unit)? = null
     private var forceAlwaysHandle: Boolean = false
+    @Volatile
+    private var uiAllowsGyro: Boolean = true
+
+    fun setActiveFromUi(active: Boolean) {
+        uiAllowsGyro = active
+        if (active && !shouldHandleEvents) {
+            warmup = ROTATION_VECTOR_WARMUP_PERIOD
+        }
+        shouldHandleEvents = forceAlwaysHandle || active
+    }
 
     init {
         updateOrientation()
@@ -56,13 +66,15 @@ class Zl1GyroControl(context: Context) : SensorEventListener, GrabListener {
         val gyroSensor = sensor ?: return
         forceAlwaysHandle = alwaysHandle
         warmup = ROTATION_VECTOR_WARMUP_PERIOD
+        val requestedUs = 1_000 * AllSettings.gyroscopeSampleRate.getValue().coerceIn(5, 50)
+        val delay = if (requestedUs in 14_000..22_000) SensorManager.SENSOR_DELAY_GAME else requestedUs
         sensorManager.registerListener(
             this,
             gyroSensor,
-            1_000 * AllSettings.gyroscopeSampleRate.getValue()
+            delay
         )
         correctionListener.enable()
-        shouldHandleEvents = alwaysHandle || try { CallbackBridge.isGrabbing() } catch (_: Throwable) { false }
+        shouldHandleEvents = alwaysHandle || uiAllowsGyro || try { CallbackBridge.isGrabbing() } catch (_: Throwable) { false }
         try { CallbackBridge.addGrabListener(this) } catch (_: Throwable) {}
     }
 
@@ -78,7 +90,9 @@ class Zl1GyroControl(context: Context) : SensorEventListener, GrabListener {
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        if (!shouldHandleEvents || (!forceAlwaysHandle && !try { CallbackBridge.isGrabbing() } catch (_: Throwable) { false })) return
+        val isGrabbingNow = try { CallbackBridge.isGrabbing() } catch (_: Throwable) { false }
+        if (!shouldHandleEvents && !forceAlwaysHandle && !(uiAllowsGyro && isGrabbingNow)) return
+        if (!uiAllowsGyro && !forceAlwaysHandle) return
 
         if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
             if (lastGyroTimestamp == 0L) {
@@ -103,6 +117,7 @@ class Zl1GyroControl(context: Context) : SensorEventListener, GrabListener {
             SensorManager.getAngleChange(angleDifference, currentRotation, previousRotation)
         }
         damperValue(angleDifference)
+        applyInversion()
         val sensitivity = AllSettings.gyroscopeSensitivity.getValue()
         storedX += xAverage * 10 * sensitivity
         storedY += yAverage * 10 * sensitivity
@@ -119,26 +134,32 @@ class Zl1GyroControl(context: Context) : SensorEventListener, GrabListener {
             storedY = 0f
             updatePosition = true
         } else {
-            if (absX > SINGLE_AXIS_LOW_PASS_THRESHOLD) {
+            val emitX = if (swapXY) absY else absX
+            val emitY = if (swapXY) absX else absY
+            if (emitX > SINGLE_AXIS_LOW_PASS_THRESHOLD) {
                 deltaX = -(if (swapXY) storedY else storedX) * xFactor
-                storedX = 0f
+                if (swapXY) storedY = 0f else storedX = 0f
                 updatePosition = true
             }
-            if (absY > SINGLE_AXIS_LOW_PASS_THRESHOLD) {
+            if (emitY > SINGLE_AXIS_LOW_PASS_THRESHOLD) {
                 deltaY = (if (swapXY) storedX else storedY) * yFactor
-                storedY = 0f
+                if (swapXY) storedX = 0f else storedY = 0f
                 updatePosition = true
             }
         }
 
         if (updatePosition) {
-            onDeltaListener?.invoke(deltaX, deltaY)
-            try {
-                if (forceAlwaysHandle || CallbackBridge.isGrabbing()) {
-                    // In-game aim: smooth relative camera rotation
-                    CallbackBridge.sendCursorDelta(deltaX, deltaY)
-                }
-            } catch (ignored: Throwable) {}
+            val listener = onDeltaListener
+            if (listener != null) {
+                listener.invoke(deltaX, deltaY)
+            } else {
+                try {
+                    if (forceAlwaysHandle || uiAllowsGyro || CallbackBridge.isGrabbing()) {
+                        // In-game aim: smooth relative camera rotation
+                        CallbackBridge.sendCursorDelta(deltaX, deltaY)
+                    }
+                } catch (ignored: Throwable) {}
+            }
         }
     }
 
@@ -174,17 +195,17 @@ class Zl1GyroControl(context: Context) : SensorEventListener, GrabListener {
 
     override fun onGrabState(isGrabbing: Boolean) {
         warmup = ROTATION_VECTOR_WARMUP_PERIOD
-        shouldHandleEvents = forceAlwaysHandle || isGrabbing
+        shouldHandleEvents = forceAlwaysHandle || uiAllowsGyro || isGrabbing
     }
 
     private fun damperValue(newAngleDifference: FloatArray) {
         historyIndex++
         if (historyIndex >= angleBuffer.size) historyIndex = 0
 
-        xTotal -= angleBuffer[historyIndex][1]
+        xTotal -= (angleBuffer[historyIndex][1] + angleBuffer[historyIndex][0] * 0.75f)
         yTotal -= angleBuffer[historyIndex][2]
         System.arraycopy(newAngleDifference, 0, angleBuffer[historyIndex], 0, 3)
-        xTotal += angleBuffer[historyIndex][1]
+        xTotal += (angleBuffer[historyIndex][1] + angleBuffer[historyIndex][0] * 0.75f)
         yTotal += angleBuffer[historyIndex][2]
         xAverage = xTotal / angleBuffer.size
         yAverage = yTotal / angleBuffer.size
@@ -235,9 +256,16 @@ class Zl1GyroControl(context: Context) : SensorEventListener, GrabListener {
         }
     }
 
-    private companion object {
-        const val SINGLE_AXIS_LOW_PASS_THRESHOLD = 0.08f
-        const val MULTI_AXIS_LOW_PASS_THRESHOLD = 0.12f
-        const val ROTATION_VECTOR_WARMUP_PERIOD = 2
+    companion object {
+        private const val SINGLE_AXIS_LOW_PASS_THRESHOLD = 0.08f
+        private const val MULTI_AXIS_LOW_PASS_THRESHOLD = 0.12f
+        private const val ROTATION_VECTOR_WARMUP_PERIOD = 2
+
+        fun isAnyGyroSupported(context: Context): Boolean {
+            val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return false
+            return sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR) != null ||
+                sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR) != null ||
+                sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null
+        }
     }
 }

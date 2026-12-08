@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.movtery.zalithlauncher.R
+import com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager
 import com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily
 
 /**
@@ -48,6 +49,7 @@ fun HorizonHomeBanner(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val accent = CubiqCustomizationManager.state.resolveColors().accent
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
@@ -100,21 +102,22 @@ fun HorizonHomeBanner(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Horizon Sunset Logo
+                // Cubiq Edition Logo
                 Image(
-                    painter = painterResource(R.drawable.ic_horizon_logo),
-                    contentDescription = "Horizon Logo",
+                    painter = painterResource(R.drawable.ic_cubiq_edition_logo),
+                    contentDescription = "Cubiq Edition Logo",
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(7.dp))
                 )
 
                 Column(
@@ -126,29 +129,30 @@ fun HorizonHomeBanner(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Getting low FPS? Try Minecraft Rust Edition",
+                            text = "Getting low FPS? Try Minecraft Cubiq Edition",
+                            modifier = Modifier.weight(1f, fill = false),
                             color = Color.White,
                             fontFamily = MinecraftFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            maxLines = 2,
-                            lineHeight = 16.sp
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
 
-                        // Green "NEW" Badge
+                        // Themed "NEW" Badge
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(Color(0xFF1B3D1B))
+                                .background(accent.copy(alpha = 0.16f))
                                 .border(
-                                    BorderStroke(1.dp, Color(0xFF388E3C)),
+                                    BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
                                     RoundedCornerShape(3.dp)
                                 )
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = "NEW",
-                                color = Color(0xFF55FF55),
+                                color = accent,
                                 fontFamily = MinecraftFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp
@@ -169,7 +173,7 @@ fun HorizonHomeBanner(
             ) {
                 Text(
                     text = ">",
-                    color = Color(0xFF55FF55),
+                    color = accent,
                     fontFamily = MinecraftFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
@@ -190,6 +194,7 @@ fun HorizonInstallationsBanner(
     modifier: Modifier = Modifier,
     isLandscape: Boolean = false
 ) {
+    val accent = CubiqCustomizationManager.state.resolveColors().accent
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -252,13 +257,13 @@ fun HorizonInstallationsBanner(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                // Circular Horizon Logo
+                // Rounded-square Cubiq Edition Logo
                 Image(
-                    painter = painterResource(R.drawable.ic_horizon_logo),
-                    contentDescription = "Horizon Logo",
+                    painter = painterResource(R.drawable.ic_cubiq_edition_logo),
+                    contentDescription = "Cubiq Edition Logo",
                     modifier = Modifier
                         .size(42.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(8.dp))
                 )
 
                 Column(
@@ -270,7 +275,7 @@ fun HorizonInstallationsBanner(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Horizon",
+                            text = "Cubiq Edition",
                             color = Color.White,
                             fontFamily = MinecraftFontFamily,
                             fontWeight = FontWeight.Bold,
@@ -280,16 +285,16 @@ fun HorizonInstallationsBanner(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(3.dp))
-                                .background(Color(0xFF1B3D1B))
+                                .background(accent.copy(alpha = 0.16f))
                                 .border(
-                                    BorderStroke(1.dp, Color(0xFF388E3C)),
+                                    BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
                                     RoundedCornerShape(3.dp)
                                 )
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = "NEW",
-                                color = Color(0xFF55FF55),
+                                color = accent,
                                 fontFamily = MinecraftFontFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 9.sp
@@ -298,7 +303,7 @@ fun HorizonInstallationsBanner(
                     }
 
                     Text(
-                        text = "Minecraft 26.3, rewritten from scratch in Rust.",
+                        text = "Minecraft 26.3, native high-FPS Cubiq Edition engine.",
                         color = Color(0xFFCCCCCC),
                         fontFamily = MinecraftFontFamily,
                         fontSize = if (isLandscape) 11.5.sp else 11.sp,
@@ -306,7 +311,7 @@ fun HorizonInstallationsBanner(
                         lineHeight = if (isLandscape) 17.sp else 16.sp
                     )
 
-                    // Powered by Rust pill
+                    // Native Engine pill
                     Box(
                         modifier = Modifier
                             .padding(top = 2.dp)
@@ -316,8 +321,8 @@ fun HorizonInstallationsBanner(
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "Powered by Rust",
-                            color = Color(0xFFE89A58),
+                            text = "Native High-FPS Engine",
+                            color = Color(0xFF4DEEEA),
                             fontFamily = MinecraftFontFamily,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold
@@ -339,7 +344,7 @@ fun HorizonInstallationsBanner(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = if (isLandscape) "Try Minecraft Rust now →" else "Try now →",
+                    text = if (isLandscape) "Try Cubiq Edition now →" else "Try now →",
                     color = Color.White,
                     fontFamily = MinecraftFontFamily,
                     fontWeight = FontWeight.Bold,

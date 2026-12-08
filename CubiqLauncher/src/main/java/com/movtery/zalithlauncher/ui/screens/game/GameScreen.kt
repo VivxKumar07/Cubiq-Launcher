@@ -479,12 +479,16 @@ private class GameViewModel(
 
 
 
+    /** 触控按钮按下时的触觉反馈回调 */
+    var onTouchButtonPressed: (() -> Unit)? = null
+
+    /** 游戏内强制显示虚拟鼠标 */
+    var forceVirtualMouse by mutableStateOf(false)
+
     /** 控制布局控件点击事件处理器 */
-
     val eventHandler = EventHandler { event, pressed ->
-
+        if (pressed) onTouchButtonPressed?.invoke()
         onKeyEvent(event, pressed)
-
     }
 
 
@@ -536,25 +540,24 @@ private class GameViewModel(
                     onLongScrollDownCancel = { mouseScrollDownEvent.cancel() },
 
                     onSwitchMouse = {
-
-                        val currentHidden = AllSettings.hideMouse.getValue()
-
-                        if (currentHidden) {
-
-                            val layoutName = currentControlFile?.name ?: ""
-
-                            val isTargetLayout = layoutName.contains("zalith_1", ignoreCase = true)
-
-                            if (isTargetLayout) {
-
-                                AllSettings.mouseControlMode.save(com.movtery.zalithlauncher.setting.enums.MouseControlMode.SLIDE)
-
+                        if (ZLBridgeStates.cursorMode.value == CURSOR_DISABLED) {
+                            val next = !forceVirtualMouse
+                            forceVirtualMouse = next
+                            if (next) {
+                                AllSettings.hideMouse.save(false)
                             }
-
+                        } else {
+                            forceVirtualMouse = false
+                            val currentHidden = AllSettings.hideMouse.getValue()
+                            if (currentHidden) {
+                                val layoutName = currentControlFile?.name ?: ""
+                                val isTargetLayout = layoutName.contains("zalith_1", ignoreCase = true)
+                                if (isTargetLayout) {
+                                    AllSettings.mouseControlMode.save(com.movtery.zalithlauncher.setting.enums.MouseControlMode.SLIDE)
+                                }
+                            }
+                            AllSettings.hideMouse.save(!currentHidden)
                         }
-
-                        AllSettings.hideMouse.save(!currentHidden)
-
                     }
 
                 )
@@ -1216,6 +1219,8 @@ fun GameScreen(
 
 
 
+    var showRadialWheel by remember { mutableStateOf(false) }
+
     BoxWithConstraints(
 
         modifier = Modifier.fillMaxSize()
@@ -1296,6 +1301,7 @@ fun GameScreen(
                     isTouchProxyEnabled = isTouchProxyEnabled,
                     modifier = Modifier.fillMaxSize(),
                     cursorMode = cursorMode,
+                    forceVirtualMouse = viewModel.forceVirtualMouse,
                     screenSize = screenSize,
                     onInputAreaRectUpdated = onInputAreaRectUpdated,
                     textInputMode = textInputMode,
@@ -1311,13 +1317,30 @@ fun GameScreen(
                 )
             }
 
+            val localView = androidx.compose.ui.platform.LocalView.current
+            DisposableEffect(localView) {
+                viewModel.onTouchButtonPressed = {
+                    if (AllSettings.touchControlsHaptics.state) {
+                        localView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                    }
+                }
+                onDispose {
+                    viewModel.onTouchButtonPressed = null
+                }
+            }
+
+            val hideTouchForExternalInput = AllSettings.autoHideTouchOnExternalInput.state &&
+                    (com.movtery.zalithlauncher.utils.device.PhysicalMouseChecker.hasAnyExternalInput ||
+                            viewModel.controlLayerHideState == HideLayerWhen.WhenGamepad ||
+                            viewModel.controlLayerHideState == HideLayerWhen.WhenMouse)
+
             //控制布局层 (Cubiq Native Controls)
             ControlBoxLayout(
                 modifier = Modifier.fillMaxSize(),
                 observedLayout = viewModel.observableLayout,
                 eventHandler = viewModel.eventHandler,
                 checkOccupiedPointers = { viewModel.occupiedPointers.contains(it) },
-                opacity = (AllSettings.controlsOpacity.state.toFloat() / 100f).coerceIn(0f, 1f),
+                opacity = if (hideTouchForExternalInput) 0f else (AllSettings.controlsOpacity.state.toFloat() / 100f).coerceIn(0f, 1f),
                 buttonScale = (AllSettings.controlsButtonScale.state.toFloat() / 100f).coerceIn(0.5f, 2.0f),
                 markPointerAsMoveOnly = { viewModel.moveOnlyPointers.add(it) },
                 onOccupiedPointer = { viewModel.occupiedPointers.add(it) },
@@ -1361,6 +1384,13 @@ fun GameScreen(
 
             )
 
+            if (AllSettings.hudScreenCaptureTools.state) {
+                com.movtery.zalithlauncher.ui.screens.game.elements.InGameCaptureHud(
+                    modifier = Modifier.fillMaxSize(),
+                    alpha = (AllSettings.controlsOpacity.state.toFloat() / 100f).coerceIn(0.25f, 0.9f)
+                )
+            }
+
         }
 
 
@@ -1371,16 +1401,22 @@ fun GameScreen(
 
         // Authentic ZL1 Gyroscope Mechanism (Game Rotation Vector + Orientation Matrix + Warmup + GrabListener)
         val isGyroscopeAvailable = remember(context) {
-            isGyroscopeAvailable(context = context)
+            Zl1GyroControl.isAnyGyroSupported(context) || isGyroscopeAvailable(context = context)
         }
-        androidx.compose.runtime.DisposableEffect(isGyroscopeAvailable, AllSettings.gyroscopeControl.state) {
-            val gyroControl = if (isGyroscopeAvailable && AllSettings.gyroscopeControl.state) {
-                Zl1GyroControl(context).apply { enable() }
+        val activeGyroControl = remember(context, isGyroscopeAvailable, AllSettings.gyroscopeControl.state) {
+            if (isGyroscopeAvailable && AllSettings.gyroscopeControl.state) {
+                Zl1GyroControl(context)
             } else null
-
+        }
+        androidx.compose.runtime.DisposableEffect(activeGyroControl) {
+            activeGyroControl?.enable()
             onDispose {
-                gyroControl?.disable()
+                activeGyroControl?.disable()
             }
+        }
+        LaunchedEffect(activeGyroControl, isGrabbing, viewModel.gameMenuState, viewModel.isEditingLayout) {
+            val allowGyro = isGrabbing && viewModel.gameMenuState != MenuState.SHOW && !viewModel.isEditingLayout
+            activeGyroControl?.setActiveFromUi(allowGyro)
         }
 
 
@@ -1448,6 +1484,8 @@ fun GameScreen(
             },
 
             onSendKeycode = { viewModel.sendKeycodeState = SendKeycodeState.ShowDialog },
+
+            onOpenRadialWheel = { showRadialWheel = true },
 
             onReplacementControl = { viewModel.replacementControlState = ReplacementControlState.Show },
 
@@ -1535,6 +1573,19 @@ fun GameScreen(
                 null
             }
 
+            val showThermalHud = AllSettings.showThermalHud.state
+            var thermalSnapshot by remember { mutableStateOf<com.movtery.zalithlauncher.utils.device.ThermalSnapshot?>(null) }
+            LaunchedEffect(showThermalHud) {
+                if (!showThermalHud) {
+                    thermalSnapshot = null
+                } else {
+                    while (true) {
+                        thermalSnapshot = com.movtery.zalithlauncher.utils.device.ThermalMonitor.read(context)
+                        kotlinx.coroutines.delay(5000L)
+                    }
+                }
+            }
+
             if (AllSettings.showMenuBall.state) {
                 val isPocket = AllSettings.controlLayout.state.contains("pocket", ignoreCase = true) ||
                         viewModel.currentControlFile?.name?.contains("pocket", ignoreCase = true) == true
@@ -1550,14 +1601,29 @@ fun GameScreen(
                     },
                     gameFps = gameFps,
                     showMemory = AllSettings.showMemory.state,
+                    thermalSnapshot = thermalSnapshot,
                     opened = viewModel.gameMenuState == MenuState.SHOW,
                     isPocketEdition = isPocket,
                     alpha = AllSettings.menuBallOpacity.state / 100f,
                     onClick = {
                         viewModel.switchMenu()
+                    },
+                    onLongClick = {
+                        showRadialWheel = true
                     }
                 )
             }
+
+            com.movtery.zalithlauncher.ui.screens.game.elements.RadialActionWheelOverlay(
+                visible = showRadialWheel && !viewModel.isEditingLayout,
+                onDismiss = { showRadialWheel = false },
+                onShowToast = { msg ->
+                    eventViewModel.sendToast(
+                        com.movtery.zalithlauncher.ui.androidText(msg),
+                        android.widget.Toast.LENGTH_SHORT
+                    )
+                }
+            )
 
             val isAnyMenuOpen = viewModel.gameMenuState == MenuState.SHOW ||
                     viewModel.isEditingLayout ||
@@ -2030,6 +2096,8 @@ private fun MouseControlLayout(
 
     cursorMode: Int,
 
+    forceVirtualMouse: Boolean = false,
+
     screenSize: IntSize,
 
     onInputAreaRectUpdated: (IntRect?) -> Unit,
@@ -2097,6 +2165,8 @@ private fun MouseControlLayout(
             screenSize = screenSize,
 
             cursorMode = cursorMode,
+
+            forceVirtualMouse = forceVirtualMouse,
 
             onTouch = onTouch,
 

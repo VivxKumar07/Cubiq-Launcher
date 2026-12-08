@@ -611,6 +611,14 @@ abstract class Launcher(
             map["DALVIK_JAVAVM"] = ZLBridge.getJavaVMPointer().toString()
             map["DALVIK_APPLICATION"] = ZLBridge.jObjectToString(GlobalContext.applicationContext)
             map["ALSOFT_DRIVERS"] = "opensl"
+            runCatching {
+                val alsoftConf = File(PathManager.DIR_CACHE, "alsoft.conf")
+                alsoftConf.parentFile?.mkdirs()
+                alsoftConf.writeText(
+                    "[general]\ndrivers = opensl\n[opensl]\ncapture = true\n"
+                )
+                map["ALSOFT_CONF"] = alsoftConf.absolutePath
+            }
 
             if (AllSettings.dumpShaders.getValue()) map["LIBGL_VGPU_DUMP"] = "1"
             if (AllSettings.zinkPreferSystemDriver.getValue()) map["POJAV_ZINK_PREFER_SYSTEM_DRIVER"] = "1"

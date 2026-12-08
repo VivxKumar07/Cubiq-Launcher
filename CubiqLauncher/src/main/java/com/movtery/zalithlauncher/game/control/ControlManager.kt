@@ -64,23 +64,27 @@ object ControlManager {
                 content.contains("mLayoutVersion")
     }
 
-    private fun resolveCustomLayoutName(file: java.io.File): String {
+    fun resolveCustomLayoutName(file: java.io.File): String {
         return runCatching {
             val content = file.readText()
             val jobj = org.json.JSONObject(content)
-            if (jobj.has("mControlInfoDataList")) {
-                val infoObj = jobj.getJSONObject("mControlInfoDataList")
-                if (infoObj.has("name")) infoObj.getString("name") else null
+            val extracted = if (jobj.has("mControlInfoDataList")) {
+                val infoObj = jobj.optJSONObject("mControlInfoDataList")
+                if (infoObj != null && infoObj.has("name")) infoObj.optString("name") else null
             } else if (jobj.has("name")) {
-                jobj.getString("name")
+                jobj.optString("name")
             } else if (jobj.has("layout_name")) {
-                jobj.getString("layout_name")
+                jobj.optString("layout_name")
             } else null
-        }.getOrNull()?.takeIf { it.isNotBlank() } ?: when (file.name) {
+            extracted?.trim()?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+        }.getOrNull() ?: when (file.name) {
             "zalith_1_layout.json" -> "Zalith Launcher 1 Controls"
             "zalith_2_layout.json" -> "Zalith Launcher 2 Controls"
             "pocket_edition_layout.json" -> "Pocket Edition Controls"
-            else -> file.nameWithoutExtension.replace("_", " ").replace("-", " ")
+            else -> {
+                val clean = file.nameWithoutExtension.replace("_", " ").replace("-", " ").trim()
+                if (clean.isBlank() || clean.equals("null", ignoreCase = true)) "Custom Controls" else clean
+            }
         }
     }
 
@@ -356,15 +360,51 @@ object ControlManager {
      */
     suspend fun importControl(
         inputStream: InputStream,
+        targetFileName: String? = null,
         onSerializationError: (Exception) -> Unit,
         catchedError: (Exception) -> Unit,
         onFinished: () -> Unit = {},
     ) = withContext(Dispatchers.IO) {
-        val file = getNewRandomFile()
+        val baseName = targetFileName?.substringBeforeLast(".")?.takeIf { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+        val file = if (baseName != null) {
+            val safeBase = baseName.trim().replace(Regex("[^a-zA-Z0-9_ -]"), "_").ifBlank { "custom_controls" }
+            var candidate = File(PathManager.DIR_CONTROL_LAYOUTS, "$safeBase.json")
+            var count = 1
+            while (candidate.exists()) {
+                candidate = File(PathManager.DIR_CONTROL_LAYOUTS, "${safeBase}_$count.json")
+                count++
+            }
+            candidate
+        } else {
+            getNewRandomFile()
+        }
         try {
             val jsonString = inputStream.use { it.readString() }
             if (isLegacyOrThirdPartyLayout(jsonString)) {
-                file.writeText(jsonString)
+                val cleanedJson = runCatching {
+                    val jobj = org.json.JSONObject(jsonString)
+                    val infoObj = if (jobj.has("mControlInfoDataList")) jobj.optJSONObject("mControlInfoDataList") else null
+                    val curName = infoObj?.optString("name")?.trim()
+                    if (infoObj != null && (curName == null || curName.isBlank() || curName.equals("null", ignoreCase = true))) {
+                        val friendlyName = baseName?.replace("_", " ")?.replace("-", " ")?.trim()
+                            ?: file.nameWithoutExtension.replace("_", " ").replace("-", " ").trim()
+                        infoObj.put("name", friendlyName)
+                        if (infoObj.optString("author").equals("null", ignoreCase = true)) {
+                            infoObj.put("author", "Custom")
+                        }
+                        if (infoObj.optString("desc").equals("null", ignoreCase = true)) {
+                            infoObj.put("desc", "")
+                        }
+                        if (infoObj.optString("version").equals("null", ignoreCase = true)) {
+                            infoObj.put("version", "1.0")
+                        }
+                        jobj.put("mControlInfoDataList", infoObj)
+                        jobj.toString(2)
+                    } else {
+                        jsonString
+                    }
+                }.getOrDefault(jsonString)
+                file.writeText(cleanedJson)
             } else {
                 try {
                     val layout = loadLayoutFromString(jsonString)

@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -149,6 +150,22 @@ fun ControlSettingsScreen(
                         }
                     )
 
+                    SwitchSettingsCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        position = CardPosition.Middle,
+                        unit = AllSettings.autoHideTouchOnExternalInput,
+                        title = "Auto-Hide Touch on Controller / Mouse",
+                        summary = "Automatically hide on-screen touch buttons when using a physical gamepad or mouse."
+                    )
+
+                    SwitchSettingsCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        position = CardPosition.Middle,
+                        unit = AllSettings.touchControlsHaptics,
+                        title = "Touch Controls & Wheel Haptics",
+                        summary = "Subtle vibration feedback when pressing on-screen buttons or selecting Radial Wheel slices."
+                    )
+
                     var operation by remember { mutableStateOf<PhysicalKeyOperation>(PhysicalKeyOperation.None) }
                     SettingsCard(
                         modifier = Modifier.fillMaxWidth(),
@@ -174,11 +191,85 @@ fun ControlSettingsScreen(
                         .offset { IntOffset(x = 0, y = yOffset.roundToPx()) }
                 ) {
                     val mouseSize = AllSettings.mouseSize.state
+                    val cursorContext = LocalContext.current
+                    val activeCursorPack = AllSettings.customCursorPack.state
+
+                    SettingsCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        position = CardPosition.Top
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Built-in Cursor Styles",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Choose a ready-made cursor style or upload your own image below.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                            androidx.compose.foundation.layout.FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                com.movtery.zalithlauncher.ui.control.mouse.CursorStylePreset.entries.forEach { preset ->
+                                    val isSelected = activeCursorPack == preset.id
+                                    androidx.compose.material3.Surface(
+                                        onClick = {
+                                            if (arrowPointerFile.exists()) {
+                                                FileUtils.deleteQuietly(arrowPointerFile)
+                                            }
+                                            AllSettings.customCursorPack.save(preset.id)
+                                            android.widget.Toast.makeText(
+                                                cursorContext,
+                                                "Cursor style: ${preset.id}",
+                                                android.widget.Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                        },
+                                        border = if (isSelected) {
+                                            androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                                        } else {
+                                            null
+                                        }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            androidx.compose.foundation.Image(
+                                                painter = painterResource(preset.arrowDrawableRes),
+                                                contentDescription = preset.id,
+                                                colorFilter = preset.toColorFilter(),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Text(
+                                                text = preset.id,
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     var arrowMouseOperation by remember { mutableStateOf<MousePointerOperation>(MousePointerOperation.None) }
                     MousePointerCard(
                         modifier = Modifier.fillMaxWidth(),
-                        position = CardPosition.Top,
+                        position = CardPosition.Middle,
                         title = stringResource(R.string.settings_control_mouse_pointer_arrow_title),
                         summary = stringResource(R.string.settings_control_mouse_pointer_arrow_summary),
                         mouseSize = mouseSize,
@@ -318,8 +409,7 @@ fun ControlSettingsScreen(
                         position = CardPosition.Top,
                         unit = AllSettings.hideMouse,
                         title = stringResource(R.string.settings_control_mouse_hide_title),
-                        summary = stringResource(R.string.settings_control_mouse_hide_summary),
-                        enabled = AllSettings.mouseControlMode.state == MouseControlMode.CLICK //仅点击模式下可更改设置
+                        summary = stringResource(R.string.settings_control_mouse_hide_summary)
                     )
 
                     SwitchSettingsCard(
@@ -561,10 +651,18 @@ fun ControlSettingsScreen(
 
                     SwitchSettingsCard(
                         modifier = Modifier.fillMaxWidth(),
-                        position = CardPosition.Bottom,
+                        position = CardPosition.Middle,
                         unit = AllSettings.hudShowRecordTimer,
                         title = "Show Recording Timer",
                         summary = "Display real-time elapsed timer indicator while screen recording is active"
+                    )
+
+                    SwitchSettingsCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        position = CardPosition.Bottom,
+                        unit = AllSettings.hudRecordGameOnly,
+                        title = "Don't Record On-Screen Controls & Overlays",
+                        summary = "Capture pure game footage only (like PC Minecraft) without controls, HUD, or Android's screen-share popup"
                     )
                 }
             }

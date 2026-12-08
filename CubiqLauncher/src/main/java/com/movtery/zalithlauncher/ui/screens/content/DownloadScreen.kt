@@ -282,20 +282,29 @@ private fun HorizontalTabMenu(
             val interactionSource = remember { MutableInteractionSource() }
             val isPressed by interactionSource.collectIsPressedAsState()
 
-            val outerBorder = if (isSelected) Color(0xFF1B4E12) else Color(0xFF38383C)
+            val customState = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state
+            val tabAccent = remember(customState.themePackId, customState.accentId, customState.customAccentHex) {
+                customState.resolveColors().accent
+            }
+            val tabAccentDark = androidx.compose.ui.graphics.lerp(tabAccent, Color.Black, 0.55f)
+            val tabAccentLight = androidx.compose.ui.graphics.lerp(tabAccent, Color.White, 0.25f)
+            val tabAccentMid = androidx.compose.ui.graphics.lerp(tabAccent, Color.Black, 0.28f)
+            val tabAccentDeep = androidx.compose.ui.graphics.lerp(tabAccent, Color.Black, 0.42f)
+
+            val outerBorder = if (isSelected) tabAccentDark else Color(0xFF38383C)
             val topHighlight = if (isSelected) {
-                if (isPressed) Color(0xFF194411) else Color(0xFF5AC636)
+                if (isPressed) tabAccentDark else tabAccentLight
             } else {
                 if (isPressed) Color(0xFF1E1E22) else Color(0xFF3E3E44)
             }
             val bottomShadow = if (isSelected) {
-                if (isPressed) Color(0xFF5AC636) else Color(0xFF194411)
+                if (isPressed) tabAccentLight else tabAccentDark
             } else {
                 if (isPressed) Color(0xFF3E3E44) else Color(0xFF141416)
             }
             val bgGradient = if (isSelected) {
-                if (isPressed) listOf(Color(0xFF286D19), Color(0xFF205814))
-                else listOf(Color(0xFF388E23), Color(0xFF2C741B))
+                if (isPressed) listOf(tabAccentDeep, tabAccentDark)
+                else listOf(tabAccentMid, tabAccentDeep)
             } else {
                 if (isPressed) listOf(Color(0xFF1A1A1E), Color(0xFF161618))
                 else listOf(Color(0xFF2A2A2E), Color(0xFF202024))
@@ -346,7 +355,7 @@ private fun HorizontalTabMenu(
                     fontSize = 12.sp,
                     style = TextStyle(
                         shadow = Shadow(
-                            color = if (isSelected) Color(0xFF0F2B0A) else Color.Black,
+                            color = if (isSelected) tabAccentDark else Color.Black,
                             offset = Offset(1.5f, 1.5f),
                             blurRadius = 0f
                         )
@@ -380,7 +389,7 @@ private fun NavigationUI(
                 onBack(backStack)
             },
             transitionSpec = rememberTransitionSpec(),
-            popTransitionSpec = rememberTransitionSpec(),
+            popTransitionSpec = rememberTransitionSpec(reverse = true),
             entryProvider = entryProvider {
                 entry<NestedNavKey.DownloadGame> { key ->
                     DownloadGameScreen(

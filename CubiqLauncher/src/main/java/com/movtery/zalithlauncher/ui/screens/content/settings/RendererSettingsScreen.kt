@@ -51,6 +51,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
+import androidx.compose.material3.FilledTonalButton
+import com.movtery.zalithlauncher.game.renderer.renderers.KopperZinkRenderer
+import com.movtery.zalithlauncher.game.renderer.renderers.NGGL4ESRenderer
 import com.movtery.zalithlauncher.R
 import com.movtery.zalithlauncher.game.plugin.driver.Driver
 import com.movtery.zalithlauncher.game.plugin.driver.DriverPluginManager
@@ -84,6 +88,7 @@ import com.movtery.zalithlauncher.ui.screens.content.settings.layouts.SettingsCa
 import com.movtery.zalithlauncher.ui.screens.content.settings.layouts.SwitchSettingsCard
 import com.movtery.zalithlauncher.utils.animation.getAnimateTween
 import com.movtery.zalithlauncher.utils.customResolutionRange
+import com.movtery.zalithlauncher.utils.device.DeviceAutoProfiler
 import com.movtery.zalithlauncher.utils.device.checkVulkanSupport
 import com.movtery.zalithlauncher.utils.ensureCustomResolutionInitialized
 import com.movtery.zalithlauncher.utils.getRealScreenSize
@@ -151,11 +156,126 @@ fun RendererSettingsScreen(
                         )
                     }
 
+                    val presetContext = LocalContext.current
+                    val hardwareProfile = remember(presetContext) {
+                        DeviceAutoProfiler.analyze(presetContext)
+                    }
                     SettingsCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 4.dp),
-                        position = CardPosition.Top,
+                        position = CardPosition.Top
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Quick Performance Presets",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Detected: ${hardwareProfile.summaryText()}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "One-tap renderer, resolution & RAM tuning for your device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.alpha(0.75f)
+                            )
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        val applied = DeviceAutoProfiler.applyRecommendedDefaults(presetContext)
+                                        AllSettings.hasRunAutoProfiler.save(true)
+                                        Toast.makeText(
+                                            presetContext,
+                                            "Auto-tuned: ${applied.recommendedRendererName}, ${applied.recommendedResolutionRatio}% res, ${applied.recommendedRamMb} MB RAM",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                ) {
+                                    Text("Auto-Tune")
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        AllSettings.resolutionRatio.save(75)
+                                        AllSettings.renderer.save(NGGL4ESRenderer.getUniqueIdentifier())
+                                        Renderers.setCurrentRenderer(NGGL4ESRenderer.getUniqueIdentifier())
+                                        Toast.makeText(presetContext, "Applied Max FPS preset (75% res, Krypton GL4ES)", Toast.LENGTH_SHORT).show()
+                                    }
+                                ) {
+                                    Text("Max FPS")
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        val useZink = checkVulkanSupport(presetContext.packageManager) && isAdrenoGPU()
+                                        val targetRenderer = if (useZink) KopperZinkRenderer else NGGL4ESRenderer
+                                        AllSettings.resolutionRatio.save(90)
+                                        AllSettings.renderer.save(targetRenderer.getUniqueIdentifier())
+                                        Renderers.setCurrentRenderer(targetRenderer.getUniqueIdentifier())
+                                        Toast.makeText(presetContext, "Applied Balanced preset (90% res, ${targetRenderer.getRendererName()})", Toast.LENGTH_SHORT).show()
+                                    }
+                                ) {
+                                    Text("Balanced")
+                                }
+                                FilledTonalButton(
+                                    onClick = {
+                                        val targetRenderer = if (checkVulkanSupport(presetContext.packageManager)) KopperZinkRenderer else NGGL4ESRenderer
+                                        AllSettings.resolutionRatio.save(100)
+                                        AllSettings.renderer.save(targetRenderer.getUniqueIdentifier())
+                                        Renderers.setCurrentRenderer(targetRenderer.getUniqueIdentifier())
+                                        Toast.makeText(presetContext, "Applied High Quality preset (100% res, ${targetRenderer.getRendererName()})", Toast.LENGTH_SHORT).show()
+                                    }
+                                ) {
+                                    Text("High Quality")
+                                }
+                            }
+
+                            val activePowerProfile = AllSettings.powerProfile.state
+                            Text(
+                                text = "Power & Thermal Mode: ${activePowerProfile.displayName} (${activePowerProfile.maxFps} FPS cap, ${activePowerProfile.resolutionRatio}% res)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                            @OptIn(ExperimentalLayoutApi::class)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                com.movtery.zalithlauncher.setting.enums.PowerProfile.entries.forEach { profile ->
+                                    FilledTonalButton(
+                                        enabled = profile != activePowerProfile,
+                                        onClick = {
+                                            com.movtery.zalithlauncher.setting.enums.PowerProfileManager.apply(profile)
+                                            Toast.makeText(
+                                                presetContext,
+                                                "Power mode: ${profile.displayName} (${profile.resolutionRatio}% res, ${profile.maxFps} FPS cap)",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    ) {
+                                        Text(profile.displayName)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp),
+                        position = CardPosition.Middle,
                         onClick = { showCustomRendererDialog = true }
                     ) {
                         Row(
