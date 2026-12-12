@@ -68,3 +68,9 @@
 -keep class com.movtery.zalithlauncher.game.version.** { *; }
 -keep class com.movtery.layer_controller.layout.** { *; }
 -keep class com.movtery.layer_controller.data.** { *; }
+
+# Horizon Rust Edition
+-keep class dev.horizon.android.** { *; }
+-keepclassmembers class dev.horizon.android.** { *; }
+-keep class com.movtery.zalithlauncher.game.horizon.** { *; }
+-keepclassmembers class com.movtery.zalithlauncher.game.horizon.** { *; }

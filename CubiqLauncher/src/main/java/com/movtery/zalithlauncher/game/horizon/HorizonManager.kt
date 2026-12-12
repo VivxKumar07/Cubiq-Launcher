@@ -89,16 +89,20 @@ object HorizonManager {
             val blockTags = File(targetDir, "block-tags.json")
             val damageTags = File(targetDir, "damage-tags.json")
             val worldgenBlockTags = File(targetDir, "worldgen/block_tags.json")
-            if (!force && marker.exists() && blockTags.exists() && damageTags.exists() && worldgenBlockTags.exists()) {
+            if (!force && marker.exists() && blockTags.exists() && blockTags.length() > 0L && damageTags.exists() && worldgenBlockTags.exists()) {
                 return true
             }
             val engineDataFile = File(context.filesDir, "engine-data.zip")
-            if (!engineDataFile.exists() || engineDataFile.length() == 0L) {
+            if (force || !engineDataFile.exists() || engineDataFile.length() == 0L) {
                 prepareEngineData(context)
             }
-            val zipStream = if (engineDataFile.exists() && engineDataFile.length() > 0) {
-                java.io.FileInputStream(engineDataFile)
-            } else {
+            val zipStream = try {
+                if (engineDataFile.exists() && engineDataFile.length() > 0) {
+                    java.io.FileInputStream(engineDataFile)
+                } else {
+                    context.assets.open("engine-data.zip")
+                }
+            } catch (e: Exception) {
                 context.assets.open("engine-data.zip")
             }
             java.util.zip.ZipInputStream(zipStream).use { zis ->

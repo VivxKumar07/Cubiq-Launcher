@@ -129,7 +129,7 @@ android {
     }
 
     androidResources {
-        noCompress += listOf("mp4", "ogg", "mp3", "wav")
+        noCompress += listOf("mp4", "ogg", "mp3", "wav", "zip", "jar", "tar.xz", "nbt")
     }
 
     compileOptions {
