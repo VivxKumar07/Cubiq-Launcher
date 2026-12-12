@@ -87,6 +87,10 @@ fun Account.isMicrosoftAccount(): Boolean {
     return accountType == AccountType.MICROSOFT.tag
 }
 
+fun Account.isCubiqAccount(): Boolean {
+    return uniqueUUID.startsWith("cubiq-", ignoreCase = true)
+}
+
 fun Account.isLocalAccount(): Boolean {
     return accountType == AccountType.LOCAL.tag
 }
@@ -450,7 +454,9 @@ fun addOtherServer(
  */
 @Composable
 fun getAccountTypeName(account: Account): String {
-    return if (account.isMicrosoftAccount()) {
+    return if (account.isCubiqAccount()) {
+        stringResource(R.string.account_type_cubiq)
+    } else if (account.isMicrosoftAccount()) {
         stringResource(R.string.account_type_microsoft)
     } else if (account.isAuthServerAccount()) {
         account.accountType ?: "Unknown"

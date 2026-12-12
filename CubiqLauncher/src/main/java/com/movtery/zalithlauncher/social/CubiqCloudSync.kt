@@ -28,7 +28,7 @@ object CubiqCloudSync {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pushJob: Job? = null
     @Volatile
-    private var appContext: Context? = null
+    internal var appContext: Context? = null
     @Volatile
     private var suppressPush = false
 

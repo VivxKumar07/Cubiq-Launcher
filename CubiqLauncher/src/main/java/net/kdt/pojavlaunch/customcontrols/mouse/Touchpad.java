@@ -118,11 +118,11 @@ public class Touchpad extends View implements GrabListener, AbstractTouchpad {
     }
 
     private void updateGrabState(boolean isGrabbing) {
-        if (!isGrabbing) {
-            if (mDisplayState && getVisibility() != VISIBLE) _enable();
-            if (!mDisplayState && getVisibility() == VISIBLE) _disable();
+        if (isGrabbing) {
+            if (getVisibility() != View.GONE) _disable();
         } else {
-            if (!mDisplayState && getVisibility() != View.GONE) _disable();
+            if (mDisplayState) _enable();
+            else if (getVisibility() != View.GONE) _disable();
         }
     }
 

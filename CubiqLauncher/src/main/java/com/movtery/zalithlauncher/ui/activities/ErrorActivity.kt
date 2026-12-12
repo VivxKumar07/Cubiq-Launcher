@@ -27,12 +27,15 @@ import androidx.activity.viewModels
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -204,29 +207,40 @@ class ErrorActivity : BaseAppCompatActivity() {
                             if (diagnosis != null) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Card(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .wrapContentHeight(),
                                     shape = RoundedCornerShape(10.dp),
                                     colors = CardDefaults.cardColors(
                                         containerColor = MaterialTheme.colorScheme.secondaryContainer
                                     )
                                 ) {
                                     Column(
-                                        modifier = Modifier.padding(12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(
                                             text = "Crash Doctor: ${diagnosis.title}",
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            softWrap = true,
+                                            modifier = Modifier.fillMaxWidth()
                                         )
                                         Text(
                                             text = diagnosis.advice,
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            softWrap = true,
+                                            modifier = Modifier.fillMaxWidth()
                                         )
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        @OptIn(ExperimentalLayoutApi::class)
+                                        FlowRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             if (diagnosis.fixLabel != null && diagnosis.onApplyFix != null) {
                                                 FilledTonalButton(
@@ -241,7 +255,10 @@ class ErrorActivity : BaseAppCompatActivity() {
                                                         ).show()
                                                     }
                                                 ) {
-                                                    Text(if (fixApplied) "Fix Applied ✓" else diagnosis.fixLabel)
+                                                    Text(
+                                                        text = if (fixApplied) "Fix Applied ✓" else diagnosis.fixLabel,
+                                                        softWrap = true
+                                                    )
                                                 }
                                             }
                                             OutlinedButton(

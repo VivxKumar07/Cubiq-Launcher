@@ -77,6 +77,7 @@ object CubiqFriendsClient {
             )
             CubiqSessionStore.save(session)
             CubiqCloudSync.notifyChanged()
+            CubiqCloudSync.appContext?.let { CubiqCloudSync.pullAndApply(it) }
             session
         }
     }
@@ -136,6 +137,7 @@ object CubiqFriendsClient {
             )
             CubiqSessionStore.save(session)
             updatePresence(session, status = "online", playingVersion = null, terracottaCode = null)
+            CubiqCloudSync.appContext?.let { CubiqCloudSync.pullAndApply(it) }
             session
         }
     }
@@ -145,16 +147,17 @@ object CubiqFriendsClient {
         syncPayload: JSONObject
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
+            val activeSession = ensureFreshSession(session)
             val body = JSONObject().apply {
                 put("data", JSONObject().apply {
                     put("cubiq_sync", syncPayload)
                 })
             }
-            request(
+            requestWithRefresh(
+                session = activeSession,
                 method = "PUT",
                 path = "/auth/v1/user",
-                body = body.toString(),
-                bearerToken = session.accessToken
+                body = body.toString()
             )
             Unit
         }
@@ -164,13 +167,55 @@ object CubiqFriendsClient {
         session: CubiqSocialSession
     ): Result<JSONObject?> = withContext(Dispatchers.IO) {
         runCatching {
-            val res = request(
+            val activeSession = ensureFreshSession(session)
+            val res = requestWithRefresh(
+                session = activeSession,
                 method = "GET",
-                path = "/auth/v1/user",
-                bearerToken = session.accessToken
+                path = "/auth/v1/user"
             )
             val root = JSONObject(res)
             root.optJSONObject("user_metadata")?.optJSONObject("cubiq_sync")
+        }
+    }
+
+    private fun ensureFreshSession(session: CubiqSocialSession): CubiqSocialSession {
+        return CubiqSessionStore.session.value?.takeIf { it.userId == session.userId } ?: session
+    }
+
+    private fun refreshSession(session: CubiqSocialSession): CubiqSocialSession? {
+        if (session.refreshToken.isBlank()) return null
+        return runCatching {
+            val body = JSONObject().apply {
+                put("refresh_token", session.refreshToken)
+            }
+            val res = request(
+                method = "POST",
+                path = "/auth/v1/token?grant_type=refresh_token",
+                body = body.toString(),
+                bearerToken = null
+            )
+            val json = JSONObject(res)
+            val newAccess = json.optString("access_token", "")
+            if (newAccess.isBlank()) return null
+            val newRefresh = json.optString("refresh_token", session.refreshToken).ifBlank { session.refreshToken }
+            val updated = session.copy(accessToken = newAccess, refreshToken = newRefresh)
+            CubiqSessionStore.save(updated)
+            updated
+        }.getOrNull()
+    }
+
+    private fun requestWithRefresh(
+        session: CubiqSocialSession,
+        method: String,
+        path: String,
+        body: String? = null,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): String {
+        return try {
+            request(method = method, path = path, body = body, bearerToken = session.accessToken, extraHeaders = extraHeaders)
+        } catch (e: Throwable) {
+            val refreshed = refreshSession(session) ?: throw e
+            request(method = method, path = path, body = body, bearerToken = refreshed.accessToken, extraHeaders = extraHeaders)
         }
     }
 

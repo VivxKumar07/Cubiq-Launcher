@@ -151,8 +151,7 @@ fun CubiqLobbyBackground(
     Box(modifier.fillMaxSize()) {
         when (state.backdrop) {
             StageBackdrop.NONE -> {
-                Box(Modifier.fillMaxSize().cubiqStageScene(colors.accent, feetFromBottom, figureX))
-                if (state.wallpaperMotionOn) PixelSceneMotion(colors.accent, Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(if (colors.dark) Color.Black else colors.bg))
             }
             StageBackdrop.SCENE -> {
                 Box(Modifier.fillMaxSize().cubiqStageScene(colors.accent, feetFromBottom, figureX))

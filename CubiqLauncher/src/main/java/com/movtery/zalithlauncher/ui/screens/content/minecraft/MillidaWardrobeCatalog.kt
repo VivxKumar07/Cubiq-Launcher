@@ -52,6 +52,14 @@ data class MillidaCosmeticItem(
     val alexMaskUrl: String = "",
 )
 
+data class MillidaEmoteItem(
+    val id: String,
+    val name: String,
+    val rarity: String,
+    val previewUrl: String,
+    val free: Boolean,
+)
+
 object MillidaWardrobeCatalog {
     const val MILLIDA_API_BASE = "https://api.millida.net/v2"
     private const val PREFS_NAME = "cubiq_millida_wardrobe"
@@ -163,6 +171,7 @@ object MillidaWardrobeCatalog {
 
         val capes = ArrayList<MillidaCapeItem>()
         val cosmetics = ArrayList<MillidaCosmeticItem>()
+        val emotes = ArrayList<MillidaEmoteItem>()
         val arr = parseArrayEnvelope(body)
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
@@ -190,7 +199,15 @@ object MillidaWardrobeCatalog {
                         animatedHint = animation.isNotBlank() && animation != "null",
                     )
                 }
-            } else if (slot != "EMOTE") {
+            } else if (slot == "EMOTE") {
+                emotes += MillidaEmoteItem(
+                    id = id,
+                    name = name,
+                    rarity = rarity,
+                    previewUrl = preview.ifBlank { texture },
+                    free = free,
+                )
+            } else {
                 if (preview.isNotBlank() || texture.isNotBlank()) {
                     val masksObj = o.optJSONObject("masks")
                     val steveMask = masksObj?.optString("steve").orEmpty().takeIf { it != "null" }.orEmpty()
@@ -212,8 +229,14 @@ object MillidaWardrobeCatalog {
         }
         cachedCapes = capes
         cachedCosmetics = cosmetics
+        cachedEmotes = emotes
         capes to cosmetics
     }
+
+    @Volatile
+    private var cachedEmotes: List<MillidaEmoteItem>? = null
+
+    fun getCachedEmotes(): List<MillidaEmoteItem> = cachedEmotes.orEmpty()
 
     private fun classifySlot(slot: String): String = when (slot) {
         "HAT", "HEAD" -> "Hats & Hair"

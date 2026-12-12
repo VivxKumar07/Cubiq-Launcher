@@ -245,7 +245,7 @@ fun HorizonSetupDialog(
                             }
 
                             Text(
-                                text = "Cubiq will set up Minecraft Rust (Horizon) on your device. This will download the required official files (~500 MB).",
+                                text = "Cubiq will set up Minecraft Cubiq Edition on your device. This will download the required official files (~500 MB).",
                                 color = Color(0xFFD1D5DB),
                                 fontFamily = MinecraftFontFamily,
                                 fontSize = 12.sp,

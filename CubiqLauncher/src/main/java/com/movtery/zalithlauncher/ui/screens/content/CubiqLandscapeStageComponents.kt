@@ -122,6 +122,13 @@ fun CubiqStageAvatarPanel(
     modifier: Modifier = Modifier,
 ) {
     val (skinBitmap, capeBitmap) = rememberAccountStageBitmaps(account)
+    val themeColors = remember(
+        CubiqCustomizationManager.state.themePackId,
+        CubiqCustomizationManager.state.accentId,
+        CubiqCustomizationManager.state.customAccentHex,
+    ) {
+        CubiqCustomizationManager.state.resolveColors()
+    }
     val musicPlaying = CubiqUiAudio.lobbyEngine?.isPlayingState == true
     val pose = rememberResolvedPose(collapsedPoseId, musicPlaying)
     val isSlim = if (account != null) account.skinModelType == SkinModelType.ALEX else CubiqStageWardrobeState.guestSlim
@@ -171,7 +178,7 @@ fun CubiqStageAvatarPanel(
                 val sessionUsername = com.movtery.zalithlauncher.social.CubiqSessionStore.session.value?.username
                 Text(
                     text = account?.username ?: sessionUsername ?: "Player",
-                    color = Color.White,
+                    color = themeColors.fg,
                     fontFamily = MinecraftFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -211,7 +218,7 @@ fun CubiqStageAvatarPanel(
                 slim = isSlim,
                 pose = pose,
                 interactive = true,
-                heroZoom = if (heroZoom > 1.12f) 1.04f else heroZoom,
+                heroZoom = heroZoom.coerceIn(0.9f, 1.45f),
                 animatedCapeFrames = CubiqStageWardrobeState.animatedCapeFrames,
                 cosmeticBoxes = CubiqStageWardrobeState.activeCosmeticBoxes,
                 modifier = Modifier.fillMaxSize().padding(bottom = 4.dp),
@@ -324,7 +331,7 @@ fun CubiqLobbyCenteredStage(
                 Spacer(Modifier.weight(1f))
             }
 
-            // Center 3D Character Avatar Stage
+            // Center 3D Character Avatar Stage (larger in lobby mode without overlapping side cards)
             CubiqStageAvatarPanel(
                 account = account,
                 collapsedPoseId = collapsedPoseId,
@@ -332,9 +339,9 @@ fun CubiqLobbyCenteredStage(
                 surfaceColor = customColors.surface.copy(alpha = alpha),
                 cornerDp = corner.value.toInt(),
                 onOpenSkins = { onSelectTab(1, 1) },
-                heroZoom = 1.04f,
+                heroZoom = 1.32f,
                 modifier = Modifier
-                    .width(220.dp)
+                    .width(244.dp)
                     .fillMaxSize()
                     .padding(vertical = 2.dp),
             )
@@ -479,7 +486,7 @@ fun CubiqLobbyCardsPanel(
         ) {
             LobbyShortcutCard(
                 title = "Installations",
-                subtitle = "Java & Rust (Cubiq Edition) profiles",
+                subtitle = "Java & Cubiq Edition profiles",
                 iconRes = R.drawable.ic_dashboard_filled,
                 iconTint = Color(0xFF38BDF8),
                 accentColor = customColors.accent,
@@ -519,6 +526,13 @@ private fun LobbyShortcutCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val themeColors = remember(
+        CubiqCustomizationManager.state.themePackId,
+        CubiqCustomizationManager.state.accentId,
+        CubiqCustomizationManager.state.customAccentHex,
+    ) {
+        CubiqCustomizationManager.state.resolveColors()
+    }
     Surface(
         modifier = modifier
             .clip(RoundedCornerShape(cornerDp))
@@ -573,7 +587,7 @@ private fun LobbyShortcutCard(
                     ) {
                         Text(
                             text = title,
-                            color = Color.White,
+                            color = themeColors.fg,
                             fontFamily = MinecraftFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = if (tiny) 11.sp else 12.sp,
@@ -584,7 +598,7 @@ private fun LobbyShortcutCard(
                         if (!tiny) {
                             Text(
                                 text = subtitle,
-                                color = Color(0xFFB8C0C8),
+                                color = themeColors.fgMuted,
                                 fontSize = 10.sp,
                                 maxLines = 1,
                                 softWrap = false,
@@ -620,7 +634,7 @@ private fun LobbyShortcutCard(
                     ) {
                         Text(
                             text = title,
-                            color = Color.White,
+                            color = themeColors.fg,
                             fontFamily = MinecraftFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp,
@@ -630,7 +644,7 @@ private fun LobbyShortcutCard(
                         )
                         Text(
                             text = subtitle,
-                            color = Color(0xFFB8C0C8),
+                            color = themeColors.fgMuted,
                             fontSize = 11.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -656,6 +670,13 @@ fun CubiqCompactMusicPill(
     modifier: Modifier = Modifier,
 ) {
     val customState = CubiqCustomizationManager.state
+    val customColors = remember(
+        customState.themePackId,
+        customState.accentId,
+        customState.customAccentHex,
+    ) {
+        customState.resolveColors()
+    }
     val engine = CubiqUiAudio.lobbyEngine
     val trackTitle = engine?.nowPlayingTitle
         ?.takeIf { it.isNotBlank() && it != "Ready" }
@@ -667,7 +688,7 @@ fun CubiqCompactMusicPill(
             .widthIn(min = 128.dp, max = 210.dp),
         shape = RoundedCornerShape(cornerDp.coerceIn(6, 18).dp),
         color = surfaceColor.copy(alpha = 0.90f),
-        border = BorderStroke(1.dp, Color(0x33FFFFFF)),
+        border = BorderStroke(1.dp, customColors.borderStrong),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
@@ -685,7 +706,7 @@ fun CubiqCompactMusicPill(
             )
             Text(
                 text = if (customState.musicEnabled) trackTitle else "Music Off",
-                color = Color(0xFFEAEFF4),
+                color = customColors.fg,
                 fontSize = 10.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

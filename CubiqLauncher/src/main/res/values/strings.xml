@@ -493,6 +493,7 @@
     <string name="account_refresh_failed_retry">Refresh Again</string>
     <string name="account_type_microsoft">Microsoft</string>
     <string name="account_type_local">Offline</string>
+    <string name="account_type_cubiq">Cubiq Account</string>
     <string name="account_add_new_server">Add Auth Server</string>
     <string name="account_add_new_server_button">Add Auth</string>
     <string name="account_add_new_account">Add Account</string>

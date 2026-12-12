@@ -128,12 +128,6 @@ public class ControlButton extends TextView implements ControlInterface {
                         event.getY() < 0 || event.getY() > getHeight();
 
                 if(isOutOfBounds){
-                    if(getProperties().isSwipeable && !mIsPointerOutOfBounds){
-                        //Remove keys
-                        if(!triggerToggle()) {
-                            sendKeyPresses(false);
-                        }
-                    }
                     mIsPointerOutOfBounds = true;
                     MotionEvent parentEvent = MotionEvent.obtain(event);
                     parentEvent.offsetLocation(getX(), getY());
@@ -148,10 +142,6 @@ public class ControlButton extends TextView implements ControlInterface {
                     parentEvent.offsetLocation(getX(), getY());
                     getControlLayoutParent().onTouch(this, parentEvent);
                     parentEvent.recycle();
-                    //RE-press the button
-                    if(getProperties().isSwipeable && !getProperties().isToggle){
-                        sendKeyPresses(true);
-                    }
                 }
                 mIsPointerOutOfBounds = false;
                 break;
@@ -261,7 +251,8 @@ public class ControlButton extends TextView implements ControlInterface {
 
             case ControlData.SPECIALBTN_VIRTUALMOUSE:
                 if(isDown) {
-                    if (!com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.toggleMouse(getContext())) {
+                    if (!com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.toggleMouse(getContext())
+                            && !com.movtery.zalithlauncher.bridge.ZLBridgeStates.toggleVirtualMouse()) {
                         int currentMode = com.movtery.zalithlauncher.bridge.ZLBridgeStates.INSTANCE.getCursorMode().getValue();
                         int nextMode = (currentMode == com.movtery.zalithlauncher.bridge.ZLBridgeStatesKt.CURSOR_ENABLED)
                                 ? com.movtery.zalithlauncher.bridge.ZLBridgeStatesKt.CURSOR_DISABLED

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,9 +47,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.movtery.zalithlauncher.R
@@ -148,9 +152,13 @@ private fun Zl1InGameDrawerContent(
     onRefreshWindowSize: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val dm = context.resources.displayMetrics
     val baseW = maxOf(dm.widthPixels, dm.heightPixels)
     val baseH = minOf(dm.widthPixels, dm.heightPixels)
+    // Wide enough for the longest slider/switch labels once the system font scale is up;
+    // a hard 260.dp used to squeeze the value label ("100%") on top of the title.
+    val drawerWidth = (configuration.screenWidthDp * 0.36f).coerceIn(260f, 340f).dp
 
     var resRatio by remember { mutableFloatStateOf(AllSettings.resolutionRatio.state.toFloat()) }
     var mouseSpeed by remember { mutableFloatStateOf(AllSettings.mouseCaptureSensitivity.state.toFloat()) }
@@ -175,7 +183,7 @@ private fun Zl1InGameDrawerContent(
     Column(
         modifier = Modifier
             .fillMaxHeight()
-            .width(260.dp)
+            .width(drawerWidth)
             .background(Color(0xFA1D1E22), RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp))
             .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp))
             .clickable(
@@ -522,6 +530,8 @@ private fun Zl1ModeOptionItem(
             color = if (selected) Color.White else Color(0xFFD0D3DC),
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f)
         )
         Text(
@@ -563,16 +573,20 @@ private fun Zl1ButtonItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
-            .height(38.dp)
+            .heightIn(min = 38.dp)
             .background(Color(0xFF2B2C32), RoundedCornerShape(8.dp))
-            .clickable { onClick() },
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
             color = Color.White,
             fontSize = 13.sp,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -590,7 +604,16 @@ private fun Zl1SwitchItem(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(title, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Text(
+            title,
+            color = Color.White,
+            fontSize = 12.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        )
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -620,11 +643,25 @@ private fun Zl1SliderItem(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(title, color = Color.White, fontSize = 12.sp)
-            Text("${value.toInt()}$unit", color = Color(0xFF26A69A), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(
+                title,
+                color = Color.White,
+                fontSize = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                "${value.toInt()}$unit",
+                color = Color(0xFF26A69A),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -768,15 +805,22 @@ fun Zl1CustomMouseDialog(
                 fontWeight = FontWeight.Bold
             )
             HorizontalDivider(color = Color(0x33FFFFFF), thickness = 1.dp)
-            packs.forEach { pack ->
-                Zl1ModeOptionItem(
-                    label = pack,
-                    selected = selected == pack
-                ) {
-                    selected = pack
-                    AllSettings.customCursorPack.save(pack)
-                    runCatching { com.movtery.zalithlauncher.ui.control.mouse.arrowPointerFile.delete() }
-                    android.widget.Toast.makeText(context, "Cursor: $pack", android.widget.Toast.LENGTH_SHORT).show()
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                packs.forEach { pack ->
+                    Zl1ModeOptionItem(
+                        label = pack,
+                        selected = selected == pack
+                    ) {
+                        selected = pack
+                        AllSettings.customCursorPack.save(pack)
+                        runCatching { com.movtery.zalithlauncher.ui.control.mouse.arrowPointerFile.delete() }
+                        android.widget.Toast.makeText(context, "Cursor: $pack", android.widget.Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             Row(

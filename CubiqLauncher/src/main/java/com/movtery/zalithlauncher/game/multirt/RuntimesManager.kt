@@ -119,10 +119,12 @@ object RuntimesManager {
             }
             com.movtery.zalithlauncher.game.addons.modloader.ModLoader.NEOFORGE -> {
                 val mcVer = version.getVersionInfo()?.minecraftVersion ?: version.getVersionName()
+                val firstNum = mcVer.trim().takeWhile { it.isDigit() }.toIntOrNull()
                 return when {
+                    (firstNum != null && firstNum >= 26) || mcVer.startsWith("26w") ||
+                    mcVer.contains("26.") || mcVer.contains("27.") -> 25
                     mcVer.contains("1.20.5") || mcVer.contains("1.20.6") || mcVer.contains("1.21") ||
-                    mcVer.startsWith("24w") || mcVer.startsWith("25w") || mcVer.startsWith("26w") ||
-                    mcVer.contains("26.") || mcVer.contains("27.") -> 21
+                    mcVer.startsWith("24w") || mcVer.startsWith("25w") -> 21
                     else -> 17
                 }
             }
@@ -130,10 +132,12 @@ object RuntimesManager {
         }
 
         val mcVersionStr = version.getVersionInfo()?.minecraftVersion ?: version.getVersionName()
+        val firstNum = mcVersionStr.trim().takeWhile { it.isDigit() }.toIntOrNull()
         return when {
+            (firstNum != null && firstNum >= 26) || mcVersionStr.startsWith("26w") ||
+            mcVersionStr.contains("26.") || mcVersionStr.contains("27.") -> 25
             mcVersionStr.contains("1.20.5") || mcVersionStr.contains("1.20.6") || mcVersionStr.contains("1.21") ||
-            mcVersionStr.startsWith("24w") || mcVersionStr.startsWith("25w") || mcVersionStr.startsWith("26w") ||
-            mcVersionStr.contains("26.") || mcVersionStr.contains("27.") -> 21
+            mcVersionStr.startsWith("24w") || mcVersionStr.startsWith("25w") -> 21
             mcVersionStr.contains("1.17") || mcVersionStr.contains("1.18") || mcVersionStr.contains("1.19") || mcVersionStr.contains("1.20") -> 17
             else -> 8
         }
@@ -143,6 +147,7 @@ object RuntimesManager {
         val targetJavaVersion = determineTargetJavaVersion(version, manifest)
         return Jre.entries.firstOrNull { it.majorVersion == targetJavaVersion }?.jreName
             ?: getExactJreName(targetJavaVersion)
+            ?: if (targetJavaVersion >= 25) Jre.JRE_25.jreName else null
             ?: getNearestJreName(targetJavaVersion)
             ?: "Internal-$targetJavaVersion"
     }

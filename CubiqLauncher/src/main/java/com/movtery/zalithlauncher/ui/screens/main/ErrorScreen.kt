@@ -180,12 +180,12 @@ private fun ErrorScreenLandscape(
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             ErrorContent(
-                modifier = Modifier.weight(7f),
+                modifier = Modifier.weight(6f),
                 body = body
             )
 
             ActionLayout(
-                modifier = Modifier.weight(3f),
+                modifier = Modifier.weight(4f),
                 crashType = crashType,
                 shareLogs = shareLogs,
                 canUpload = canUpload,
@@ -373,22 +373,20 @@ private fun ActionLayout(
     onRestartClick: () -> Unit = {},
     onExitClick: () -> Unit = {}
 ) {
-    Column(modifier = modifier) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.Top
-        ) {
-            Text(
-                text = stringResource(
-                    R.string.crash_type,
-                    stringResource(crashType.textRes)
-                ),
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
+    Column(
+        modifier = modifier.verticalScrollWithBar(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = stringResource(
+                R.string.crash_type,
+                stringResource(crashType.textRes)
+            ),
+            style = MaterialTheme.typography.bodyMedium
+        )
 
         Column(
-            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Bottom)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (canUpload) {
                 ScalingActionButton(

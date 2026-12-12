@@ -36,6 +36,8 @@
 
 package com.movtery.zalithlauncher.ui.screens.game
 
+import com.movtery.zalithlauncher.game.control.ControlManager
+
 
 
 
@@ -168,6 +170,8 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 
 import androidx.compose.ui.unit.dp
+
+import androidx.compose.ui.zIndex
 
 import androidx.lifecycle.ViewModel
 
@@ -591,13 +595,11 @@ private class GameViewModel(
 
 
     fun replaceControlLayout(layoutFile: File) {
-
         viewModelScope.launch(Dispatchers.Main) {
-
+            AllSettings.controlLayout.save(layoutFile.name)
+            ControlManager.selectLayoutByFileName(layoutFile.name)
             loadControlLayout(layoutFile)
-
         }
-
     }
 
 
@@ -1116,6 +1118,31 @@ fun GameScreen(
 
     val cursorMode by ZLBridgeStates.cursorMode.collectAsStateWithLifecycle()
 
+    DisposableEffect(viewModel) {
+        ZLBridgeStates.onToggleVirtualMouse = {
+            if (ZLBridgeStates.cursorMode.value == CURSOR_DISABLED) {
+                val next = !viewModel.forceVirtualMouse
+                viewModel.forceVirtualMouse = next
+                if (next) {
+                    AllSettings.hideMouse.save(false)
+                }
+            } else {
+                viewModel.forceVirtualMouse = false
+                val currentHidden = AllSettings.hideMouse.getValue()
+                if (currentHidden) {
+                    val layoutName = AllSettings.controlLayout.getValue()
+                    if (layoutName.contains("zalith_1", ignoreCase = true)) {
+                        AllSettings.mouseControlMode.save(com.movtery.zalithlauncher.setting.enums.MouseControlMode.SLIDE)
+                    }
+                }
+                AllSettings.hideMouse.save(!currentHidden)
+            }
+        }
+        onDispose {
+            ZLBridgeStates.onToggleVirtualMouse = null
+        }
+    }
+
     val isGrabbing = remember(cursorMode) {
 
         cursorMode == CURSOR_DISABLED
@@ -1580,7 +1607,9 @@ fun GameScreen(
                     thermalSnapshot = null
                 } else {
                     while (true) {
-                        thermalSnapshot = com.movtery.zalithlauncher.utils.device.ThermalMonitor.read(context)
+                        thermalSnapshot = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            com.movtery.zalithlauncher.utils.device.ThermalMonitor.read(context)
+                        }
                         kotlinx.coroutines.delay(5000L)
                     }
                 }
@@ -1637,191 +1666,144 @@ fun GameScreen(
 
 
         var userDismissedLoadingDialog by remember { mutableStateOf(false) }
+        var showCloseConfirmDialog by remember { mutableStateOf(false) }
 
-
+        if (showCloseConfirmDialog) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showCloseConfirmDialog = false },
+                containerColor = Color(0xFF1E2026),
+                title = {
+                    Text(
+                        text = "Close Minecraft?",
+                        fontFamily = MinecraftFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                },
+                text = {
+                    Text(
+                        text = "Do you really want to close Minecraft?",
+                        fontFamily = MinecraftFontFamily,
+                        color = Color(0xFFE0E0E0)
+                    )
+                },
+                confirmButton = {
+                    MinecraftButton(
+                        text = "YES",
+                        style = MinecraftButtonStyle.RED,
+                        onClick = {
+                            showCloseConfirmDialog = false
+                            Terracotta.setWaiting(false)
+                            runCatching {
+                                CallbackBridge.sendKeyPress(LwjglGlfwKeycode.GLFW_KEY_ESCAPE.toInt(), 0, true)
+                                CallbackBridge.sendKeyPress(LwjglGlfwKeycode.GLFW_KEY_ESCAPE.toInt(), 0, false)
+                                CallbackBridge.nativeSetWindowAttrib(0x00020001, 1)
+                            }
+                            kotlin.system.exitProcess(0)
+                        },
+                        modifier = Modifier.height(34.dp),
+                        fontSize = 11.sp
+                    )
+                },
+                dismissButton = {
+                    MinecraftButton(
+                        text = "NO",
+                        style = MinecraftButtonStyle.STONE,
+                        onClick = { showCloseConfirmDialog = false },
+                        modifier = Modifier.height(34.dp),
+                        fontSize = 11.sp
+                    )
+                }
+            )
+        }
 
         AnimatedVisibility(
-
-            visible = AllSettings.showGameLoadingDialog.state && !gameHandler.isGameRendering && !userDismissedLoadingDialog && !viewModel.isEditingLayout,
-
+            visible = !gameHandler.isGameRendering && !userDismissedLoadingDialog && !viewModel.isEditingLayout,
             enter = fadeIn(),
-
             exit = fadeOut(),
-
-            modifier = Modifier.align(Alignment.Center)
-
+            modifier = Modifier
+                .align(Alignment.Center)
+                .zIndex(80f)
         ) {
-
             androidx.compose.material3.Surface(
-
                 modifier = Modifier
-
-                    .widthIn(max = 280.dp)
-
+                    .widthIn(max = 290.dp)
                     .padding(16.dp),
-
                 shape = RoundedCornerShape(10.dp),
-
                 color = Color(0xEE222224),
-
                 border = BorderStroke(2.dp, Color(0xFF3C3F41)),
-
                 shadowElevation = 8.dp
-
             ) {
-
                 Column(
-
-                    modifier = Modifier
-
-                        .padding(14.dp),
-
+                    modifier = Modifier.padding(14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
-
                 ) {
-
                     Row(
-
                         modifier = Modifier.fillMaxWidth(),
-
                         horizontalArrangement = Arrangement.SpaceBetween,
-
                         verticalAlignment = Alignment.CenterVertically
-
                     ) {
-
                         Text(
-
                             text = "Minecraft",
-
                             fontFamily = MinecraftFontFamily,
-
                             fontWeight = FontWeight.Bold,
-
                             fontSize = 14.sp,
-
                             color = Color.White
-
                         )
-
                         IconButton(
-
                             onClick = { userDismissedLoadingDialog = true },
-
                             modifier = Modifier.size(24.dp)
-
                         ) {
-
                             Icon(
-
                                 painter = painterResource(R.drawable.ic_close),
-
-                                contentDescription = "Close",
-
+                                contentDescription = "Hide",
                                 tint = Color.LightGray,
-
                                 modifier = Modifier.size(16.dp)
-
                             )
-
                         }
-
                     }
 
-
-
                     Spacer(modifier = Modifier.height(10.dp))
 
-
-
-                    MinecraftPixelDonutSpinner(
-
-                        size = 38.dp
-
-                    )
-
-
+                    MinecraftPixelDonutSpinner(size = 38.dp)
 
                     Spacer(modifier = Modifier.height(10.dp))
-
-
 
                     Text(
-
                         text = "Minecraft is loading. Please wait",
-
                         fontFamily = MinecraftFontFamily,
-
                         fontSize = 12.sp,
-
                         color = Color(0xFFE0E0E0),
-
                         textAlign = TextAlign.Center
-
                     )
-
-
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-
-
                     Row(
-
                         modifier = Modifier.fillMaxWidth(),
-
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
-
                     ) {
-
                         MinecraftButton(
-
-                            text = "CLOSE",
-
-                            style = MinecraftButtonStyle.STONE,
-
-                            onClick = { userDismissedLoadingDialog = true },
-
+                            text = "CLOSE NOW",
+                            style = MinecraftButtonStyle.RED,
+                            onClick = { showCloseConfirmDialog = true },
                             modifier = Modifier
-
                                 .weight(1f)
-
                                 .height(32.dp),
-
                             fontSize = 11.sp
-
                         )
-
                         MinecraftButton(
-
-                            text = "DON'T SHOW AGAIN",
-
-                            style = MinecraftButtonStyle.GREEN,
-
-                            onClick = {
-
-                                AllSettings.showGameLoadingDialog.save(false)
-
-                                userDismissedLoadingDialog = true
-
-                            },
-
+                            text = "HIDE",
+                            style = MinecraftButtonStyle.STONE,
+                            onClick = { userDismissedLoadingDialog = true },
                             modifier = Modifier
-
-                                .weight(1.4f)
-
+                                .weight(1f)
                                 .height(32.dp),
-
-                            fontSize = 10.sp
-
+                            fontSize = 11.sp
                         )
-
                     }
-
                 }
-
             }
-
         }
 
     }

@@ -428,6 +428,7 @@ public class EditControlPopup {
 
     private void bindLayout() {
         mRootView = mScrollView.findViewById(R.id.edit_layout);
+        mScrollView.setKeepFocusing(true);
         mNameEditText = mScrollView.findViewById(R.id.editName_editText);
         mWidthEditText = mScrollView.findViewById(R.id.editSize_editTextX);
         mHeightEditText = mScrollView.findViewById(R.id.editSize_editTextY);
@@ -479,10 +480,14 @@ public class EditControlPopup {
             if (internalChanges)
                 return;
 
-            mCurrentlyEditedButton.getProperties().name = s.toString();
+            String label = s.toString();
+            mCurrentlyEditedButton.getProperties().name = label;
 
-            // Cheap and unoptimized, doesn't break the abstraction layer
-            mCurrentlyEditedButton.setProperties(mCurrentlyEditedButton.getProperties(), false);
+            if (mCurrentlyEditedButton instanceof android.widget.TextView) {
+                ((android.widget.TextView) mCurrentlyEditedButton).setText(label);
+            } else {
+                mCurrentlyEditedButton.getControlView().invalidate();
+            }
         });
 
         mWidthEditText.addTextChangedListener((SimpleTextWatcher) s -> {

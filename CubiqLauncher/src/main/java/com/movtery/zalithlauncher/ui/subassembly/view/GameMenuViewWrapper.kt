@@ -172,6 +172,11 @@ class GameMenuViewWrapper(
         val memoryTextView: TextView = view.findViewById(R.id.memory_text)
         val fpsTextView: TextView = view.findViewById(R.id.fps_text)
 
+        val scaleFactor = com.movtery.zalithlauncher.game.launch.MCOptions.getGuiScaleFactor()
+        val scaledSp = 12f * scaleFactor
+        memoryTextView.textSize = scaledSp
+        fpsTextView.textSize = scaledSp
+
         fun updateText() {
             if (showMemory) {
                 val raw = "${this@GameMenuViewWrapper.memoryText} ${getUsedDeviceMemory()}/${getTotalDeviceMemory()}"

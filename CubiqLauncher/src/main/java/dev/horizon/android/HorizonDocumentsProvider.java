@@ -26,11 +26,25 @@ public final class HorizonDocumentsProvider extends DocumentsProvider {
             throws FileNotFoundException;
 
     @Override public boolean onCreate() {
-        System.loadLibrary("horizon_android");
+        try {
+            if (getContext() != null) {
+                java.io.File nativeLibDir = new java.io.File(getContext().getFilesDir(), "app_data/lib");
+                java.io.File horizonLib = new java.io.File(nativeLibDir, "libhorizon_android.so");
+                if (horizonLib.exists()) {
+                    System.load(horizonLib.getAbsolutePath());
+                } else {
+                    System.loadLibrary("horizon_android");
+                }
+            }
+        } catch (Throwable ignored) {}
         return true;
     }
     private String call(String operation, String id, String arg) throws FileNotFoundException {
-        return nativeCall(getContext().getFilesDir().getAbsolutePath(), operation, id, arg);
+        try {
+            return nativeCall(getContext().getFilesDir().getAbsolutePath(), operation, id, arg);
+        } catch (Throwable e) {
+            throw new FileNotFoundException("Horizon native engine is not downloaded or available.");
+        }
     }
     private Cursor query(String operation, String id, String[] projection, String[] defaults)
             throws FileNotFoundException {

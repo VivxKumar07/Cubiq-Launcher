@@ -266,7 +266,6 @@
             android:label="Minecraft Cubiq Edition"
             android:process=":horizon"
             android:launchMode="singleTask"
-            android:taskAffinity="com.cubiq.app.horizon"
             android:clearTaskOnLaunch="true"
             android:multiprocess="false"
             android:exported="true"

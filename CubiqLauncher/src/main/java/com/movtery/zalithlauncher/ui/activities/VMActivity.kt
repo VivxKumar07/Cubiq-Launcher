@@ -875,6 +875,7 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                     AllSettings.lastCrashLogPath.save("")
                     val mainIntent = Intent(this@VMActivity, MainActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        putExtra("FROM_GAME_EXIT", true)
                     }
                     startActivity(mainIntent)
                     finish()

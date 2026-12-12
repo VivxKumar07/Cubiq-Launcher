@@ -276,7 +276,7 @@ fun AboutInfoScreen(
                             "Overhauled 3D Wardrobe: Cutout skin masking under 3D outfits, crisp alpha-preserving extruded 3D silhouettes for hats/wings/ears/glasses & grounded companion pets, uniform filter grids, aligned Player Lookup bar, and Community Skins & Capes loaded below Cubiq picks",
                             "Genuine Minecraft Audio & UI Clicks: Authentic Minecraft OST music stations, working Natural Minecraft click sound & Mojang note-block sound packs (Xylobone, Bit, Pop)",
                             "Download Hub & Persistence: Theme-matched accent buttons across Download Hub & Recording Hardware badge, full-screen scrollable Game/Favorites/Search tabs, and persistent Settings tab & scroll memory",
-                            "Minecraft Cubiq Edition (Horizon): Fixed joystick sprint lock, Vulkan tuning & updated in-game menu labels to Cubiq Settings"
+                            "Minecraft Cubiq Edition: Fixed joystick sprint lock, Vulkan tuning & updated in-game menu labels to Cubiq Settings"
                         )
                         simpleNotes.forEach { note ->
                             Text(

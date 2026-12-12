@@ -125,6 +125,7 @@ import com.movtery.zalithlauncher.game.account.auth_server.models.AuthResult
 import com.movtery.zalithlauncher.game.account.getAccountTypeName
 import com.movtery.zalithlauncher.game.account.getUUIDFromUserName
 import com.movtery.zalithlauncher.game.account.isLocalAccount
+import com.movtery.zalithlauncher.game.account.isCubiqAccount
 import com.movtery.zalithlauncher.game.account.isMicrosoftAccount
 import com.movtery.zalithlauncher.game.account.isSkinChangeAllowed
 import com.movtery.zalithlauncher.game.account.wardrobe.EmptyCape
@@ -1229,7 +1230,7 @@ fun OtherAccountReloginDialog(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = account.accountType ?: stringResource(R.string.account_relogin_title),
+                        text = getAccountTypeName(account),
                         style = MaterialTheme.typography.titleMedium
                     )
                     Spacer(modifier = Modifier.size(16.dp))

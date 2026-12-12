@@ -164,10 +164,15 @@ internal object CubiqAudioCapture {
                         val inIdx = audioCodec.dequeueInputBuffer(10_000L)
                         if (inIdx >= 0) {
                             val inBuf = audioCodec.getInputBuffer(inIdx)
-                            inBuf?.clear()
-                            inBuf?.put(pcmBuf, 0, readBytes.coerceAtMost(inBuf.capacity()))
-                            val ptsUs = ((System.nanoTime() - startTimeNs) / 1000L).coerceAtLeast(0L)
-                            audioCodec.queueInputBuffer(inIdx, 0, readBytes, ptsUs, 0)
+                            val safeLen = if (inBuf != null) readBytes.coerceAtMost(inBuf.capacity()) else 0
+                            if (inBuf != null && safeLen > 0) {
+                                inBuf.clear()
+                                inBuf.put(pcmBuf, 0, safeLen)
+                                val ptsUs = ((System.nanoTime() - startTimeNs) / 1000L).coerceAtLeast(0L)
+                                audioCodec.queueInputBuffer(inIdx, 0, safeLen, ptsUs, 0)
+                            } else {
+                                audioCodec.queueInputBuffer(inIdx, 0, 0, 0L, 0)
+                            }
                         }
                     } else if (stopping) {
                         val inIdx = audioCodec.dequeueInputBuffer(10_000L)

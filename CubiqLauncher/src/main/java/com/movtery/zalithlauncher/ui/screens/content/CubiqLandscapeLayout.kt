@@ -2,6 +2,7 @@ package com.movtery.zalithlauncher.ui.screens.content
 
 import com.movtery.zalithlauncher.setting.AllSettings
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -694,7 +695,7 @@ fun LandscapeLauncherLayout(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = activeAccountTitle,
-                            color = Color.White,
+                            color = customColors.fg,
                             fontFamily = MinecraftFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.5.sp,
@@ -703,7 +704,7 @@ fun LandscapeLauncherLayout(
                         )
                         Text(
                             text = activeAccountSub,
-                            color = Color(0xFFAAAAAA),
+                            color = customColors.fgMuted,
                             fontFamily = MinecraftFontFamily,
                             fontSize = 10.sp,
                             maxLines = 1,
@@ -1524,13 +1525,15 @@ fun LandscapePlayScreen(
                 }
             }
 
-            // Two-Way Sync: Carousel page change -> Selected Version Dropdown
-            LaunchedEffect(landscapePagerState.currentPage) {
-                if (allVersions.isNotEmpty()) {
-                    val pageIndex = landscapePagerState.currentPage % allVersions.size
-                    val pageVersion = allVersions.getOrNull(pageIndex)
-                    if (pageVersion != null && pageVersion.getVersionName() != currentVersion?.getVersionName()) {
-                        VersionsManager.saveVersion(pageVersion)
+            // Two-Way Sync: Carousel page settled -> Selected Version
+            LaunchedEffect(landscapePagerState) {
+                androidx.compose.runtime.snapshotFlow { landscapePagerState.settledPage }.collect { settledPage ->
+                    if (allVersions.isNotEmpty()) {
+                        val pageIndex = settledPage % allVersions.size
+                        val pageVersion = allVersions.getOrNull(pageIndex)
+                        if (pageVersion != null && pageVersion.getVersionName() != currentVersion?.getVersionName()) {
+                            VersionsManager.saveVersion(pageVersion)
+                        }
                     }
                 }
             }
@@ -1735,40 +1738,39 @@ fun LandscapePlayScreen(
         }
 
         if (customState.showQuickPlayDock) {
-        // Floating Bottom Dock (Selected Version Selector on Left + Big Green PLAY Button on Right)
+        // Floating Bottom Dock (Selected Version on Left + Inline Download Bar in Middle + PLAY Button on Right)
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 12.dp)
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // Background Download Bar if downloading
-                CompactBackgroundDownloadBar(
-                    onExpand = {
-                        val hState = com.movtery.zalithlauncher.game.horizon.HorizonManager.installState.value
-                        if (hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Preparing ||
-                            hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Downloading ||
-                            hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Configuring ||
-                            hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Finalizing
-                        ) {
-                            HorizonSetupNavState.showDialog = true
-                        } else {
-                            onSelectTab(1, 0)
-                            InstallationDownloadManager.showDialog()
-                        }
-                    }
-                )
+            val dockRunningTasks by com.movtery.zalithlauncher.coroutine.TaskSystem.tasksFlow.collectAsStateWithLifecycle()
+            val dockActiveInstaller by InstallationDownloadManager.activeInstaller.collectAsStateWithLifecycle()
+            val dockIsPreparing by InstallationDownloadManager.isPreparing.collectAsStateWithLifecycle()
+            val dockShowDialog by InstallationDownloadManager.showForegroundDialog.collectAsStateWithLifecycle()
+            val dockHorizonState by com.movtery.zalithlauncher.game.horizon.HorizonManager.installState.collectAsStateWithLifecycle()
+            val dockIsHorizonActive = dockHorizonState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Preparing ||
+                dockHorizonState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Downloading ||
+                dockHorizonState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Configuring ||
+                dockHorizonState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Finalizing
+            val dockHasActiveDownload = dockRunningTasks.any { it.id != com.movtery.zalithlauncher.game.account.MICROSOFT_LOGGING_TASK } ||
+                ((dockActiveInstaller != null || dockIsPreparing) && !dockShowDialog) ||
+                dockIsHorizonActive
 
-                // Dock Container
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+            // Dock Container (shared by both Hero Card mode & Lobby mode)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(
+                        animationSpec = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntSize>(
+                            dampingRatio = 0.85f,
+                            stiffness = 360f
+                        )
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                     // Left: Selected Version Card
                     val latestReleaseVersion by MinecraftOfficialContentManager.latestReleaseVersion.collectAsStateWithLifecycle()
                     val activeVer = currentVersion ?: allVersions.firstOrNull()
@@ -1813,13 +1815,13 @@ fun LandscapePlayScreen(
                             Column {
                                 Text(
                                     text = verTitle,
-                                    color = Color(0xFFAAAAAA),
+                                    color = customColors.fgMuted,
                                     fontFamily = MinecraftFontFamily,
                                     fontSize = 10.sp
                                 )
                                 Text(
                                     text = verDisplay,
-                                    color = Color.White,
+                                    color = customColors.fg,
                                     fontFamily = MinecraftFontFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
@@ -1833,7 +1835,7 @@ fun LandscapePlayScreen(
                             Icon(
                                 painter = painterResource(R.drawable.ic_keyboard_arrow_down),
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = customColors.fg,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1903,6 +1905,35 @@ fun LandscapePlayScreen(
                         }
                     }
 
+                    // Middle: Inline Background Download Progress Bar (both Hero Card & Lobby mode)
+                    if (!dockHasActiveDownload) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = dockHasActiveDownload,
+                        enter = androidx.compose.animation.expandHorizontally(androidx.compose.animation.core.tween(300)) +
+                            androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(240)),
+                        exit = androidx.compose.animation.shrinkHorizontally(androidx.compose.animation.core.tween(260)) +
+                            androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(200)),
+                        modifier = if (dockHasActiveDownload) Modifier.weight(1f) else Modifier
+                    ) {
+                        CompactBackgroundDownloadBar(
+                            onExpand = {
+                                val hState = com.movtery.zalithlauncher.game.horizon.HorizonManager.installState.value
+                                if (hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Preparing ||
+                                    hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Downloading ||
+                                    hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Configuring ||
+                                    hState is com.movtery.zalithlauncher.game.horizon.HorizonManager.InstallState.Finalizing
+                                ) {
+                                    HorizonSetupNavState.showDialog = true
+                                } else {
+                                    onSelectTab(1, 0)
+                                    InstallationDownloadManager.showDialog()
+                                }
+                            }
+                        )
+                    }
+
                     // Right: Textured Minecraft Green PLAY Button
                     MinecraftButton(
                         onClick = {
@@ -1914,11 +1945,10 @@ fun LandscapePlayScreen(
                         text = "PLAY",
                         fontSize = 18.sp,
                         modifier = Modifier
-                            .width(220.dp)
+                            .width(200.dp)
                             .height(48.dp)
                     )
                 }
-            }
         // Quick-Play Dock ends here
         }
         }
@@ -2227,6 +2257,13 @@ private fun LandscapeNavButton(
     accentColor: Color = Color(0xFFE53935),
     onClick: () -> Unit
 ) {
+    val themeColors = remember(
+        CubiqCustomizationManager.state.themePackId,
+        CubiqCustomizationManager.state.accentId,
+        CubiqCustomizationManager.state.customAccentHex,
+    ) {
+        CubiqCustomizationManager.state.resolveColors()
+    }
     val shape = RoundedCornerShape(if (collapsed) 10.dp else 8.dp)
     val iconSize = if (collapsed) 20.dp else if (expandedHeight < 33.dp) 17.dp else 19.dp
 
@@ -2265,7 +2302,7 @@ private fun LandscapeNavButton(
         if (!collapsed) {
             Text(
                 text = label,
-                color = if (isActive) Color.White else Color(0xFFC5CCD4),
+                color = if (isActive) themeColors.fg else themeColors.fgMuted,
                 fontFamily = MinecraftFontFamily,
                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
                 fontSize = if (expandedHeight < 33.dp) 11.5.sp else 12.5.sp,

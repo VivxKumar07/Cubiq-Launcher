@@ -22,6 +22,7 @@ object VersionArtworkResolver {
         if (clean.startsWith("26.3") || clean == "26.3" || clean.contains("wilderness") || profileLower.contains("wilderness")) return R.drawable.art_wilderness_bound
         if (clean.startsWith("26.2") || clean == "26.2") return R.drawable.art_chaos_cubed
         if (clean.startsWith("26.1") || clean == "26.1") return R.drawable.art_tiny_takeover
+        if (clean.startsWith("26.4")) return R.drawable.art_deep_freeze
         if (clean.matches(Regex("""^26\.[4-9].*""")) || clean.matches(Regex("""^2[7-9]\..*"""))) return R.drawable.art_pc_bundle
 
         // Game Drops (1.21.x branch)

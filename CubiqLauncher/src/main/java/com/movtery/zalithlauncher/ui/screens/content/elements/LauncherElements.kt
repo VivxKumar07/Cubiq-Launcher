@@ -277,9 +277,16 @@ fun LaunchGameOperation(
                 text = "$reason\n\nSuggested Fallback Renderer:\n• ${fallback.getRendererName()} (${fallback.getCompatibilityDescription()})\n\nWould you like to switch to ${fallback.getRendererName()} and launch?",
                 confirmText = "Switch & Play",
                 onConfirm = {
-                    com.movtery.zalithlauncher.game.renderer.Renderers.setCurrentRenderer(fallback.getUniqueIdentifier())
+                    val fallbackId = fallback.getUniqueIdentifier()
+                    com.movtery.zalithlauncher.game.renderer.Renderers.setCurrentRenderer(fallbackId)
+                    if (version.getVersionConfig().renderer.isEmpty()) {
+                        com.movtery.zalithlauncher.setting.AllSettings.renderer.save(fallbackId)
+                    }
                     version.getVersionConfig().apply {
-                        this.renderer = fallback.getUniqueIdentifier()
+                        this.renderer = fallbackId
+                        if (this.graphicsApi == com.movtery.zalithlauncher.game.version.installed.GraphicsApi.VULKAN) {
+                            this.graphicsApi = com.movtery.zalithlauncher.game.version.installed.GraphicsApi.DEFAULT_OPENGL
+                        }
                         runCatching { saveWithThrowable() }
                     }
                     launchGameViewModel.updateOperation(LaunchGameOperation.RealLaunch(version, quickPlay))
@@ -328,39 +335,29 @@ fun LaunchGameOperation(
                 }
 
                 Renderers.setCurrentRenderer(version.getRenderer())
-                var currentRenderer = Renderers.getCurrentRenderer()
+                val currentRenderer = Renderers.getCurrentRenderer()
 
                 val mcVer = version.getVersionInfo()?.minecraftVersion ?: version.getVersionName()
 
-                // 设备完全支持 Vulkan 时跳过渲染器的版本支持检查
-                val hasVulkan = version.hasVulkanBackend()
-                val currentRendererId = currentRenderer.getRendererId().lowercase()
-                val rendererRequiresVulkan = currentRenderer == KopperZinkRenderer || currentRendererId.contains("zink")
-
-                val isVulkanSupported = when {
-                    (rendererRequiresVulkan || version.getGraphicsApi() == com.movtery.zalithlauncher.game.version.installed.GraphicsApi.VULKAN) -> ensureVulkanSupported(version)
-                    rendererRequiresVulkan -> {
-                        // Zink translation layer requires Vulkan 1.2+ on the device, independent of MC 26.2+ profile
-                        runCatching {
-                            val caps = com.movtery.zalithlauncher.utils.device.VulkanChecker.checkCapabilities(null, null, null)
-                            caps != null && caps.isVersionSupported
-                        }.getOrDefault(true)
-                    }
-                    else -> true
-                }
-
-                if (rendererRequiresVulkan && !isVulkanSupported) {
-                    // Only fallback if the chosen renderer strictly requires Vulkan and Vulkan is missing
-                    Logger.warning("LaunchCheck", "Vulkan is not supported for renderer ${currentRenderer.getRendererName()}")
-                }
-
-                // 检查渲染器与 Minecraft 版本的兼容性及硬件支持
+                // Check renderer & hardware compatibility FIRST before any Vulkan eligibility popup
                 val rendererType = com.movtery.zalithlauncher.game.renderer.RendererType.fromRendererInterface(currentRenderer)
                 val isHardwareUnsupported = !rendererType.isHardwareSupported(activity)
                 val isVersionUnsupported = !rendererType.isCompatibleWithVersion(mcVer)
                 if (isHardwareUnsupported || isVersionUnsupported || !currentRenderer.isCompatibleWith(mcVer, activity)) {
                     launchGameViewModel.updateOperation(LaunchGameOperation.UnsupportedRenderer(currentRenderer, version, quickPlay))
                     return@LaunchedEffect
+                }
+
+                // Check Vulkan only if the selected renderer actually requires Vulkan (e.g., Kopper/Zink)
+                val currentRendererId = currentRenderer.getRendererId().lowercase()
+                val rendererRequiresVulkan = currentRenderer == KopperZinkRenderer || currentRendererId.contains("zink")
+                if (rendererRequiresVulkan) {
+                    val isVulkanSupported = ensureVulkanSupported(version)
+                    if (!isVulkanSupported) {
+                        Logger.warning("LaunchCheck", "Vulkan is not supported for renderer ${currentRenderer.getRendererName()}")
+                        launchGameViewModel.updateOperation(LaunchGameOperation.UnsupportedRenderer(currentRenderer, version, quickPlay))
+                        return@LaunchedEffect
+                    }
                 }
 
                 val unsupportedPlugins = NativePluginManager.getCheckedPlugins().filter { plugin ->

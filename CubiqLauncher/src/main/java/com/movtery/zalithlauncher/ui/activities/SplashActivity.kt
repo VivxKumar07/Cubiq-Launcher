@@ -72,6 +72,10 @@ class SplashActivity : BaseAppCompatActivity() {
 
     private val backStackViewModel: SplashBackStackViewModel by viewModels()
 
+    override fun isFullScreenActivity(): Boolean = true
+
+    override fun isIgnoreNotch(): Boolean = true
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         splashScreen.setOnExitAnimationListener { provider -> provider.remove() }

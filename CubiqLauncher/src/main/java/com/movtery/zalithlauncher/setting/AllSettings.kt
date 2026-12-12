@@ -1418,7 +1418,7 @@ object AllSettings : SettingsRegistry() {
     /**
      * 在悬浮球显示设备温度与电量状态
      */
-    val showThermalHud = boolSetting("showThermalHud", true)
+    val showThermalHud = boolSetting("showThermalHud", false)
 
     /**
      * 主页 Hero 背景主题 ("auto" 或特定版本艺术图 ID)

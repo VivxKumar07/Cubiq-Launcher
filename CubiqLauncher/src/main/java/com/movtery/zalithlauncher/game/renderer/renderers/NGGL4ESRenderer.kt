@@ -54,5 +54,8 @@ object NGGL4ESRenderer : RendererInterface {
 
     override fun getDlopenLibrary(): Lazy<List<String>> = lazy { emptyList() }
 
-    override fun getRendererLibrary(): String = "libng_gl4es.so"
+    override fun getRendererLibrary(): String {
+        val ngLib = java.io.File(com.movtery.zalithlauncher.path.PathManager.DIR_NATIVE_LIB, "libng_gl4es.so")
+        return if (ngLib.exists()) "libng_gl4es.so" else "libgl4es_114.so"
+    }
 }

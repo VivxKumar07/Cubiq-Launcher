@@ -1,6 +1,8 @@
 package com.movtery.zalithlauncher.game.account
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ElyByUserTypeTest {
@@ -30,5 +32,11 @@ class ElyByUserTypeTest {
         val account = Account(otherBaseUrl = "https://notely.by/api/authlib-injector")
 
         assertEquals("msa", account.minecraftUserType())
+    }
+
+    @Test
+    fun cubiqLinkedAccountIsRecognizedSeparatelyFromOfflineAccounts() {
+        assertTrue(Account(uniqueUUID = "cubiq-user-id").isCubiqAccount())
+        assertFalse(Account(accountType = AccountType.LOCAL.tag).isCubiqAccount())
     }
 }

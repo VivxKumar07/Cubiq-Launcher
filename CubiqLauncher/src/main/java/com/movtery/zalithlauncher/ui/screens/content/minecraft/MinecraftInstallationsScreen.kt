@@ -205,7 +205,9 @@ fun MinecraftInstallationsScreen(
 
     var showHorizonSetup by remember { mutableStateOf(false) }
 
-    val isHorizonInstalled = remember(showHorizonSetup) {
+    val horizonInstallState by HorizonManager.installState.collectAsStateWithLifecycle()
+
+    val isHorizonInstalled = remember(showHorizonSetup, horizonInstallState) {
         HorizonManager.isInstalled(context)
     }
 

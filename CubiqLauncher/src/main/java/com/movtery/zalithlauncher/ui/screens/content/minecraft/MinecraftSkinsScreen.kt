@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -543,20 +544,41 @@ fun MinecraftSkinsScreen(
         }
 
         Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Top 3 Sub-Tabs
+            // Top 4 Sub-Tabs (3D Outer Gear & Emotes locked with COMING SOON tag)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("CUBIQ SKINS", "CUBIQ CAPES", "3D OUTER GEAR & PETS").forEachIndexed { idx, title ->
+                listOf("CUBIQ SKINS", "CUBIQ CAPES", "3D OUTER GEAR", "EMOTES").forEachIndexed { idx, title ->
                     val active = selectedTab == idx
-                    MinecraftButton(
-                        onClick = {
-                            MinecraftSoundHelper.playClickSound()
-                            selectedTab = idx
-                        },
-                        style = if (active) MinecraftButtonStyle.GREEN else MinecraftButtonStyle.STONE,
-                        text = title,
-                        fontSize = 10.sp,
-                        modifier = Modifier.weight(1f).height(34.dp),
-                    )
+                    val isComingSoonTab = idx >= 2
+                    Box(modifier = Modifier.weight(1f)) {
+                        MinecraftButton(
+                            onClick = {
+                                MinecraftSoundHelper.playClickSound()
+                                selectedTab = idx
+                            },
+                            style = if (active) MinecraftButtonStyle.GREEN else MinecraftButtonStyle.STONE,
+                            text = title,
+                            fontSize = 9.5.sp,
+                            modifier = Modifier.fillMaxWidth().height(36.dp),
+                        )
+                        if (isComingSoonTab) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-3).dp, y = (-4).dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFFF59E0B))
+                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    text = "COMING SOON",
+                                    color = Color(0xFF111827),
+                                    fontFamily = MinecraftFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 6.5.sp,
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -834,15 +856,17 @@ fun MinecraftSkinsScreen(
                         }
                     }
 
-                    else -> {
-                        // Header Controls for Cubiq 3D Outer Textures, Hats, Wings & Pets
+                    2 -> {
+                        // Locked 3D Outer Gear & Pets (all buttons & items tagged COMING SOON)
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 UniformChipGrid(
                                     items = cosmeticCategories.map { cat ->
-                                        Triple(cat, cosmeticCategory == cat) { cosmeticCategory = cat }
+                                        Triple("$cat • SOON", cosmeticCategory == cat) {
+                                            Toast.makeText(context, "3D Outer Gear is coming soon!", Toast.LENGTH_SHORT).show()
+                                        }
                                     },
-                                    accent = customColors.accent,
+                                    accent = Color(0xFFF59E0B),
                                     columns = 3,
                                 )
                                 Row(
@@ -851,26 +875,21 @@ fun MinecraftSkinsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "Cubiq 3D Store (${visibleCosmetics.size} items) • Tap to wear in 3D",
-                                        color = customColors.fgSubtle,
+                                        text = "3D Outer Gear & Pets (${visibleCosmetics.size} items) • Coming Soon",
+                                        color = Color(0xFFFBBF24),
                                         fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    if (equippedCosmeticsMap.isNotEmpty()) {
+                                    Box {
                                         MinecraftButton(
                                             onClick = {
-                                                equippedCosmeticsMap = emptyMap()
-                                                scope.launch {
-                                                    val activeCape = millidaCapes.find { it.id == CubiqStageWardrobeState.activeAnimatedCapeId }
-                                                        ?: MillidaWardrobeCatalog.mojangCapes.find { it.id == CubiqStageWardrobeState.activeAnimatedCapeId }
-                                                        ?: communityCapes.find { it.id == CubiqStageWardrobeState.activeAnimatedCapeId }
-                                                    MillidaWardrobeCatalog.saveAndRestoreWardrobe(context, activeCape, emptyList())
-                                                }
+                                                Toast.makeText(context, "Coming soon!", Toast.LENGTH_SHORT).show()
                                             },
                                             style = MinecraftButtonStyle.STONE,
-                                            text = "CLEAR GEAR",
+                                            enabled = false,
+                                            text = "COMING SOON",
                                             fontSize = 9.5.sp,
                                             modifier = Modifier.height(34.dp).widthIn(min = 124.dp),
                                         )
@@ -880,44 +899,154 @@ fun MinecraftSkinsScreen(
                         }
 
                         items(visibleCosmetics, key = { it.id }) { item ->
-                            val equipped = equippedCosmeticsMap[item.slot]?.id == item.id
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (equipped) customColors.accent.copy(alpha = 0.22f) else customColors.surface,
-                                border = BorderStroke(if (equipped) 1.5.dp else 1.dp, if (equipped) customColors.accent else customColors.border),
-                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
-                                    MinecraftSoundHelper.playClickSound()
-                                    toggleCosmetic(item)
-                                },
+                                color = customColors.surface.copy(alpha = 0.6f),
+                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        MinecraftSoundHelper.playClickSound()
+                                        Toast.makeText(context, "${item.name}: Coming Soon!", Toast.LENGTH_SHORT).show()
+                                    },
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    AsyncImage(
-                                        model = item.previewUrl,
-                                        contentDescription = item.name,
+                                Box {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        AsyncImage(
+                                            model = item.previewUrl,
+                                            contentDescription = item.name,
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0xFF1F2227)),
+                                            contentScale = ContentScale.Fit,
+                                            alpha = 0.55f,
+                                        )
+                                        Text(
+                                            text = item.name,
+                                            color = Color.White.copy(alpha = 0.7f),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${item.slot} • ${item.rarity}",
+                                            color = customColors.fgSubtle,
+                                            fontSize = 9.sp,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Box(
                                         modifier = Modifier
-                                            .size(56.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(Color(0xFF1F2227)),
-                                        contentScale = ContentScale.Fit,
-                                    )
-                                    Text(
-                                        text = item.name,
-                                        color = if (equipped) customColors.accent else Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 10.5.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${item.slot} • ${item.rarity}",
-                                        color = if (equipped) customColors.accent else customColors.fgSubtle,
-                                        fontSize = 9.sp,
-                                        maxLines = 1,
-                                    )
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(Color(0xFFF59E0B))
+                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "COMING SOON",
+                                            color = Color(0xFF111827),
+                                            fontFamily = MinecraftFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 7.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    else -> {
+                        val millidaEmotes = MillidaWardrobeCatalog.getCachedEmotes()
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "Millida Emotes (${millidaEmotes.size} items) • Coming Soon",
+                                    color = Color(0xFFFBBF24),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                MinecraftButton(
+                                    onClick = { Toast.makeText(context, "Emotes coming soon!", Toast.LENGTH_SHORT).show() },
+                                    style = MinecraftButtonStyle.STONE,
+                                    enabled = false,
+                                    text = "COMING SOON",
+                                    fontSize = 9.5.sp,
+                                    modifier = Modifier.height(34.dp).widthIn(min = 124.dp),
+                                )
+                            }
+                        }
+                        items(millidaEmotes, key = { it.id }) { emote ->
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = customColors.surface.copy(alpha = 0.6f),
+                                border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        MinecraftSoundHelper.playClickSound()
+                                        Toast.makeText(context, "${emote.name}: Coming Soon!", Toast.LENGTH_SHORT).show()
+                                    },
+                            ) {
+                                Box {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        AsyncImage(
+                                            model = emote.previewUrl,
+                                            contentDescription = emote.name,
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0xFF1F2227)),
+                                            contentScale = ContentScale.Fit,
+                                            alpha = 0.55f,
+                                        )
+                                        Text(
+                                            text = emote.name,
+                                            color = Color.White.copy(alpha = 0.7f),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "EMOTE • ${emote.rarity}",
+                                            color = customColors.fgSubtle,
+                                            fontSize = 9.sp,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(Color(0xFFF59E0B))
+                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "COMING SOON",
+                                            color = Color(0xFF111827),
+                                            fontFamily = MinecraftFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 7.sp,
+                                        )
+                                    }
                                 }
                             }
                         }

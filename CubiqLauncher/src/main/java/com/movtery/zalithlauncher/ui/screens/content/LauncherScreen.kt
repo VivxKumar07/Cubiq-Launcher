@@ -31,6 +31,7 @@ import com.movtery.zalithlauncher.ui.screens.content.horizon.HorizonSetupDialog
 
 
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 
 
@@ -1681,6 +1682,18 @@ fun LauncherScreen(
                                                                     easing = androidx.compose.animation.core.FastOutSlowInEasing
                                                                 )
                                                             )
+                                                        }
+                                                    }
+                                                }
+
+                                                LaunchedEffect(heroPagerState) {
+                                                    androidx.compose.runtime.snapshotFlow { heroPagerState.settledPage }.collect { settledPage ->
+                                                        if (allVersions.isNotEmpty()) {
+                                                            val settledIndex = settledPage % allVersions.size
+                                                            val settledVersion = allVersions.getOrNull(settledIndex)
+                                                            if (settledVersion != null && settledVersion.getVersionName() != currentVersion?.getVersionName()) {
+                                                                VersionsManager.saveVersion(settledVersion)
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -7299,6 +7312,17 @@ fun CompactBackgroundDownloadBar(
 
     if (!hasActiveTasks) return
 
+    androidx.compose.animation.AnimatedVisibility(
+        visible = true,
+        enter = androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(260)) + androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220)),
+        exit = androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(220)) + androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180)),
+        modifier = Modifier.animateContentSize(
+            animationSpec = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntSize>(
+                dampingRatio = 0.85f,
+                stiffness = 380f
+            )
+        )
+    ) {
     val isHorizonOnly = isHorizonActive && activeInstaller == null && !isPreparing && relevantTasks.isEmpty()
 
 
@@ -7958,7 +7982,7 @@ fun CompactBackgroundDownloadBar(
 
     }
 
-
+    }
 
 }
 
@@ -7994,11 +8018,14 @@ fun PersistentCrashDialog(
 
 ) {
 
-
-
     val context = LocalContext.current
-
-
+    val compactLandscape =
+        androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    val dialogPadding = if (compactLandscape) 10.dp else 16.dp
+    val contentSpacing = if (compactLandscape) 6.dp else 12.dp
+    val logPreviewMaxHeight = if (compactLandscape) 64.dp else 160.dp
+    val actionButtonHeight = 36.dp
 
     val logFile = remember(logPath) { File(logPath) }
 
@@ -8065,34 +8092,16 @@ fun PersistentCrashDialog(
 
 
                 .clip(RoundedCornerShape(4.dp))
-
-
-
                 .background(Color(0xFF1E1E20))
-
-
-
                 .border(BorderStroke(1.5.dp, Color(0xFFEF4444)), RoundedCornerShape(4.dp))
-
-
-
-                .padding(16.dp)
-
-
-
+                .padding(dialogPadding)
         ) {
-
-
 
             Column(
 
-
-
                 modifier = Modifier.fillMaxWidth(),
 
-
-
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(contentSpacing)
 
 
 
@@ -8272,11 +8281,9 @@ fun PersistentCrashDialog(
 
 
 
-                    fontSize = 11.sp,
+                    fontSize = if (compactLandscape) 10.sp else 11.sp,
 
-
-
-                    lineHeight = 15.sp
+                    lineHeight = if (compactLandscape) 13.sp else 15.sp
 
 
 
@@ -8304,7 +8311,7 @@ fun PersistentCrashDialog(
 
 
 
-                        .heightIn(max = 160.dp)
+                        .heightIn(max = logPreviewMaxHeight)
 
 
 
@@ -8440,7 +8447,7 @@ fun PersistentCrashDialog(
 
 
 
-                            .height(36.dp)
+                            .height(actionButtonHeight)
 
 
 
@@ -8508,7 +8515,7 @@ fun PersistentCrashDialog(
 
 
 
-                            .height(36.dp)
+                            .height(actionButtonHeight)
 
 
 
@@ -8548,7 +8555,7 @@ fun PersistentCrashDialog(
 
 
 
-                            .height(36.dp)
+                            .height(actionButtonHeight)
 
 
 

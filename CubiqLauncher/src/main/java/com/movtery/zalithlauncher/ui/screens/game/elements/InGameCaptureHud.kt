@@ -23,8 +23,10 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -39,6 +41,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,11 +52,13 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.movtery.inputmap.keycodes.LwjglGlfwKeycode
@@ -144,6 +149,15 @@ fun InGameCaptureHud(
         }
     } else null
 
+    val requestScreenRecordingPermission: () -> Unit = {
+        val projectionManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+        if (projectionLauncher != null && projectionManager != null) {
+            projectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+        } else {
+            Toast.makeText(context, "Screen recording not supported", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val startRecordingWithPerms: () -> Unit = {
         CubiqScreenRecorder.onFinishedCallback = { savedFile ->
             if (savedFile != null) {
@@ -156,35 +170,44 @@ fun InGameCaptureHud(
         }
         val fpsVal = AllSettings.recordFps.state
         val bitVal = AllSettings.recordBitrate.state
-        if (AllSettings.hudRecordGameOnly.state && activity != null) {
-            val started = CubiqScreenRecorder.startGameOnlyRecording(
-                activity = activity,
-                fps = fpsVal,
-                bitrate = bitVal
-            )
-            if (!started) {
-                Toast.makeText(context, "Failed to start game-only recorder", Toast.LENGTH_SHORT).show()
-            }
-        } else if (CubiqScreenRecorder.hasCachedPermission()) {
-            val started = CubiqScreenRecorder.startRecordingWithCache(
-                context = context,
-                fps = fpsVal,
-                bitrate = bitVal
-            )
-            if (!started) {
-                CubiqScreenRecorder.clearCachedPermission()
-                val projectionManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
-                if (projectionLauncher != null && projectionManager != null) {
-                    projectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+        runCatching {
+            if (AllSettings.hudRecordGameOnly.state && activity != null) {
+                val started = CubiqScreenRecorder.startGameOnlyRecording(
+                    activity = activity,
+                    fps = fpsVal,
+                    bitrate = bitVal
+                )
+                if (!started) {
+                    Toast.makeText(context, "Game-only capture unavailable; switching to screen capture", Toast.LENGTH_SHORT).show()
+                    if (CubiqScreenRecorder.hasCachedPermission()) {
+                        val screenStarted = CubiqScreenRecorder.startRecordingWithCache(
+                            context = context,
+                            fps = fpsVal,
+                            bitrate = bitVal
+                        )
+                        if (!screenStarted) {
+                            CubiqScreenRecorder.clearCachedPermission()
+                            requestScreenRecordingPermission()
+                        }
+                    } else {
+                        requestScreenRecordingPermission()
+                    }
                 }
-            }
-        } else {
-            val projectionManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
-            if (projectionLauncher != null && projectionManager != null) {
-                projectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+            } else if (CubiqScreenRecorder.hasCachedPermission()) {
+                val started = CubiqScreenRecorder.startRecordingWithCache(
+                    context = context,
+                    fps = fpsVal,
+                    bitrate = bitVal
+                )
+                if (!started) {
+                    CubiqScreenRecorder.clearCachedPermission()
+                    requestScreenRecordingPermission()
+                }
             } else {
-                Toast.makeText(context, "Screen recording not supported", Toast.LENGTH_SHORT).show()
+                requestScreenRecordingPermission()
             }
+        }.onFailure { err ->
+            Toast.makeText(context, "Recorder error: ${err.message ?: "unavailable"}", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -217,37 +240,56 @@ fun InGameCaptureHud(
         label = "RecAlpha"
     )
 
-    Box(
-        modifier = modifier
-            .offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
-            .pointerInput(posSetting) {
-                detectDragGestures(
-                    onDragEnd = {
-                        posSetting.updateState(Offset(offsetX, offsetY))
-                        posSetting.save()
-                    }
-                ) { change, dragAmount ->
-                    change.consume()
-                    offsetX = (offsetX + dragAmount.x).coerceAtLeast(0f)
-                    offsetY = (offsetY + dragAmount.y).coerceAtLeast(0f)
+    BoxWithConstraints(modifier = modifier) {
+        var hudSize by remember { mutableStateOf(IntSize.Zero) }
+        val maxOffsetX = (constraints.maxWidth - hudSize.width).coerceAtLeast(0).toFloat()
+        val maxOffsetY = (constraints.maxHeight - hudSize.height).coerceAtLeast(0).toFloat()
+
+        LaunchedEffect(maxOffsetX, maxOffsetY) {
+            offsetX = offsetX.coerceIn(0f, maxOffsetX)
+            offsetY = offsetY.coerceIn(0f, maxOffsetY)
+        }
+
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        offsetX.coerceIn(0f, maxOffsetX).roundToInt(),
+                        offsetY.coerceIn(0f, maxOffsetY).roundToInt()
+                    )
                 }
-            }
-    ) {
+                .onSizeChanged { hudSize = it }
+                .pointerInput(posSetting, maxOffsetX, maxOffsetY) {
+                    detectDragGestures(
+                        onDragEnd = {
+                            offsetX = offsetX.coerceIn(0f, maxOffsetX)
+                            offsetY = offsetY.coerceIn(0f, maxOffsetY)
+                            posSetting.updateState(Offset(offsetX, offsetY))
+                            posSetting.save()
+                        }
+                    ) { change, dragAmount ->
+                        change.consume()
+                        offsetX = (offsetX + dragAmount.x).coerceIn(0f, maxOffsetX)
+                        offsetY = (offsetY + dragAmount.y).coerceIn(0f, maxOffsetY)
+                    }
+                }
+        ) {
         Row(
             modifier = Modifier
-                .height(28.dp)
-                .shadow(4.dp, RoundedCornerShape(14.dp))
-                .clip(RoundedCornerShape(14.dp))
+                .defaultMinSize(minHeight = 32.dp)
+                .shadow(4.dp, RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .background(Color(0xCC10121A))
-                .border(0.75.dp, Color(0x38FFFFFF), RoundedCornerShape(14.dp))
+                .border(0.75.dp, Color(0x38FFFFFF), RoundedCornerShape(16.dp))
                 .alpha(alpha)
-                .padding(horizontal = 5.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             // 1. Direct Screenshot Button (Camera Shutter Icon)
             Row(
                 modifier = Modifier
+                    .height(22.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0x28FFFFFF))
                     .border(0.5.dp, Color(0x30FFFFFF), RoundedCornerShape(10.dp))
@@ -307,6 +349,7 @@ fun InGameCaptureHud(
             // 2. Built-in In-Game Mic Toggle
             Row(
                 modifier = Modifier
+                    .height(22.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (isMicEnabled) Color(0x3022C55E) else Color(0x28FFFFFF))
                     .border(
@@ -350,7 +393,10 @@ fun InGameCaptureHud(
                     text = if (isMicEnabled) "MIC ON" else "MIC",
                     color = if (isMicEnabled) Color(0xFF86EFAC) else Color.White,
                     fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    style = androidx.compose.ui.text.TextStyle(lineHeight = 10.sp),
+                    modifier = Modifier.offset(y = (-1).dp)
                 )
             }
 
@@ -366,6 +412,7 @@ fun InGameCaptureHud(
             if (!isRecording) {
                 Row(
                     modifier = Modifier
+                        .height(22.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0x2EFF3B30))
                         .border(0.5.dp, Color(0x88FF3B30), RoundedCornerShape(10.dp))
@@ -398,7 +445,10 @@ fun InGameCaptureHud(
                         text = "REC",
                         color = Color.White,
                         fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        style = androidx.compose.ui.text.TextStyle(lineHeight = 10.5.sp),
+                        modifier = Modifier.offset(y = (-1).dp)
                     )
                 }
             } else {
@@ -409,10 +459,11 @@ fun InGameCaptureHud(
                 ) {
                     Row(
                         modifier = Modifier
+                            .height(22.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0x38FF2222))
                             .border(0.5.dp, Color(0x88FF3333), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
@@ -430,13 +481,19 @@ fun InGameCaptureHud(
                             color = Color(0xFFFF5252),
                             fontSize = 9.5.sp,
                             fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            style = androidx.compose.ui.text.TextStyle(
+                                lineHeight = 12.sp,
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+                            ),
+                            modifier = Modifier.height(12.dp)
                         )
                     }
 
                     // Explicit STOP Button with Red Square Icon
                     Row(
                         modifier = Modifier
+                            .height(22.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xD9FF3B30))
                             .border(0.5.dp, Color(0xFFFF8888), RoundedCornerShape(10.dp))
@@ -463,11 +520,17 @@ fun InGameCaptureHud(
                             text = "STOP",
                             color = Color.White,
                             fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            style = androidx.compose.ui.text.TextStyle(
+                                lineHeight = 12.sp,
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false)
+                            ),
+                            modifier = Modifier.height(12.dp)
                         )
                     }
                 }
             }
+        }
         }
     }
 }

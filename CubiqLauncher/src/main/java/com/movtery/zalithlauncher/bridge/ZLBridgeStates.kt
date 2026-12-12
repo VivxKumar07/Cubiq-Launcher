@@ -39,6 +39,16 @@ object ZLBridgeStates {
         this._cursorMode.update { mode }
     }
 
+    @Volatile
+    var onToggleVirtualMouse: (() -> Unit)? = null
+
+    @JvmStatic
+    fun toggleVirtualMouse(): Boolean {
+        val cb = onToggleVirtualMouse ?: return false
+        cb.invoke()
+        return true
+    }
+
     private val _cursorShape = MutableStateFlow(CursorShape.Arrow)
     /** 状态：指针形状 */
     val cursorShape = _cursorShape.asStateFlow()

@@ -106,15 +106,15 @@ class GameLauncher(
         // Always set the renderer according to the version's configuration
         val minecraftVersion = version.getVersionInfo()?.minecraftVersion ?: version.getVersionName()
         var activeRenderer = version.getRenderer()
-        if (activeRenderer.contains("ltw", ignoreCase = true) && Version.isMaliGpuHardware()) {
-            val maliWarn = "Notice: Mali GPU detected with LTW renderer. Auto-falling back to Holy GL4ES to prevent crash (Bug 9)."
+        val isAfter12111 = org.jackhuang.hmcl.util.versioning.GameVersionNumber.compare(minecraftVersion, "1.21.11") > 0
+        if (!isAfter12111 && activeRenderer.contains("ltw", ignoreCase = true) && Version.isMaliGpuHardware()) {
+            val maliWarn = "Notice: Mali GPU detected with LTW renderer. Auto-falling back to Krypton Wrapper to prevent crash (Bug 9)."
             appendInfo(maliWarn)
             Logger.warning(TAG, maliWarn)
             activeRenderer = com.movtery.zalithlauncher.game.renderer.renderers.NGGL4ESRenderer.getUniqueIdentifier()
-        } else if (activeRenderer.contains("ltw", ignoreCase = true) &&
-            org.jackhuang.hmcl.util.versioning.GameVersionNumber.compare(minecraftVersion, "1.21") >= 0 &&
-            org.jackhuang.hmcl.util.versioning.GameVersionNumber.compare(minecraftVersion, "26.0") < 0) {
-            val ltwWarn = "Notice: Minecraft $minecraftVersion core shaders are incompatible with LTW GLSL translator (Bug 14A). Auto-falling back to Holy GL4ES for visual stability."
+        } else if (!isAfter12111 && activeRenderer.contains("ltw", ignoreCase = true) &&
+            org.jackhuang.hmcl.util.versioning.GameVersionNumber.compare(minecraftVersion, "1.21") >= 0) {
+            val ltwWarn = "Notice: Minecraft $minecraftVersion core shaders are incompatible with LTW GLSL translator (Bug 14A). Auto-falling back to Krypton Wrapper for visual stability."
             appendInfo(ltwWarn)
             Logger.warning(TAG, ltwWarn)
             activeRenderer = com.movtery.zalithlauncher.game.renderer.renderers.NGGL4ESRenderer.getUniqueIdentifier()

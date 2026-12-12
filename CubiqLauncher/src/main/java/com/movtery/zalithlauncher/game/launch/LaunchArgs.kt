@@ -173,13 +173,13 @@ class LaunchArgs(
      * LWJGL2 时代（版本 <= 299）额外加入 lwjgl-lwjglx.jar 桥接层。
      * lwjgl.jar 核心优先 -> merged-modules -> 其余模块。
      */
-    private fun getLWJGL3ClassPath(): String {
+    private fun getLWJGL3ClassPath(usesLwjglSdl: Boolean): String {
         val versionDir = lwjglVersionDir(lwjglVersion)
         val dir = File(PathManager.DIR_COMPONENTS, "lwjgl/$versionDir")
         val isLwjgl2 = lwjglVersion in 1..299
         return dir.listFiles { file -> file.name.endsWith(".jar") }
             ?.sortedBy { file -> lwjglJarOrder(file.name, versionDir, isLwjgl2) }
-            ?.filter { file -> isLwjgl2 || file.name != "lwjgl-lwjglx.jar" }
+            ?.filter { file -> shouldIncludeBundledLwjglJar(file.name, isLwjgl2, usesLwjglSdl) }
             ?.joinToString(":") { it.absolutePath }
             ?: ""
     }
@@ -289,7 +289,7 @@ class LaunchArgs(
         val usesLwjglSdl = gameManifest.libraries.usesLwjglSdl()
         val launchClassPath = buildList {
             // ALWAYS prioritize Cubiq Android-patched LWJGL (MemoryUtil, CallbackBridge)
-            add(getLWJGL3ClassPath())
+            add(getLWJGL3ClassPath(usesLwjglSdl))
             add(LibPath.MIO_LAUNCH_WRAPPER.absolutePath)
             putLaunchClassPath(gameManifest, allowLwjglSdlClasses = usesLwjglSdl)
         }.filter { it.isNotEmpty() }.joinToString(":")
@@ -466,6 +466,16 @@ class LaunchArgs(
         }
         return list.toTypedArray()
     }
+}
+
+internal fun shouldIncludeBundledLwjglJar(
+    name: String,
+    isLwjgl2: Boolean,
+    usesLwjglSdl: Boolean
+): Boolean {
+    if (!isLwjgl2 && name == "lwjgl-lwjglx.jar") return false
+    // Let the version manifest's SDL binding win over the older bundled SDL classes.
+    return !(usesLwjglSdl && name == "lwjgl-sdl.jar")
 }
 
 /**

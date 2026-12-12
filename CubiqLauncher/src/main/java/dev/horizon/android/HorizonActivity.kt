@@ -58,6 +58,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
@@ -154,222 +155,243 @@ import kotlin.math.roundToInt
  */
 open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner, ActivityResultRegistryOwner {
 
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val appViewModelStore = ViewModelStore()
+    private val savedStateRegistryController = SavedStateRegistryController.create(this)
+    private val backDispatcher = OnBackPressedDispatcher()
+
+    private val activityResultRegistryImpl = object : ActivityResultRegistry() {
+        override fun <I, O> onLaunch(
+            requestCode: Int,
+            contract: ActivityResultContract<I, O>,
+            input: I,
+            options: ActivityOptionsCompat?
+        ) {
+            val intent = contract.createIntent(this@HorizonActivity, input)
+            if (intent.action == "androidx.activity.result.contract.action.REQUEST_PERMISSIONS") {
+                val permissions = intent.getStringArrayExtra("androidx.activity.result.contract.extra.PERMISSIONS") ?: emptyArray()
+                androidx.core.app.ActivityCompat.requestPermissions(this@HorizonActivity, permissions, requestCode)
+            } else {
+                this@HorizonActivity.startActivityForResult(intent, requestCode, options?.toBundle())
+            }
+        }
+    }
+
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val viewModelStore: ViewModelStore get() = appViewModelStore
+    override val savedStateRegistry: SavedStateRegistry get() = savedStateRegistryController.savedStateRegistry
+    override val onBackPressedDispatcher: OnBackPressedDispatcher get() = backDispatcher
+    override val activityResultRegistry: ActivityResultRegistry get() = activityResultRegistryImpl
+
     companion object {
         private const val TAG = "HorizonActivity"
 
-        init {
-            unsealHiddenApis()
-            try {
-                android.system.Os.setenv("WGPU_BACKEND", "vulkan", true)
-                android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
-            } catch (_: Throwable) {}
-            try {
-                var filesDir = File("/data/user/0/com.cubiq.app/files")
-                if (!filesDir.exists()) {
-                    filesDir = File("/data/data/com.cubiq.app/files")
+        /** Blur radius (dp) applied to the game surface behind the menu/overlay window. */
+        private const val OVERLAY_BLUR_RADIUS_DP = 24f
+
+        @Volatile private var sCancelFolderCopy = false
+        @Volatile private var sCopyFilesDone = 0
+        @Volatile private var sCopyFilesTotal = 0
+        @Volatile private var sCopyCurrentFile = ""
+
+        @JvmStatic
+        fun cancelFolderCopy() {
+            sCancelFolderCopy = true
+        }
+
+        @JvmStatic
+        fun getFolderCopyProgress(): String {
+            return "$sCopyFilesDone|$sCopyFilesTotal|${sCopyCurrentFile}"
+        }
+
+        @JvmStatic
+        fun copyFolderTree(context: Context?, treeUriString: String?, destDirPath: String?): String {
+            sCancelFolderCopy = false
+            sCopyFilesDone = 0
+            sCopyFilesTotal = 0
+            sCopyCurrentFile = "Scanning folder..."
+            return try {
+                if (context == null || treeUriString == null || destDirPath == null) {
+                    return "ERROR: Invalid folder import arguments"
                 }
-                val targetDir = File(filesDir, ".local/horizon-client/26.3")
-                val optFiles = listOf(File(filesDir, "options.txt"), File(targetDir, "options.txt"))
-                // Sync guiScale from the most recently modified options.txt so in-game / launcher changes always persist
-                val newestGuiScale = optFiles
-                    .filter { it.exists() }
-                    .sortedByDescending { it.lastModified() }
-                    .firstNotNullOfOrNull { f ->
-                        Regex("""(?m)^guiScale:(\d+)""").find(f.readText())?.groupValues?.getOrNull(1)
-                    }
-                for (optFile in optFiles) {
-                    if (optFile.exists()) {
-                        var text = optFile.readText()
-                        if (newestGuiScale != null && text.contains("guiScale:")) {
-                            val updated = text.replace(Regex("""(?m)^guiScale:\d+"""), "guiScale:$newestGuiScale")
-                            if (updated != text) {
-                                text = updated
-                                optFile.writeText(text.trim() + "\n")
-                            }
-                        }
-                        val defaults = mapOf(
-                            "guiScale:" to "guiScale:3",
-                            "renderDistance:" to "renderDistance:6",
-                            "simulationDistance:" to "simulationDistance:6",
-                            "mipmapLevels:" to "mipmapLevels:4",
-                            "biomeBlendRadius:" to "biomeBlendRadius:2",
-                            "cutoutLeaves:" to "cutoutLeaves:true",
-                            "ao:" to "ao:true",
-                            "entityShadows:" to "entityShadows:true",
-                            "renderClouds:" to "renderClouds:\"fancy\"",
-                            "textureFiltering:" to "textureFiltering:1",
-                            "maxFps:" to "maxFps:260",
-                            "graphicsPreset:" to "graphicsPreset:\"fancy\""
-                        )
-                        var changed = false
-                        for ((prefix, fullLine) in defaults) {
-                            if (!text.contains(prefix)) {
-                                text = "$text\n$fullLine"
-                                changed = true
-                            }
-                        }
-                        val v121Marker = File(targetDir, ".cubiq_gfx_v121")
-                        if (!v121Marker.exists()) {
-                            val migrated = text
-                                .replace(Regex("""(?m)^mipmapLevels:\s*0\b"""), "mipmapLevels:2")
-                                .replace(Regex("""(?m)^mipmapLevels:\s*4\b"""), "mipmapLevels:2")
-                                .replace(Regex("""(?m)^textureFiltering:\s*0\b"""), "textureFiltering:1")
-                                .replace(Regex("""(?m)^renderDistance:\s*(?:[9]|1\d|2\d)\b"""), "renderDistance:6")
-                            if (migrated != text) {
-                                text = migrated
-                                changed = true
-                            }
-                        }
-                        if (changed) {
-                            optFile.writeText(text.trim() + "\n")
+                val treeUri = android.net.Uri.parse(treeUriString)
+                val treeDocId = try {
+                    android.provider.DocumentsContract.getTreeDocumentId(treeUri)
+                } catch (_: Throwable) {
+                    android.provider.DocumentsContract.getDocumentId(treeUri)
+                }
+                if (treeDocId.isNullOrEmpty()) {
+                    return "ERROR: Could not resolve selected folder ID"
+                }
+                var folderName: String? = null
+                runCatching {
+                    val docUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+                    context.contentResolver.query(
+                        docUri,
+                        arrayOf(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                        null, null, null
+                    )?.use { c ->
+                        if (c.moveToFirst() && !c.isNull(0)) {
+                            val name = c.getString(0)?.trim()
+                            if (!name.isNullOrEmpty()) folderName = name
                         }
                     }
                 }
-                val cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
-                val optimalWorkers = (cpuCores / 2).coerceIn(2, 4)
-                val optimalWorkerLimit = cpuCores.coerceIn(2, 6)
-                val gfxFiles = listOf(File(filesDir, "horizon-graphics.txt"), File(targetDir, "horizon-graphics.txt"))
-                val gfxContent = """
-preset:fast
-lodDistance:0
-farDetail:none
-caveCulling:true
-entityCulling:true
-chunkUpdates:1
-uploadBudgetKiB:2048
-textureBudgetMiB:192
-sky:true
-fog:true
-weather:true
-animatedTextures:true
-ditherCutoutMips:false
-presentMode:fifo
-framePacing:efficient
-workers:$optimalWorkers
-overlay:off
-resolutionScale:75
-fxaa:false
-taa:false
-upscaling:native
-screenshotQuality:1
-hdr:false
-batteryMode:false
-shadowCache:false
-graphicsApi:vulkan
-pickedShaderPack:
-                """.trimIndent()
-                val v121Marker = File(targetDir, ".cubiq_gfx_v121")
-                for (gf in gfxFiles) {
-                    if (!gf.exists()) {
-                        gf.parentFile?.mkdirs()
-                        gf.writeText(gfxContent)
-                    } else if (!v121Marker.exists()) {
-                        val existing = gf.readText()
-                        val migrated = existing
-                            .replace(Regex("""(?m)^ditherCutoutMips:\s*true\b"""), "ditherCutoutMips:false")
-                            .replace(Regex("""(?m)^presentMode:\s*auto\b"""), "presentMode:fifo")
-                            .replace(Regex("""(?m)^chunkUpdates:\s*[2-9]\b"""), "chunkUpdates:1")
-                            .replace(Regex("""(?m)^resolutionScale:\s*100\b"""), "resolutionScale:75")
-                        if (migrated != existing) {
-                            gf.writeText(migrated)
-                        }
-                    }
+                val resolvedName = (folderName ?: treeDocId.substringAfterLast('/').substringAfterLast(':').ifEmpty { "imported_world" })
+                    .replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_")
+                    .trim()
+                    .let { if (it.isEmpty() || it == "." || it == "..") "imported_world" else it }
+
+                val baseDir = File(destDirPath).apply { if (!exists()) mkdirs() }
+                var destFolder = File(baseDir, resolvedName)
+                var suffix = 1
+                while (destFolder.exists()) {
+                    destFolder = File(baseDir, "$resolvedName ($suffix)")
+                    suffix++
                 }
-                if (targetDir.exists() && !v121Marker.exists()) {
-                    runCatching { v121Marker.writeText("1") }
+                if (!destFolder.mkdirs() && !destFolder.exists()) {
+                    return "ERROR: Failed to create destination folder ${destFolder.name}"
                 }
-                val extrasFiles = listOf(
-                    File(filesDir, "horizon-extras.txt"),
-                    File(filesDir.parentFile, "horizon-extras.txt"),
-                    File(targetDir, "horizon-extras.txt")
-                )
-                val extrasContent = """
-fullbright:false
-dynamicLights:false
-zoom:false
-zoomKey:key.keyboard.z
-zoomLevel:4
-zoomSmooth:true
-zoomSensitivity:true
-fps:true
-fpsCorner:top_left
-fpsLows:false
-keystrokes:false
-keystrokesCorner:top_left
-keystrokesCps:true
-movedToMods:fps_overlay,keystrokes,zoom,minimap
-minimap:false
-minimapCorner:top_right
-minimapSize:96
-minimapShape:square
-minimapZoom:1
-minimapRotate:false
-autoReconnect:false
-ownNameTag:false
-mouseTweaks:false
-mouseTweaksWheel:true
-sort:false
-sortKey:key.keyboard.unknown
-noAi:false
-agentControl:false
-discordPresence:true
-                """.trimIndent()
-                for (ef in extrasFiles) {
-                    if (!ef.exists()) {
-                        ef.parentFile?.mkdirs()
-                        ef.writeText(extrasContent)
-                    }
+                val totalCounter = intArrayOf(0)
+                countFolderFiles(context.contentResolver, treeUri, treeDocId, 0, totalCounter)
+                sCopyFilesTotal = totalCounter[0].coerceAtLeast(1)
+
+                val fileCount = intArrayOf(0)
+                copyFolderChildren(context.contentResolver, treeUri, treeDocId, destFolder, 0, fileCount)
+                if (sCancelFolderCopy) {
+                    destFolder.deleteRecursively()
+                    return "ERROR: Import cancelled"
                 }
-                val launcherFiles = listOf(
-                    File(filesDir, "android-launcher.json"),
-                    File(filesDir.parentFile, "android-launcher.json"),
-                    File(targetDir, "android-launcher.json")
-                )
-                for (lf in launcherFiles) {
-                    val json = if (lf.exists()) org.json.JSONObject(lf.readText()) else org.json.JSONObject()
-                    var changed = false
-                    if (!json.has("renderer")) {
-                        json.put("renderer", "vulkan")
-                        changed = true
-                    }
-                    if (!json.has("worker_limit")) {
-                        json.put("worker_limit", optimalWorkerLimit)
-                        changed = true
-                    }
-                    if (!json.has("cache_budget_mib")) {
-                        json.put("cache_budget_mib", 256)
-                        changed = true
-                    }
-                    if (!lf.exists() || changed) {
-                        lf.parentFile?.mkdirs()
-                        lf.writeText(json.toString())
-                    }
+                if (fileCount[0] == 0) {
+                    destFolder.deleteRecursively()
+                    return "ERROR: Selected folder was empty or required direct SAF stream"
                 }
-            } catch (_: Throwable) {}
-            try {
-                var filesDir = File("/data/user/0/com.cubiq.app/files")
-                if (!filesDir.exists()) {
-                    filesDir = File("/data/data/com.cubiq.app/files")
-                }
-                val nativeLibDir = File(filesDir, "app_data/lib")
-                if (nativeLibDir.exists() && nativeLibDir.isDirectory) {
-                    val horizonLib = File(nativeLibDir, "libhorizon_android.so")
-                    if (horizonLib.exists()) {
-                        System.load(horizonLib.absolutePath)
-                    } else {
-                        System.loadLibrary("horizon_android")
-                    }
-                } else {
-                    System.loadLibrary("horizon_android")
-                }
-            } catch (t: Throwable) {
-                try {
-                    System.loadLibrary("horizon_android")
-                } catch (_: Throwable) {}
+                destFolder.name
+            } catch (err: Throwable) {
+                Log.e(TAG, "copyFolderTree failed", err)
+                "ERROR: ${err.message?.takeIf { it.isNotEmpty() } ?: err.javaClass.simpleName}"
             }
         }
 
-        private fun unsealHiddenApis() {
+        private fun countFolderFiles(
+            resolver: android.content.ContentResolver?,
+            treeUri: android.net.Uri?,
+            parentDocId: String?,
+            depth: Int,
+            count: IntArray
+        ) {
+            if (sCancelFolderCopy || resolver == null || treeUri == null || parentDocId == null) return
+            if (depth > 20 || count[0] > 20000) return
+            val childrenUri = runCatching {
+                android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+            }.getOrNull() ?: return
+            val subDirs = ArrayList<String>()
+            runCatching {
+                resolver.query(
+                    childrenUri,
+                    arrayOf(
+                        android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE
+                    ),
+                    null, null, null
+                )?.use { c ->
+                    while (!sCancelFolderCopy && c.moveToNext()) {
+                        val childId = if (c.isNull(0)) null else c.getString(0)
+                        val mime = if (c.isNull(1)) "" else c.getString(1)
+                        if (childId != null) {
+                            if (android.provider.DocumentsContract.Document.MIME_TYPE_DIR == mime) {
+                                subDirs.add(childId)
+                            } else {
+                                count[0]++
+                            }
+                        }
+                    }
+                }
+            }
+            for (subId in subDirs) {
+                if (sCancelFolderCopy) return
+                countFolderFiles(resolver, treeUri, subId, depth + 1, count)
+            }
+        }
+
+        private fun copyFolderChildren(
+            resolver: android.content.ContentResolver?,
+            treeUri: android.net.Uri?,
+            parentDocId: String?,
+            destDir: File?,
+            depth: Int,
+            fileCount: IntArray
+        ) {
+            if (sCancelFolderCopy || resolver == null || treeUri == null || parentDocId == null || destDir == null) return
+            if (depth > 20 || fileCount[0] > 20000) return
+            if (!destDir.exists()) destDir.mkdirs()
+            val childrenUri = runCatching {
+                android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+            }.getOrNull() ?: return
+            val entries = ArrayList<Array<String>>()
+            runCatching {
+                resolver.query(
+                    childrenUri,
+                    arrayOf(
+                        android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE
+                    ),
+                    null, null, null
+                )?.use { c ->
+                    while (!sCancelFolderCopy && c.moveToNext()) {
+                        val id = if (c.isNull(0)) null else c.getString(0)
+                        val name = if (c.isNull(1)) null else c.getString(1)
+                        val mime = if (c.isNull(2)) "" else c.getString(2)
+                        if (id != null && !name.isNullOrEmpty()) entries.add(arrayOf(id, name, mime))
+                    }
+                }
+            }
+            val buffer = ByteArray(65536)
+            for (entry in entries) {
+                if (sCancelFolderCopy) return
+                val childDocId = entry[0]
+                val childName = entry[1].replace(Regex("[/\\\\:*?\"<>|\\p{Cntrl}]"), "_").trim()
+                if (childName.isEmpty() || childName == "." || childName == "..") continue
+                if (android.provider.DocumentsContract.Document.MIME_TYPE_DIR == entry[2]) {
+                    copyFolderChildren(resolver, treeUri, childDocId, File(destDir, childName), depth + 1, fileCount)
+                } else {
+                    if (++fileCount[0] > 20000) break
+                    sCopyCurrentFile = childName
+                    val targetFile = File(destDir, childName)
+                    runCatching {
+                        val childUri = android.provider.DocumentsContract.buildDocumentUriUsingTree(treeUri, childDocId)
+                        resolver.openInputStream(childUri)?.use { input ->
+                            targetFile.outputStream().use { out ->
+                                var read = 0
+                                while (!sCancelFolderCopy && input.read(buffer).also { read = it } != -1) {
+                                    out.write(buffer, 0, read)
+                                }
+                            }
+                        }
+                    }
+                    sCopyFilesDone = fileCount[0]
+                }
+            }
+        }
+
+        @JvmStatic
+        fun installApk(context: Context, apkFilePath: String) {
+            val file = File(apkFilePath)
+            if (!file.exists()) return
+            runCatching {
+                val m = android.os.StrictMode::class.java.getMethod("disableDeathOnFileUriExposure")
+                m.invoke(null)
+            }
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                setDataAndType(android.net.Uri.fromFile(file), "application/vnd.android.package-archive")
+            }
+            runCatching { context.startActivity(intent) }
+        }
+
+        @JvmStatic
+        fun unsealHiddenApis() {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions("L")
@@ -378,6 +400,83 @@ discordPresence:true
             } catch (t: Throwable) {
                 Log.w(TAG, "Hidden API unseal failed: ${t.message}")
             }
+        }
+
+        init {
+            unsealHiddenApis()
+            try {
+                val nativeLibDir = com.movtery.zalithlauncher.path.PathManager.DIR_NATIVE_LIB
+                val angleGles = File(nativeLibDir, "libGLESv2_angle.so")
+                val angleEgl = File(nativeLibDir, "libEGL_angle.so")
+                if (angleGles.exists()) runCatching { System.load(angleGles.absolutePath) }
+                if (angleEgl.exists()) runCatching { System.load(angleEgl.absolutePath) }
+
+                var filesDir = File("/data/user/0/com.cubiq.app/files")
+                if (!filesDir.exists()) {
+                    filesDir = File("/data/data/com.cubiq.app/files")
+                }
+                val gfx = File(filesDir, ".local/horizon-client/26.3/horizon-graphics.txt")
+                val api = if (gfx.exists()) {
+                    Regex("""(?m)^graphicsApi:\s*(\S+)""").find(gfx.readText())?.groupValues?.getOrNull(1)
+                } else null
+                if (api == "gl" || api == "gles") {
+                    android.system.Os.setenv("WGPU_BACKEND", "gl", true)
+                } else if (api == "vulkan") {
+                    android.system.Os.setenv("WGPU_BACKEND", "vulkan", true)
+                } else {
+                    android.system.Os.unsetenv("WGPU_BACKEND")
+                }
+                android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
+            } catch (_: Throwable) {}
+            try {
+                var filesDir = File("/data/user/0/com.cubiq.app/files")
+                if (!filesDir.exists()) {
+                    filesDir = File("/data/data/com.cubiq.app/files")
+                }
+                val nativeLibDir = File(filesDir, "app_data/lib")
+                nativeLibDir.mkdirs()
+
+                val existingLd = android.system.Os.getenv("LD_LIBRARY_PATH") ?: ""
+                android.system.Os.setenv("LD_LIBRARY_PATH", "${nativeLibDir.absolutePath}:$existingLd", true)
+
+                val horizonLib = File(nativeLibDir, "libhorizon_android.so")
+                if (horizonLib.exists()) {
+                    runCatching { System.load(horizonLib.absolutePath) }
+                } else {
+                    runCatching { System.loadLibrary("horizon_android") }
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
+    private fun injectNativeLibraryPath(libDir: File) {
+        runCatching {
+            val cl = classLoader
+            val pathListField = Class.forName("dalvik.system.BaseDexClassLoader").getDeclaredField("pathList")
+            pathListField.isAccessible = true
+            val pathList = pathListField.get(cl)
+
+            val nativeLibDirsField = pathList.javaClass.getDeclaredField("nativeLibraryDirectories")
+            nativeLibDirsField.isAccessible = true
+
+            @Suppress("UNCHECKED_CAST")
+            val nativeLibDirs = nativeLibDirsField.get(pathList) as? MutableList<File>
+            if (nativeLibDirs != null && !nativeLibDirs.contains(libDir)) {
+                nativeLibDirs.add(0, libDir)
+            }
+
+            try {
+                val elementsField = pathList.javaClass.getDeclaredField("nativeLibraryPathElements")
+                elementsField.isAccessible = true
+                val makePathElementsMethod = pathList.javaClass.getDeclaredMethod("makePathElements", List::class.java)
+                makePathElementsMethod.isAccessible = true
+                if (nativeLibDirs != null) {
+                    val newElements = makePathElementsMethod.invoke(null, nativeLibDirs)
+                    elementsField.set(pathList, newElements)
+                }
+            } catch (_: Throwable) {}
+        }.onFailure { t ->
+            Log.w(TAG, "Failed to inject native library path: ${t.message}")
         }
     }
 
@@ -389,8 +488,40 @@ discordPresence:true
     private external fun nativeSendMouseButton(button: Int, pressed: Boolean)
     private external fun nativeSendScroll(dx: Double, dy: Double)
     private external fun nativeSendText(text: String)
+    private external fun nativeControlInput(action: String, mapping: String, state: Boolean): Boolean
+    private external fun nativeControlReset()
+
+    // Volt+ Rust engine JNI callbacks
+    fun startWallpaper(path: String, sourceWidth: Int, sourceHeight: Int, width: Int, height: Int) {
+        WallpaperPlayer.get().start(path, sourceWidth, sourceHeight, width, height)
+    }
+    fun stopWallpaper() { WallpaperPlayer.get().stop() }
+    fun acquireWallpaperFrame(): java.nio.ByteBuffer? = WallpaperPlayer.get().acquire()
+    fun releaseWallpaperFrame() { WallpaperPlayer.get().releaseFrame() }
+    fun wallpaperStatus(): String = WallpaperPlayer.get().status()
+    fun hasZalithStudio(): Boolean = false
+    fun openZalithStudio(layoutPath: String?): Boolean = false
+    fun versionName(): String = runCatching {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    }.getOrDefault("")
+    fun releaseBuild(): Boolean = false
+    @androidx.annotation.Keep
+    fun firstFrame() {
+        NativeMods.started(this)
+        runOnUiThread { firstGameFrameState.value = true }
+    }
+    fun restart() {
+        runOnUiThread {
+            val launch = packageManager.getLaunchIntentForPackage(packageName)
+                ?: Intent(this, HorizonActivity::class.java)
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            startActivity(launch)
+            Runtime.getRuntime().exit(0)
+        }
+    }
 
     @Volatile private var nativeBridgeAvailable = true
+    private val firstGameFrameState = mutableStateOf(false)
 
     @androidx.annotation.Keep
     fun onNativeGrabChanged(grabbed: Boolean) {
@@ -407,29 +538,11 @@ discordPresence:true
         }
     }
 
-    private val lifecycleRegistry = LifecycleRegistry(this)
-    private val appViewModelStore = ViewModelStore()
-    private val savedStateRegistryController = SavedStateRegistryController.create(this)
-    private val backDispatcher = OnBackPressedDispatcher()
     private val mainHandler = Handler(Looper.getMainLooper())
-
-    private val activityResultRegistryImpl = object : ActivityResultRegistry() {
-        override fun <I, O> onLaunch(
-            requestCode: Int,
-            contract: ActivityResultContract<I, O>,
-            input: I,
-            options: ActivityOptionsCompat?
-        ) {
-            val intent = contract.createIntent(this@HorizonActivity, input)
-            this@HorizonActivity.startActivityForResult(intent, requestCode, options?.toBundle())
-        }
-    }
-
-    override val lifecycle: Lifecycle get() = lifecycleRegistry
-    override val viewModelStore: ViewModelStore get() = appViewModelStore
-    override val savedStateRegistry: SavedStateRegistry get() = savedStateRegistryController.savedStateRegistry
-    override val onBackPressedDispatcher: OnBackPressedDispatcher get() = backDispatcher
-    override val activityResultRegistry: ActivityResultRegistry get() = activityResultRegistryImpl
+    @Volatile private var sprintForwardKeyHeld = false
+    @Volatile private var sprintModifierHeld = false
+    @Volatile private var sprintPulsePending = false
+    @Volatile private var sprintPulseToken = 0
 
     private var isOverlayAttached = false
     private var overlayContainer: PassthroughOverlayLayout? = null
@@ -759,6 +872,42 @@ discordPresence:true
         hideSystemUI()
     }
 
+    /**
+     * Applies or clears cross-window background blur on the Compose overlay window.
+     *
+     * The menu UI lives in a separate [WindowManager.LayoutParams.TYPE_APPLICATION_PANEL] window
+     * layered over NativeActivity's SurfaceView, so the blur must be requested on that window.
+     * It is only enabled while a menu/dialog is open, and fully cleared otherwise so normal
+     * gameplay incurs zero blur overhead. Cross-window blur is only available on API 31+.
+     */
+    fun updateOverlayBlur(enable: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val wm = windowManagerRef ?: return
+        val container = overlayContainer ?: return
+        val params = overlayLayoutParams ?: return
+        if (!isOverlayAttached) return
+
+        val desiredRadius = if (enable) {
+            (OVERLAY_BLUR_RADIUS_DP * resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+        } else {
+            0
+        }
+        val hasBlurFlag = (params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0
+        val flagsChanged = hasBlurFlag != enable
+        val radiusChanged = params.blurBehindRadius != desiredRadius
+        if (!flagsChanged && !radiusChanged) return
+
+        params.flags = if (enable) {
+            params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+        } else {
+            params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+        }
+        params.blurBehindRadius = desiredRadius
+        runCatching { wm.updateViewLayout(container, params) }
+            .onSuccess { Log.i(TAG, "Overlay blur ${if (enable) "enabled (${desiredRadius}px)" else "cleared"}") }
+            .onFailure { Log.w(TAG, "Failed to update overlay blur: ${it.message}") }
+    }
+
     private fun ensurePresetLayoutsSync() {
         runCatching {
             val dir = PathManager.DIR_CONTROL_LAYOUTS
@@ -772,60 +921,50 @@ discordPresence:true
                 }
             }
         }
+
+        val pocketLayoutFile = File(PathManager.DIR_CONTROL_LAYOUTS, "pocket_edition_layout.json")
+        if (!pocketLayoutFile.exists()) return
+        try {
+            val layout = org.json.JSONObject(pocketLayoutFile.readText())
+            val info = layout.optJSONObject("info") ?: return
+            if (info.optInt("versionCode", 0) >= 11) return
+
+            val layers = layout.optJSONArray("layers")
+            for (layerIndex in 0 until (layers?.length() ?: 0)) {
+                val layer = layers?.optJSONObject(layerIndex) ?: continue
+                val joysticks = layer.optJSONArray("joystickButtons") ?: continue
+                for (joystickIndex in 0 until joysticks.length()) {
+                    val joystick = joysticks.optJSONObject(joystickIndex) ?: continue
+                    if (joystick.optString("uuid") != "pe_bedrock_joystick") continue
+
+                    val lockEvents = joystick.optJSONArray("lockEvents")
+                    if (lockEvents == null || lockEvents.length() == 0) {
+                        joystick.put(
+                            "lockEvents",
+                            org.json.JSONArray().put(
+                                org.json.JSONObject()
+                                    .put("type", "key")
+                                    .put("key", "GLFW_KEY_LEFT_CONTROL")
+                            )
+                        )
+                    }
+                    if (kotlin.math.abs(joystick.optDouble("lockThreshold", 0.85) - 0.85) < 0.001) {
+                        joystick.put("lockThreshold", 0.3)
+                    }
+                }
+            }
+
+            info.put("versionCode", 11)
+            info.put("versionName", "11.0")
+            pocketLayoutFile.writeText(layout.toString(2))
+        } catch (error: Exception) {
+            Log.w(TAG, "Failed to migrate Pocket Edition sprint controls: ${error.message}")
+        }
     }
 
     private fun attachImmediateNativeSplash() {
-        if (nativeSplashView != null) return
-        runCatching {
-            val root = FrameLayout(this).apply {
-                setBackgroundColor(android.graphics.Color.BLACK)
-                isClickable = true
-                isFocusable = false
-            }
-            val col = android.widget.LinearLayout(this).apply {
-                orientation = android.widget.LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-            }
-            val titleTv = android.widget.TextView(this).apply {
-                text = "Cubiq Launcher"
-                setTextColor(android.graphics.Color.WHITE)
-                textSize = 28f
-                typeface = android.graphics.Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER
-            }
-            val subTv = android.widget.TextView(this).apply {
-                text = "Minecraft Cubiq Edition"
-                setTextColor(android.graphics.Color.parseColor("#4CAF50"))
-                textSize = 14f
-                gravity = Gravity.CENTER
-                setPadding(0, 12, 0, 28)
-            }
-            val bar = android.widget.ProgressBar(this).apply {
-                isIndeterminate = true
-            }
-            col.addView(titleTv)
-            col.addView(subTv)
-            col.addView(bar, android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ))
-            root.addView(
-                col,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    FrameLayout.LayoutParams.WRAP_CONTENT,
-                    Gravity.CENTER
-                )
-            )
-            addContentView(
-                root,
-                ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            )
-            nativeSplashView = root
-        }
+        // No-op: Do not invoke addContentView() on NativeActivity, as adding a View hierarchy over
+        // NativeActivity destroys the native ANativeWindow surface handle required by WGPU/winit.
     }
 
     private fun removeImmediateNativeSplash() {
@@ -851,19 +990,44 @@ discordPresence:true
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val nativeLibDir = File(filesDir, "app_data/lib")
+        nativeLibDir.mkdirs()
+        injectNativeLibraryPath(nativeLibDir)
+
         try {
-            val gfx = File(filesDir, ".local/horizon-client/26.3/horizon-graphics.txt")
+            window.setFormat(PixelFormat.TRANSPARENT)
+        } catch (_: Throwable) {}
+
+        try {
+            val existingLd = android.system.Os.getenv("LD_LIBRARY_PATH") ?: ""
+            android.system.Os.setenv("LD_LIBRARY_PATH", "${nativeLibDir.absolutePath}:$existingLd", true)
+
+            val angleGles = File(nativeLibDir, "libGLESv2.so")
+            val angleEgl = File(nativeLibDir, "libEGL.so")
+            if (angleGles.exists()) runCatching { System.load(angleGles.absolutePath) }
+            if (angleEgl.exists()) runCatching { System.load(angleEgl.absolutePath) }
+        } catch (_: Throwable) {}
+
+        try {
+            val clientDir = com.movtery.zalithlauncher.game.horizon.HorizonManager.getHorizonClientDir(this)
+            val gfx = File(clientDir, "horizon-graphics.txt")
             val api = if (gfx.exists()) {
                 Regex("""(?m)^graphicsApi:\s*(\S+)""").find(gfx.readText())?.groupValues?.getOrNull(1)
             } else null
-            val backend = if (api == "gl" || api == "gles") "gl" else "vulkan"
-            android.system.Os.setenv("WGPU_BACKEND", backend, true)
+            if (api == "gl" || api == "gles") {
+                android.system.Os.setenv("WGPU_BACKEND", "gl", true)
+            } else if (api == "vulkan") {
+                android.system.Os.setenv("WGPU_BACKEND", "vulkan", true)
+            } else {
+                android.system.Os.unsetenv("WGPU_BACKEND")
+            }
             android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
         } catch (_: Throwable) {}
 
         unsealHiddenApis()
         ensurePresetLayoutsSync()
 
+        savedStateRegistryController.performAttach()
         savedStateRegistryController.performRestore(savedInstanceState)
         super.onCreate(savedInstanceState)
         attachImmediateNativeSplash()
@@ -1100,6 +1264,36 @@ discordPresence:true
         val androidKeycode = glfwToAndroidKeycode(glfwKey)
         if (androidKeycode != KeyEvent.KEYCODE_UNKNOWN) {
             dispatchAndroidKey(androidKeycode, pressed)
+        }
+    }
+
+    private fun dispatchSprintAwareKey(glfwKey: Int, pressed: Boolean) {
+        when (glfwKey) {
+            87 -> sprintForwardKeyHeld = pressed
+            341 -> sprintModifierHeld = pressed
+        }
+        CallbackBridge.setModifiers(glfwKey, pressed)
+        dispatchGlfwKey(glfwKey, pressed)
+
+        if (!pressed && (glfwKey == 87 || glfwKey == 341)) {
+            sprintPulseToken++
+            sprintPulsePending = false
+        } else if (sprintForwardKeyHeld && sprintModifierHeld && !sprintPulsePending) {
+            val pulseToken = ++sprintPulseToken
+            sprintPulsePending = true
+            mainHandler.postDelayed({
+                if (pulseToken == sprintPulseToken && sprintForwardKeyHeld && sprintModifierHeld) {
+                    dispatchGlfwKey(87, false)
+                    mainHandler.postDelayed({
+                        if (pulseToken == sprintPulseToken && sprintForwardKeyHeld && sprintModifierHeld) {
+                            dispatchGlfwKey(87, true)
+                        }
+                        if (pulseToken == sprintPulseToken) sprintPulsePending = false
+                    }, 75L)
+                } else if (pulseToken == sprintPulseToken) {
+                    sprintPulsePending = false
+                }
+            }, 75L)
         }
     }
 
@@ -1389,7 +1583,7 @@ discordPresence:true
     private fun setupInputBridge() {
         CallbackBridge.setNativeInputListener(object : CallbackBridge.NativeInputListener {
             override fun onKey(key: Int, keyChar: Char, scancode: Int, modifiers: Int, status: Boolean) {
-                dispatchGlfwKey(key, status)
+                dispatchSprintAwareKey(key, status)
             }
 
             override fun onCursor(x: Float, y: Float) {
@@ -1420,16 +1614,39 @@ discordPresence:true
     @Composable
     private fun HorizonInGameScreen() {
         var showSplash by remember { mutableStateOf(true) }
+        var splashStatusText by remember { mutableStateOf("Initializing game engine...") }
+        val firstGameFrameReady = firstGameFrameState.value
+        val splashStartedAt = remember { System.currentTimeMillis() }
         var isMenuOpen by remember { mutableStateOf(false) }
         androidx.compose.runtime.DisposableEffect(Unit) {
             openMenuCallback = { isMenuOpen = true }
             onDispose { openMenuCallback = null }
         }
 
+        LaunchedEffect(firstGameFrameReady, isEnginePointerCaptured) {
+            if (firstGameFrameReady || isEnginePointerCaptured) {
+                removeImmediateNativeSplash()
+                showSplash = false
+            }
+        }
+
         LaunchedEffect(Unit) {
-            removeImmediateNativeSplash()
-            delay(1400)
-            showSplash = false
+            val deadline = splashStartedAt + 10_000L
+            var step = 0
+            while (isActive && showSplash) {
+                delay(400L)
+                step++
+                when (step) {
+                    2 -> splashStatusText = "Loading core resources..."
+                    6 -> splashStatusText = "Preparing graphics renderer..."
+                    10 -> splashStatusText = "Starting title screen..."
+                }
+                if (firstGameFrameState.value || isEnginePointerCaptured || System.currentTimeMillis() >= deadline) {
+                    removeImmediateNativeSplash()
+                    showSplash = false
+                    break
+                }
+            }
         }
 
         LaunchedEffect(showSplash) {
@@ -1550,7 +1767,9 @@ discordPresence:true
                 thermalSnapshot = null
             } else {
                 while (isActive) {
-                    thermalSnapshot = com.movtery.zalithlauncher.utils.device.ThermalMonitor.read(this@HorizonActivity)
+                    thermalSnapshot = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.movtery.zalithlauncher.utils.device.ThermalMonitor.read(this@HorizonActivity)
+                    }
                     delay(5000L)
                 }
             }
@@ -1580,6 +1799,7 @@ discordPresence:true
         LaunchedEffect(isModalOpen, needsKeyboardFocus) {
             overlayContainer?.setModalState(isModalOpen)
             updateOverlayFocusable(needsKeyboardFocus)
+            updateOverlayBlur(false)
             if (isMenuOpen) {
                 hideSystemUI()
             }
@@ -1595,7 +1815,6 @@ discordPresence:true
             }
         }
 
-        var isForwardKeyHeld by remember { mutableStateOf(false) }
         val handleClickEvent: (ClickEvent, Boolean) -> Unit = remember {
             { event: ClickEvent, pressed: Boolean ->
                 when (event.type) {
@@ -1605,25 +1824,7 @@ discordPresence:true
                             if (event.key.startsWith("GLFW_MOUSE_", false)) {
                                 dispatchGlfwMouseButton(keycode, pressed)
                             } else {
-                                if (keycode == 87) {
-                                    isForwardKeyHeld = pressed
-                                }
-                                CallbackBridge.setModifiers(keycode, pressed)
-                                dispatchGlfwKey(keycode, pressed)
-                                // Ensure sprint triggers in Rust/Horizon both via Left Ctrl (341) and a tick-safe (>50ms) W re-tap pulse
-                                if (keycode == 341 && pressed && isForwardKeyHeld) {
-                                    mainHandler.postDelayed({
-                                        if (isForwardKeyHeld) {
-                                            dispatchGlfwKey(87, false)
-                                            mainHandler.postDelayed({
-                                                if (isForwardKeyHeld) {
-                                                    dispatchGlfwKey(87, true)
-                                                    dispatchGlfwKey(341, true)
-                                                }
-                                            }, 75L)
-                                        }
-                                    }, 75L)
-                                }
+                                dispatchSprintAwareKey(keycode, pressed)
                             }
                         }
                     }
@@ -1777,6 +1978,71 @@ discordPresence:true
                         lastAppliedRenderSize = renderSize
                         applyGameResolution(renderSize.width, renderSize.height)
                     }
+                }
+            }
+
+            var resolutionSyncReady by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                val storedScale = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val graphicsFile = File(
+                        com.movtery.zalithlauncher.game.horizon.HorizonManager.getHorizonClientDir(this@HorizonActivity),
+                        "horizon-graphics.txt"
+                    )
+                    if (graphicsFile.exists()) {
+                        Regex("""(?m)^resolutionScale:\s*(\d+)""")
+                            .find(graphicsFile.readText())
+                            ?.groupValues
+                            ?.getOrNull(1)
+                            ?.toIntOrNull()
+                    } else null
+                }
+                storedScale?.let { scale ->
+                    val clamped = scale.coerceIn(25, 200)
+                    if (AllSettings.resolutionRatio.state != clamped) {
+                        AllSettings.resolutionRatio.save(clamped)
+                    }
+                }
+                resolutionSyncReady = true
+            }
+            LaunchedEffect(
+                resolutionSyncReady,
+                AllSettings.resolutionRatio.state,
+                AllSettings.resolutionRule.state
+            ) {
+                if (!resolutionSyncReady ||
+                    AllSettings.resolutionRule.state != com.movtery.zalithlauncher.setting.enums.ResolutionRule.PERCENTAGE
+                ) return@LaunchedEffect
+                val scale = AllSettings.resolutionRatio.state.coerceIn(25, 200)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.movtery.zalithlauncher.game.horizon.HorizonManager.syncResolutionScale(
+                        this@HorizonActivity,
+                        scale
+                    )
+                }
+            }
+            LaunchedEffect(resolutionSyncReady) {
+                if (!resolutionSyncReady) return@LaunchedEffect
+                while (isActive) {
+                    val storedScale = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val graphicsFile = File(
+                            com.movtery.zalithlauncher.game.horizon.HorizonManager.getHorizonClientDir(this@HorizonActivity),
+                            "horizon-graphics.txt"
+                        )
+                        if (graphicsFile.exists()) {
+                            Regex("""(?m)^resolutionScale:\s*(\d+)""")
+                                .find(graphicsFile.readText())
+                                ?.groupValues
+                                ?.getOrNull(1)
+                                ?.toIntOrNull()
+                        } else null
+                    }
+                    storedScale?.let { scale ->
+                        val clamped = scale.coerceIn(25, 200)
+                        if (AllSettings.resolutionRatio.state != clamped) {
+                            AllSettings.resolutionRatio.save(clamped)
+                        }
+                    }
+                    delay(1000L)
                 }
             }
 
@@ -2211,7 +2477,7 @@ discordPresence:true
 
                     // Authentic ZL2 & Pocket Edition Floating Menu Button (Centered horizontally at top by default)
                     if (AllSettings.showMenuBall.state) {
-                        var zl2MenuPos by remember(screenSize) {
+                        var zl2MenuPos by remember(screenSize, ballPosSetting) {
                             val saved = ballPosSetting.state
                             val defaultX = ((screenSize.width - 120).coerceAtLeast(0) / 2).toFloat()
                             val init = if (saved != Offset.Zero && saved.x >= 0f && saved.y >= 0f) saved else Offset(defaultX, 16f)
@@ -2509,8 +2775,7 @@ discordPresence:true
                             if (keyString.startsWith("GLFW_MOUSE_", false)) {
                                 dispatchGlfwMouseButton(glfw, pressed)
                             } else {
-                                CallbackBridge.setModifiers(glfw, pressed)
-                                dispatchGlfwKey(glfw, pressed)
+                                dispatchSprintAwareKey(glfw, pressed)
                             }
                         }
                     }
@@ -2522,8 +2787,7 @@ discordPresence:true
                                 if (keyString.startsWith("GLFW_MOUSE_", false)) {
                                     dispatchGlfwMouseButton(glfw, false)
                                 } else {
-                                    CallbackBridge.setModifiers(glfw, false)
-                                    dispatchGlfwKey(glfw, false)
+                                    dispatchSprintAwareKey(glfw, false)
                                 }
                             }
                         }
@@ -2540,39 +2804,60 @@ discordPresence:true
                 )
             }
 
-            // Branded Cubiq Launcher Minecraft Rust Edition Splash Loader
-            AnimatedVisibility(
-                visible = showSplash,
-                exit = fadeOut(animationSpec = tween(durationMillis = 600)),
-                modifier = Modifier.fillMaxSize().zIndex(100f)
-            ) {
+            // Fullscreen Launch Splash Overlay with Hero Card Artwork background
+            if (showSplash) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black),
+                        .pointerInput(Unit) {},
                     contentAlignment = Alignment.Center
                 ) {
+                    Image(
+                        painter = painterResource(R.drawable.art_mounts_of_mayhem),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.55f))
+                    )
+
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         Text(
                             text = "Cubiq Launcher",
                             color = Color.White,
-                            fontSize = 32.sp,
+                            fontFamily = MinecraftFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = MinecraftFontFamily
+                            fontSize = 32.sp
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+
                         Text(
                             text = "Minecraft Cubiq Edition",
-                            color = Color(0xFF4CAF50),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = MinecraftFontFamily
+                            color = Color(0xFFD0D0D0),
+                            fontFamily = MinecraftFontFamily,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 18.sp
                         )
-                        Spacer(modifier = Modifier.height(24.dp))
-                        MinecraftPixelDonutSpinner()
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        MinecraftPixelDonutSpinner(
+                            size = 38.dp
+                        )
+
+                        Text(
+                            text = splashStatusText,
+                            color = Color(0xFFA0A0A0),
+                            fontFamily = MinecraftFontFamily,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 13.sp
+                        )
                     }
                 }
             }
@@ -2645,12 +2930,34 @@ discordPresence:true
     }
 
     @Deprecated("Deprecated in Java")
+    @android.annotation.SuppressLint("WrongConstant")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         if (!activityResultRegistryImpl.dispatchResult(request, result, data)) {
             super.onActivityResult(request, result, data)
         }
-        if (request == 4101) {
-            nativeDocumentResult(request, result, data?.data?.toString())
+        if (request == 4101 || request == 4102 || request == 4103) {
+            val uri = data?.data
+            if (result == RESULT_OK && uri != null && request == 4102) {
+                runCatching {
+                    val takeFlags = (data.flags) and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    contentResolver.takePersistableUriPermission(
+                        uri,
+                        if (takeFlags != 0) takeFlags else Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+            }
+            runCatching { nativeDocumentResult(request, result, uri?.toString()) }
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        val data = Intent().putExtra("androidx.activity.result.contract.extra.PERMISSION_GRANT_RESULTS", grantResults)
+        if (!activityResultRegistryImpl.dispatchResult(requestCode, android.app.Activity.RESULT_OK, data)) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         }
     }
 }
@@ -2693,6 +3000,7 @@ private class HorizonTouchRouterFrameLayout(context: Context) : FrameLayout(cont
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val pointerTargets = mutableMapOf<Int, View?>()
     private val pointerDownTimes = mutableMapOf<Int, Long>()
+    private val pointerLastPositions = mutableMapOf<Int, Offset>()
     private val bgPointers = mutableMapOf<Int, BgPointerState>()
     private var activeBgPointerId: Int? = null
     private val hitRect = Rect()
@@ -2753,6 +3061,7 @@ private class HorizonTouchRouterFrameLayout(context: Context) : FrameLayout(cont
         removeCallbacks(longPressRunnable)
         pointerTargets.clear()
         pointerDownTimes.clear()
+        pointerLastPositions.clear()
         bgPointers.clear()
         activeBgPointerId = null
     }
@@ -2776,6 +3085,7 @@ private class HorizonTouchRouterFrameLayout(context: Context) : FrameLayout(cont
                 val y = ev.getY(actionIndex)
                 val target = hitTestTarget(x, y)
                 pointerTargets[pointerId] = target
+                pointerLastPositions[pointerId] = Offset(x, y)
                 if (target != null) {
                     pointerDownTimes[pointerId] = ev.eventTime
                     dispatchToTarget(target, MotionEvent.ACTION_DOWN, ev.eventTime, ev.eventTime, x, y)
@@ -2804,7 +3114,11 @@ private class HorizonTouchRouterFrameLayout(context: Context) : FrameLayout(cont
                     val target = pointerTargets[pointerId]
                     if (target != null) {
                         val downTime = pointerDownTimes[pointerId] ?: ev.downTime
-                        dispatchToTarget(target, MotionEvent.ACTION_MOVE, downTime, ev.eventTime, x, y)
+                        val lastPosition = pointerLastPositions[pointerId]
+                        if (lastPosition == null || lastPosition.x != x || lastPosition.y != y) {
+                            dispatchToTarget(target, MotionEvent.ACTION_MOVE, downTime, ev.eventTime, x, y)
+                            pointerLastPositions[pointerId] = Offset(x, y)
+                        }
                     } else {
                         val state = bgPointers[pointerId] ?: continue
                         val dx = x - state.lastX
@@ -2861,6 +3175,7 @@ private class HorizonTouchRouterFrameLayout(context: Context) : FrameLayout(cont
                 val y = ev.getY(actionIndex)
                 val target = pointerTargets.remove(pointerId)
                 val downTime = pointerDownTimes.remove(pointerId) ?: ev.downTime
+                pointerLastPositions.remove(pointerId)
                 if (target != null) {
                     dispatchToTarget(target, MotionEvent.ACTION_UP, downTime, ev.eventTime, x, y)
                 } else {

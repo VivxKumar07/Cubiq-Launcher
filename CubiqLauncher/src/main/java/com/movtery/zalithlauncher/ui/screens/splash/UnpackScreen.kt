@@ -217,42 +217,49 @@ fun UnpackScreen(
 
 @Composable
 private fun MerryChristmasHeaderBadge(accentColor: Color) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xCC2A1014))
-            .border(BorderStroke(1.dp, accentColor), RoundedCornerShape(4.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
     ) {
-        SantaToqueIcon(modifier = Modifier.size(22.dp))
-        Column(horizontalAlignment = Alignment.Start) {
-            Text(
-                text = "MERRY CHRISTMAS!",
-                color = Color(0xFFFFF8F3),
-                fontFamily = MinecraftFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                letterSpacing = 0.8.sp,
-                style = TextStyle(
-                    shadow = Shadow(
-                        color = Color(0xFFB71C1C),
-                        offset = Offset(1.5f, 1.5f),
-                        blurRadius = 0f
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0xCC2A1014))
+                .border(BorderStroke(1.dp, accentColor), RoundedCornerShape(4.dp))
+                .padding(horizontal = 12.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SantaToqueIcon(modifier = Modifier.size(22.dp))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "MERRY CHRISTMAS!",
+                    color = Color(0xFFFFF8F3),
+                    fontFamily = MinecraftFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    letterSpacing = 0.8.sp,
+                    textAlign = TextAlign.Center,
+                    style = TextStyle(
+                        shadow = Shadow(
+                            color = Color(0xFFB71C1C),
+                            offset = Offset(1.5f, 1.5f),
+                            blurRadius = 0f
+                        )
                     )
                 )
-            )
-            Text(
-                text = "SANTA CLAUS SEASONAL EDITION",
-                color = Color(0xFFFFD54F),
-                fontFamily = MinecraftFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 8.5.sp,
-                letterSpacing = 0.6.sp
-            )
+                Text(
+                    text = "CHRISTMAS MONTH EDITION",
+                    color = Color(0xFFFFD54F),
+                    fontFamily = MinecraftFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 8.5.sp,
+                    letterSpacing = 0.6.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
+            SantaToqueIcon(modifier = Modifier.size(22.dp))
         }
-        SantaToqueIcon(modifier = Modifier.size(22.dp))
     }
 }
 

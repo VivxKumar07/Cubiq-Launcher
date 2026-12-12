@@ -79,7 +79,7 @@ object HorizonManager {
         return File(context.filesDir, ".local/horizon-client/$VANILLA_VERSION")
     }
 
-    private val MIGRATION_MARKER_V121 = ".cubiq_gfx_v121"
+    private val MIGRATION_MARKER_V122 = ".cubiq_gfx_v122"
     private val ENGINE_UNPACK_MARKER = ".engine_data_unpacked_v1"
 
     fun unpackEngineData(context: Context, targetDir: File, force: Boolean = false): Boolean {
@@ -126,14 +126,10 @@ object HorizonManager {
     fun isInstalled(context: Context): Boolean {
         val root = getHorizonClientDir(context)
         val hasResources = File(root, "horizon-resources.json").isFile
-        val hasBlockTags = File(root, "block-tags.json").isFile
-        val hasDamageTags = File(root, "damage-tags.json").isFile
-        val hasWorldgen = File(root, "worldgen/block_tags.json").isFile
-        val hasTextures = File(root, "assets/minecraft/textures").isDirectory
-        val hasModels = File(root, "assets/minecraft/models").isDirectory
         val hasManifest = File(root, "android-downloads-v2.json").isFile
+        val hasTextures = File(root, "assets/minecraft/textures").isDirectory
 
-        return hasResources && hasBlockTags && hasDamageTags && hasWorldgen && hasTextures && hasModels && hasManifest
+        return hasResources && hasManifest && hasTextures
     }
 
     fun prepareEngineData(context: Context): Boolean {
@@ -182,7 +178,7 @@ object HorizonManager {
                 candidates.add(File(versionsDir, "$VANILLA_VERSION/client.jar"))
 
                 versionsDir.listFiles()?.forEach { dir ->
-                    if (dir.isDirectory && dir.name.contains(VANILLA_VERSION)) {
+                    if (dir.isDirectory) {
                         dir.listFiles()?.forEach { file ->
                             if (file.isFile && file.name.endsWith(".jar") && file.length() > 5_000_000L) {
                                 candidates.add(file)
@@ -350,6 +346,46 @@ object HorizonManager {
             try {
                 _installState.value = InstallState.Preparing
                 prepareEngineData(context)
+
+                // 1. Ensure Rust Engine Native Binary (libhorizon_android.so) is downloaded on-demand
+                val nativeLibDir = File(context.filesDir, "app_data/lib")
+                nativeLibDir.mkdirs()
+                val horizonSoFile = File(nativeLibDir, "libhorizon_android.so")
+
+                if (!horizonSoFile.exists() || horizonSoFile.length() < 1_000_000L) {
+                    val sysSo = File(context.applicationInfo.nativeLibraryDir, "libhorizon_android.so")
+                    if (sysSo.exists() && sysSo.length() > 1_000_000L) {
+                        sysSo.copyTo(horizonSoFile, overwrite = true)
+                        Logger.info("HorizonManager", "Copied libhorizon_android.so from nativeLibraryDir (${sysSo.length()} bytes)")
+                    } else {
+                        _installState.value = InstallState.Downloading(
+                            currentBytes = 0,
+                            totalBytes = 35_000_000L,
+                            currentItem = "Downloading Cubiq Edition Engine (Rust)...",
+                            percent = 0.05f
+                        )
+
+                        val engineUrl = "https://raw.githubusercontent.com/GoyDevv/Horizon-Android/main/libhorizon_android_arm64.so"
+                        val tempSo = File(nativeLibDir, "libhorizon_android.so.tmp")
+                        runCatching {
+                            var dlBytes = 0L
+                            downloadFileWithProgress(engineUrl, tempSo) { chunk ->
+                                dlBytes += chunk
+                                _installState.value = InstallState.Downloading(
+                                    currentBytes = dlBytes,
+                                    totalBytes = 35_000_000L,
+                                    currentItem = "Cubiq Edition Engine (Rust)",
+                                    percent = (dlBytes.toFloat() / 35_000_000f).coerceIn(0f, 1f)
+                                )
+                            }
+                            if (tempSo.exists() && tempSo.length() > 1_000_000L) {
+                                tempSo.renameTo(horizonSoFile)
+                            }
+                        }.onFailure {
+                            tempSo.delete()
+                        }
+                    }
+                }
 
                 val targetDir = getHorizonClientDir(context)
                 val stage = File(context.filesDir, ".local/horizon-client/stage-$VANILLA_VERSION")
@@ -563,8 +599,8 @@ object HorizonManager {
     fun ensureOptimizedGraphicsSettings(context: Context, root: File) {
         val cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
         val optimalWorkers = (cpuCores / 2).coerceIn(2, 4)
-        val migrationMarker = File(root, MIGRATION_MARKER_V121)
-        val needsV121Migration = !migrationMarker.exists()
+        val migrationMarker = File(root, MIGRATION_MARKER_V122)
+        val needsV122Migration = !migrationMarker.exists()
 
         val optionsFiles = listOf(File(context.filesDir, "options.txt"), File(root, "options.txt"))
         for (optFile in optionsFiles) {
@@ -581,7 +617,8 @@ object HorizonManager {
                     "entityShadows:" to "entityShadows:true",
                     "renderClouds:" to "renderClouds:\"fast\"",
                     "textureFiltering:" to "textureFiltering:1",
-                    "maxFps:" to "maxFps:60",
+                    "maxFps:" to "maxFps:260",
+                    "menuBackgroundBlurriness:" to "menuBackgroundBlurriness:0",
                     "graphicsPreset:" to "graphicsPreset:\"fast\""
                 )
                 var changed = !optFile.exists()
@@ -591,11 +628,11 @@ object HorizonManager {
                         changed = true
                     }
                 }
-                if (needsV121Migration) {
+                if (needsV122Migration) {
                     val upgraded = content
                         .replace(Regex("""(?m)^mipmapLevels:\s*[04]\b"""), "mipmapLevels:2")
                         .replace(Regex("""(?m)^textureFiltering:\s*0\b"""), "textureFiltering:1")
-                        .replace(Regex("""(?m)^maxFps:\s*(?:1[2-9]\d|2\d\d)\b"""), "maxFps:60")
+                        .replace(Regex("""(?m)^menuBackgroundBlurriness:\s*\d+\b"""), "menuBackgroundBlurriness:0")
                     if (upgraded != content) {
                         content = upgraded
                         changed = true
@@ -623,7 +660,7 @@ fog:true
 weather:true
 animatedTextures:true
 ditherCutoutMips:false
-presentMode:fifo
+presentMode:immediate
 framePacing:efficient
 workers:$optimalWorkers
 overlay:off
@@ -649,7 +686,7 @@ pickedShaderPack:
                     var updated = text
                         .replace(Regex("textureBudgetMiB:\\s*(51[3-9]|5[2-9]\\d|[6-9]\\d{2}|\\d{4,})"), "textureBudgetMiB:192")
                         .replace(Regex("workers:\\s*([5-9]|\\d{2,})"), "workers:$optimalWorkers")
-                    if (needsV121Migration) {
+                    if (needsV122Migration) {
                         updated = updated
                             .replace(Regex("""(?m)^ditherCutoutMips:\s*true\b"""), "ditherCutoutMips:false")
                             .replace(Regex("""(?m)^presentMode:\s*auto\b"""), "presentMode:fifo")
@@ -662,7 +699,7 @@ pickedShaderPack:
                 }
             }
         }
-        if (needsV121Migration) {
+        if (needsV122Migration) {
             runCatching { migrationMarker.writeText("1", Charsets.UTF_8) }
         }
 
@@ -818,6 +855,8 @@ discordPresence:true
     }
 
     @Volatile private var launchingHorizon = false
+    private val _launchInProgress = MutableStateFlow(false)
+    val launchInProgress = _launchInProgress.asStateFlow()
 
     fun launchHorizon(context: Context) {
         if (launchingHorizon) return
@@ -825,6 +864,7 @@ discordPresence:true
         val isMainThread = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
         if (isMainThread) {
             launchingHorizon = true
+            _launchInProgress.value = true
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     prepareLaunchFilesSync(appContext)
@@ -833,15 +873,18 @@ discordPresence:true
                     }
                 } finally {
                     launchingHorizon = false
+                    _launchInProgress.value = false
                 }
             }
         } else {
             launchingHorizon = true
+            _launchInProgress.value = true
             try {
                 prepareLaunchFilesSync(appContext)
                 startHorizonActivity(appContext)
             } finally {
                 launchingHorizon = false
+                _launchInProgress.value = false
             }
         }
     }
@@ -897,12 +940,12 @@ discordPresence:true
                 JSONObject()
             }
             json.put("name", playerName)
-            json.put("profile", 0)
+            if (!json.has("profile")) json.put("profile", 0)
             if (!json.has("renderer")) json.put("renderer", "vulkan")
             if (!json.has("orientation")) json.put("orientation", "landscape")
-            json.put("input_host", "keyboard-mouse")
-            json.put("keypad_controls", false)
-            json.put("record_performance", false)
+            if (!json.has("input_host")) json.put("input_host", "auto")
+            if (!json.has("keypad_controls")) json.put("keypad_controls", false)
+            if (!json.has("record_performance")) json.put("record_performance", false)
             val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
             val memInfo = android.app.ActivityManager.MemoryInfo()
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
@@ -911,17 +954,6 @@ discordPresence:true
             val cacheBudgetMib = if (totalRamGb >= 7.5) 512 else 256
             json.put("worker_limit", workers)
             json.put("cache_budget_mib", cacheBudgetMib)
-            launcherJson.writeText(json.toString())
-            val parentDir = context.filesDir.parentFile
-            if (parentDir != null && parentDir.exists()) {
-                try {
-                    File(parentDir, "android-launcher.json").writeText(json.toString())
-                } catch (_: Throwable) {}
-            }
-            try {
-                File(targetDir, "android-launcher.json").writeText(json.toString())
-            } catch (_: Throwable) {}
-
             if (account != null && !account.accessToken.isNullOrBlank() && account.accessToken != "0" && !account.xUid.isNullOrBlank()) {
                 val sessionsDir = File(context.filesDir, ".local/horizon-client/26.3/sessions")
                 sessionsDir.mkdirs()
@@ -934,7 +966,21 @@ discordPresence:true
                     put("xuid", account.xUid)
                 }
                 sessionFile.writeText(sessionObj.toString())
+                json.put("session_file", sessionFile.absolutePath)
+            } else {
+                json.remove("session_file")
             }
+
+            launcherJson.writeText(json.toString())
+            val parentDir = context.filesDir.parentFile
+            if (parentDir != null && parentDir.exists()) {
+                try {
+                    File(parentDir, "android-launcher.json").writeText(json.toString())
+                } catch (_: Throwable) {}
+            }
+            try {
+                File(targetDir, "android-launcher.json").writeText(json.toString())
+            } catch (_: Throwable) {}
 
             // 2. Sync chosen Skin & Cape into Horizon's horizon-appearance.json (schema 1)
             writeHorizonAppearanceJson(context, targetDir, account)
@@ -951,14 +997,161 @@ discordPresence:true
             Logger.error("HorizonManager", "Failed to sync account: ${e.message}")
         }
 
+        syncLaunchConfigFiles(context)
+        ensureSoundAssets(context, targetDir)
+        applyLaunchPerformanceSettings(context, targetDir)
+        syncResolutionScale(
+            context,
+            com.movtery.zalithlauncher.setting.AllSettings.resolutionRatio.state
+        )
+
+        // Deploy ANGLE EGL/GLES native libraries for EGL surface compatibility
+        setupAngleNativeLibs(context)
+
         // Clear any stale android-error.txt before launch
         clearErrorFiles(context)
 
+        // Ensure libvulkan.so.1 symlinks exist on device
+        ensureVulkanSymlinks(context)
+
         try {
+            val nativeLibDir = File(context.filesDir, "app_data/lib")
+            val existingLd = android.system.Os.getenv("LD_LIBRARY_PATH") ?: ""
+            android.system.Os.setenv("LD_LIBRARY_PATH", "${nativeLibDir.absolutePath}:$existingLd", true)
             val selectedRenderer = readConfiguredGraphicsApi(context)
-            android.system.Os.setenv("WGPU_BACKEND", selectedRenderer, true)
+            if (selectedRenderer == "vulkan" || selectedRenderer == "gl") {
+                android.system.Os.setenv("WGPU_BACKEND", selectedRenderer, true)
+            } else {
+                android.system.Os.unsetenv("WGPU_BACKEND")
+            }
             android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
         } catch (_: Throwable) {}
+    }
+
+
+    fun syncLaunchConfigFiles(context: Context) {
+        runCatching {
+            val root = getHorizonClientDir(context)
+            root.mkdirs()
+            val filesDir = context.filesDir
+
+            val optFiles = listOf(File(filesDir, "options.txt"), File(root, "options.txt"))
+            val soundDefaults = mapOf(
+                "guiScale:" to "guiScale:3",
+                "renderDistance:" to "renderDistance:6",
+                "simulationDistance:" to "simulationDistance:6",
+                "mipmapLevels:" to "mipmapLevels:2",
+                "biomeBlendRadius:" to "biomeBlendRadius:2",
+                "cutoutLeaves:" to "cutoutLeaves:true",
+                "ao:" to "ao:true",
+                "entityShadows:" to "entityShadows:true",
+                "renderClouds:" to "renderClouds:\"fancy\"",
+                "textureFiltering:" to "textureFiltering:1",
+                "maxFps:" to "maxFps:260",
+                "graphicsPreset:" to "graphicsPreset:\"fancy\"",
+                "soundCategory_master:" to "soundCategory_master:1.0",
+                "soundCategory_music:" to "soundCategory_music:0.8",
+                "soundCategory_record:" to "soundCategory_record:1.0",
+                "soundCategory_weather:" to "soundCategory_weather:0.8",
+                "soundCategory_block:" to "soundCategory_block:1.0",
+                "soundCategory_hostile:" to "soundCategory_hostile:1.0",
+                "soundCategory_neutral:" to "soundCategory_neutral:1.0",
+                "soundCategory_player:" to "soundCategory_player:1.0",
+                "soundCategory_ambient:" to "soundCategory_ambient:1.0",
+                "soundCategory_voice:" to "soundCategory_voice:1.0"
+            )
+
+            for (optFile in optFiles) {
+                var text = if (optFile.exists()) optFile.readText(Charsets.UTF_8) else ""
+                var changed = false
+                for ((prefix, fullLine) in soundDefaults) {
+                    if (!text.contains(prefix)) {
+                        text = "${text.trimEnd()}\n$fullLine\n"
+                        changed = true
+                    } else if (prefix.startsWith("soundCategory_")) {
+                        val pat = Regex("""(?m)^${Regex.escape(prefix)}\s*0(?:\.0+)?\b""")
+                        if (pat.containsMatchIn(text)) {
+                            text = pat.replace(text, "${prefix}1.0")
+                            changed = true
+                        }
+                    }
+                }
+                if (changed || !optFile.exists()) {
+                    optFile.parentFile?.mkdirs()
+                    optFile.writeText(text.trim() + "\n", Charsets.UTF_8)
+                }
+            }
+
+            val cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
+            val optimalWorkers = (cpuCores / 2).coerceIn(2, 4)
+            val gfxFiles = listOf(File(filesDir, "horizon-graphics.txt"), File(root, "horizon-graphics.txt"))
+
+            val gfxContent = """
+preset:fast
+lodDistance:0
+farDetail:none
+caveCulling:true
+entityCulling:true
+chunkUpdates:1
+uploadBudgetKiB:2048
+textureBudgetMiB:192
+sky:true
+fog:true
+weather:true
+animatedTextures:true
+ditherCutoutMips:false
+presentMode:fifo
+framePacing:efficient
+workers:$optimalWorkers
+overlay:off
+resolutionScale:75
+fxaa:false
+taa:false
+upscaling:native
+screenshotQuality:1
+hdr:false
+batteryMode:false
+shadowCache:true
+graphicsApi:vulkan
+pickedShaderPack:
+            """.trimIndent()
+
+            for (gf in gfxFiles) {
+                if (!gf.exists()) {
+                    gf.parentFile?.mkdirs()
+                    gf.writeText(gfxContent, Charsets.UTF_8)
+                }
+            }
+        }
+    }
+
+    fun setupAngleNativeLibs(context: Context) {
+        runCatching {
+            val nativeLibDir = File(context.filesDir, "app_data/lib")
+            nativeLibDir.mkdirs()
+            val sysLibDir = File(context.applicationInfo.nativeLibraryDir)
+
+            val angleEgl = File(sysLibDir, "libEGL_angle.so")
+            val angleGles = File(sysLibDir, "libGLESv2_angle.so")
+            val horizonSo = File(sysLibDir, "libhorizon_android.so")
+
+            val targetEgl = File(nativeLibDir, "libEGL.so")
+            val targetGles = File(nativeLibDir, "libGLESv2.so")
+            val targetHorizon = File(nativeLibDir, "libhorizon_android.so")
+
+            if (angleEgl.exists() && (!targetEgl.exists() || targetEgl.length() != angleEgl.length())) {
+                angleEgl.copyTo(targetEgl, overwrite = true)
+            }
+            if (angleGles.exists() && (!targetGles.exists() || targetGles.length() != angleGles.length())) {
+                angleGles.copyTo(targetGles, overwrite = true)
+            }
+            if (horizonSo.exists() && (!targetHorizon.exists() || targetHorizon.length() != horizonSo.length())) {
+                horizonSo.copyTo(targetHorizon, overwrite = true)
+            }
+            Logger.info("HorizonManager", "Configured ANGLE EGL/GLES native libraries in ${nativeLibDir.absolutePath}")
+        }.onFailure { e ->
+            Logger.warning("HorizonManager", "setupAngleNativeLibs failed: ${e.message}")
+        }
     }
 
     /**
@@ -977,8 +1170,9 @@ discordPresence:true
 
             var skinPath: String? = null
             var capePath: String? = null
-            val isSlim = account?.skinModelType == com.movtery.zalithlauncher.game.account.wardrobe.SkinModelType.ALEX ||
-                com.movtery.zalithlauncher.ui.screens.content.CubiqStageWardrobeState.guestSlim
+            val isSlim = account?.let {
+                it.skinModelType == com.movtery.zalithlauncher.game.account.wardrobe.SkinModelType.ALEX
+            } ?: com.movtery.zalithlauncher.ui.screens.content.CubiqStageWardrobeState.guestSlim
 
             // Resolve skin file (Account skin -> Guest 3D wardrobe bitmap)
             val srcSkinFile = account?.getSkinFile()?.takeIf { it.exists() && it.length() > 0L }
@@ -1007,8 +1201,10 @@ discordPresence:true
                 else -> com.movtery.zalithlauncher.ui.screens.content.CubiqStageWardrobeState.guestCapeBitmap
             }
             if (capeBmp != null) {
-                val frameBmp = if (capeBmp.width == 64 && capeBmp.height == 32 || (capeBmp.width == 22 && capeBmp.height == 17)) {
+                val frameBmp = if (capeBmp.width == 64 && capeBmp.height == 32) {
                     capeBmp
+                } else if (capeBmp.width == 22 && capeBmp.height == 17) {
+                    android.graphics.Bitmap.createScaledBitmap(capeBmp, 64, 32, false)
                 } else if (capeBmp.height > capeBmp.width && capeBmp.width >= 22) {
                     val cropH = (capeBmp.width / 2).coerceAtLeast(17).coerceAtMost(capeBmp.height)
                     val cropped = android.graphics.Bitmap.createBitmap(capeBmp, 0, 0, capeBmp.width, cropH)
@@ -1041,6 +1237,45 @@ discordPresence:true
         }
     }
 
+    fun isVulkanSupportedOnDevice(context: Context): Boolean {
+        return runCatching {
+            val hasFeature = context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL)
+            val hasLib = listOf(
+                "/system/lib64/libvulkan.so",
+                "/system/lib/libvulkan.so",
+                "/vendor/lib64/libvulkan.so",
+                "/vendor/lib/libvulkan.so"
+            ).any { File(it).exists() }
+            hasFeature || hasLib
+        }.getOrDefault(false)
+    }
+
+    private fun ensureVulkanSymlinks(context: Context) {
+        runCatching {
+            val sysVulkan = listOf(
+                "/system/lib64/libvulkan.so",
+                "/system/lib/libvulkan.so",
+                "/vendor/lib64/libvulkan.so",
+                "/vendor/lib/libvulkan.so"
+            ).firstOrNull { File(it).exists() }
+            if (sysVulkan != null) {
+                val nativeLibDir = File(context.filesDir, "app_data/lib")
+                nativeLibDir.mkdirs()
+                val target = File(nativeLibDir, "libvulkan.so.1")
+                if (!target.exists()) {
+                    runCatching {
+                        java.nio.file.Files.createSymbolicLink(target.toPath(), File(sysVulkan).toPath())
+                    }.onFailure {
+                        // Fallback to direct copy if symlink fails (e.g. filesystem doesn't support it)
+                        File(sysVulkan).copyTo(target, overwrite = true)
+                    }
+                }
+            }
+        }.onFailure { e ->
+            Logger.warning("HorizonManager", "Could not create Vulkan loader symlink: ${e.message}")
+        }
+    }
+
     private fun readConfiguredGraphicsApi(context: Context): String {
         val gfx = File(getHorizonClientDir(context), "horizon-graphics.txt")
         if (gfx.exists()) {
@@ -1052,7 +1287,74 @@ discordPresence:true
         return "vulkan"
     }
 
+    private fun applyLaunchPerformanceSettings(context: Context, root: File) {
+        val configFile = File(context.filesDir, "android-launcher.json")
+        val config = if (configFile.exists()) {
+            runCatching { JSONObject(configFile.readText()) }.getOrElse { JSONObject() }
+        } else {
+            JSONObject()
+        }
+        val batteryMode = config.optBoolean("battery_perf_mode", false)
+        val uncapped = !batteryMode && (
+            config.optBoolean("max_fps_mode", true) ||
+                config.optBoolean("super_perf_mode", false)
+            )
+        val maxFps = if (uncapped) 260 else 60
+        val presentMode = if (uncapped) "immediate" else "fifo"
+
+        listOf(File(context.filesDir, "options.txt"), File(root, "options.txt")).forEach {
+            upsertTextSetting(it, "maxFps", maxFps.toString())
+        }
+        listOf(File(context.filesDir, "horizon-graphics.txt"), File(root, "horizon-graphics.txt")).forEach {
+            upsertTextSetting(it, "presentMode", presentMode)
+            upsertTextSetting(it, "batteryMode", batteryMode.toString())
+        }
+    }
+
+    fun syncResolutionScale(context: Context, resolutionPct: Int) {
+        val scale = resolutionPct.coerceIn(25, 200)
+        val root = getHorizonClientDir(context)
+        listOf(File(context.filesDir, "horizon-graphics.txt"), File(root, "horizon-graphics.txt")).forEach {
+            upsertTextSetting(it, "resolutionScale", scale.toString())
+        }
+        listOf(File(context.filesDir, "android-launcher.json"), File(root, "android-launcher.json")).forEach { file ->
+            runCatching {
+                val json = if (file.exists()) JSONObject(file.readText()) else JSONObject()
+                if (json.optInt("render_scale", -1) != scale) {
+                    json.put("render_scale", scale)
+                    file.parentFile?.mkdirs()
+                    file.writeText(json.toString(2), Charsets.UTF_8)
+                }
+            }.onFailure { error ->
+                Logger.warning("HorizonManager", "Could not sync resolution scale in ${file.name}: ${error.message}")
+            }
+        }
+    }
+
+    private fun upsertTextSetting(file: File, key: String, value: String) {
+        runCatching {
+            val text = if (file.exists()) file.readText(Charsets.UTF_8) else ""
+            val pattern = Regex("""(?m)^${Regex.escape(key)}:.*$""")
+            val updated = if (pattern.containsMatchIn(text)) {
+                pattern.replace(text, "$key:$value")
+            } else {
+                "${text.trimEnd()}\n$key:$value\n"
+            }
+            if (updated != text) {
+                file.parentFile?.mkdirs()
+                file.writeText(updated.trimStart('\n'), Charsets.UTF_8)
+            }
+        }.onFailure { error ->
+            Logger.warning("HorizonManager", "Could not update $key in ${file.name}: ${error.message}")
+        }
+    }
+
     private fun startHorizonActivity(context: Context) {
+        if (!isInstalled(context)) {
+            setupHorizon(context)
+            return
+        }
+
         val controlName = com.movtery.zalithlauncher.setting.AllSettings.controlLayout.getValue()
         val layoutFile = java.io.File(com.movtery.zalithlauncher.path.PathManager.DIR_CONTROL_LAYOUTS, controlName)
         val alpha = (com.movtery.zalithlauncher.setting.AllSettings.controlsOpacity.getValue().toFloat() / 100f).coerceIn(0.1f, 1f)
@@ -1095,10 +1397,35 @@ discordPresence:true
             }.getOrNull()
             if (!text.isNullOrBlank()) {
                 clearErrorFiles(context)
+                if (text.contains("Vulkan", ignoreCase = true) ||
+                    text.contains("graphics driver", ignoreCase = true) ||
+                    text.contains("graphics surface", ignoreCase = true) ||
+                    text.contains("EGL", ignoreCase = true)
+                ) {
+                    forceGraphicsApiToOpenGl(context)
+                }
                 return text
             }
         }
         return null
+    }
+
+    fun forceGraphicsApiToOpenGl(context: Context) {
+        runCatching {
+            val root = getHorizonClientDir(context)
+            listOf(File(context.filesDir, "horizon-graphics.txt"), File(root, "horizon-graphics.txt")).forEach { gf ->
+                upsertTextSetting(gf, "graphicsApi", "gl")
+            }
+            listOf(File(context.filesDir, "android-launcher.json"), File(root, "android-launcher.json")).forEach { file ->
+                runCatching {
+                    val json = if (file.exists()) JSONObject(file.readText()) else JSONObject()
+                    json.put("renderer", "open-gl")
+                    file.parentFile?.mkdirs()
+                    file.writeText(json.toString(2), Charsets.UTF_8)
+                }
+            }
+            Logger.info("HorizonManager", "Automatically updated stored settings to OpenGL ES (open-gl) after driver error")
+        }
     }
 
     private fun fetchString(urlStr: String): String {

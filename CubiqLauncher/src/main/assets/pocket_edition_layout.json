@@ -12,8 +12,8 @@
       "default": "Bedrock / Pocket Edition touch layout with 45% opacity.",
       "matchQueue": []
     },
-    "versionCode": 10,
-    "versionName": "10.0"
+    "versionCode": 11,
+    "versionName": "11.0"
   },
   "layers": [
     {
@@ -151,58 +151,6 @@
           "isSwipple": false,
           "isPenetrable": false,
           "isToggleable": false
-        },
-        {
-          "text": {
-            "default": "Button",
-            "matchQueue": []
-          },
-          "uuid": "549dd236f75246f598",
-          "position": {
-            "x": 2103,
-            "y": 2007
-          },
-          "buttonSize": {
-            "type": "percentage",
-            "widthDp": 50.0,
-            "heightDp": 50.0,
-            "widthPercentage": 100,
-            "heightPercentage": 100,
-            "widthReference": "screen_height",
-            "heightReference": "screen_height"
-          },
-          "buttonStyle": "bedrock_button_style",
-          "icon": "gui",
-          "visibilityType": "always",
-          "isSwipple": false,
-          "isPenetrable": false,
-          "isToggleable": false
-        },
-        {
-          "text": {
-            "default": "Button",
-            "matchQueue": []
-          },
-          "uuid": "5b5e189f969647e69d",
-          "position": {
-            "x": 1382,
-            "y": 19
-          },
-          "buttonSize": {
-            "type": "percentage",
-            "widthDp": 50.0,
-            "heightDp": 50.0,
-            "widthPercentage": 1028,
-            "heightPercentage": 1028,
-            "widthReference": "screen_height",
-            "heightReference": "screen_height"
-          },
-          "buttonStyle": "bedrock_button_style",
-          "icon": "gui",
-          "visibilityType": "always",
-          "isSwipple": false,
-          "isPenetrable": false,
-          "isToggleable": false
         }
       ]
     },
@@ -222,8 +170,13 @@
           "sizePercentage": 4375,
           "joystickStyleId": "bedrock_joystick_style",
           "deadZoneRatio": 0.15,
-          "lockThreshold": 0.85,
-          "lockEvents": [],
+          "lockThreshold": 0.3,
+          "lockEvents": [
+            {
+              "type": "key",
+              "key": "GLFW_KEY_LEFT_CONTROL"
+            }
+          ],
           "visibilityType": "always"
         }
       ]
@@ -496,7 +449,7 @@
           ],
           "isSwipple": false,
           "isPenetrable": false,
-          "isToggleable": true
+          "isToggleable": false
         },
         {
           "text": {

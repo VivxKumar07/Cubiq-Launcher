@@ -205,6 +205,17 @@ object MCOptions {
         }
     }
 
+    fun getGuiScaleFactor(): Float {
+        val guiScale = get("guiScale")?.toIntOrNull() ?: 0
+        return when (guiScale) {
+            1 -> 1.0f  // Small
+            2 -> 1.25f // Normal
+            3 -> 1.50f // Large
+            4 -> 1.75f // Huge
+            else -> 1.35f // 0 (Auto) or higher
+        }
+    }
+
     private fun writeFileAtomically(targetFile: File) {
         val tempFile = File(targetFile.parent, "${targetFile.name}.tmp").apply {
             deleteOnExit()

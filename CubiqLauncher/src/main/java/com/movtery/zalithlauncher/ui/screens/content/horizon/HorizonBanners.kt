@@ -36,11 +36,11 @@ import com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager
 import com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily
 
 /**
- * Promotional banner for Horizon on Home / Play Screen (Panels A, B, C)
+ * Promotional banner for Cubiq Edition on Home / Play Screen (Panels A, B, C)
  * Exactly matches user requirements:
- * - Horizon logo
- * - Main title "Horizon"
- * - Subtext "Try Minecraft Rust Edition"
+ * - Cubiq Edition logo
+ * - Main title "Cubiq Edition"
+ * - Subtext "Try Minecraft Cubiq Edition"
  * - Cubiq style > arrow
  * - Static background with no breathing/scaling glitch
  */

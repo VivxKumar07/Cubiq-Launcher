@@ -32,6 +32,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.firstOrNull
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -407,9 +410,11 @@ class MainActivity : BaseAppCompatActivity() {
         // Direct Shortcut Launch Handler
         handleShortcutLaunch(intent)
 
+        val fromGameExit = intent?.getBooleanExtra("FROM_GAME_EXIT", false) == true
+
         setContent {
             val customState = CubiqCustomizationManager.state
-            var showOpeningIntro by androidx.compose.runtime.remember { mutableStateOf(true) }
+            var showOpeningIntro by androidx.compose.runtime.remember { mutableStateOf(!fromGameExit) }
             LaunchedEffect(Unit) {
                 com.movtery.zalithlauncher.social.CubiqCloudSync.pullAndApply(applicationContext)
                 com.movtery.zalithlauncher.ui.screens.content.minecraft.MillidaWardrobeCatalog.restoreSavedWardrobe(
@@ -486,6 +491,17 @@ class MainActivity : BaseAppCompatActivity() {
                         festivals = festivals
                     )
 
+                    if (com.movtery.zalithlauncher.ui.screens.content.horizon.HorizonSettingsOverlayState.isOpen) {
+                        com.movtery.zalithlauncher.ui.screens.content.horizon.HorizonSettingsDialog(
+                            onDismissRequest = {
+                                com.movtery.zalithlauncher.ui.screens.content.horizon.HorizonSettingsOverlayState.isOpen = false
+                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .zIndex(900f),
+                        )
+                    }
+
                     if (!customState.onboardingCompleted) {
                         com.movtery.zalithlauncher.ui.screens.content.CubiqOnboardingOverlay(
                             onFinished = { CubiqCustomizationManager.markOnboardingCompleted() },
@@ -496,7 +512,9 @@ class MainActivity : BaseAppCompatActivity() {
                     if (showOpeningIntro) {
                         com.movtery.zalithlauncher.ui.components.CubiqOpeningIntroOverlay(
                             onFinished = { showOpeningIntro = false },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .zIndex(999f),
                         )
                     }
 
@@ -685,6 +703,7 @@ class MainActivity : BaseAppCompatActivity() {
                         vulkanCheckerViewModel.resumeCont()
                     }
                 )
+
             }
         }
     }

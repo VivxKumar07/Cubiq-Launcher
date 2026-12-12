@@ -69,6 +69,7 @@ object CubiqScreenRecorder {
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         if (isRecording || isGameOnlyRecording) return false
+        if (activity.isFinishing || activity.isDestroyed) return false
 
         return try {
             val renderView = activity.findViewById<android.view.View?>(R.id.main_game_render_view)
@@ -166,6 +167,7 @@ object CubiqScreenRecorder {
                     gameOnlyCodec = null
                     gameOnlyInputSurface = null
                     isGameOnlyRecording = false
+                    updateRecordingStatus(false)
 
                     val finalOut = if (tempFile.exists() && tempFile.length() > 0L) {
                         exportVideoToGallery(activity.applicationContext, tempFile)
@@ -211,8 +213,10 @@ object CubiqScreenRecorder {
                             }
                             if (useSurfaceView && surfaceView != null && surfaceView.holder.surface?.isValid == true) {
                                 PixelCopy.request(surfaceView, bitmap, onCopied, handler)
-                            } else {
+                            } else if (!activity.isFinishing && !activity.isDestroyed && activity.window?.decorView?.isAttachedToWindow == true) {
                                 PixelCopy.request(activity.window, bitmap, onCopied, handler)
+                            } else {
+                                copyInFlight.set(false)
                             }
                         } catch (_: Throwable) {
                             copyInFlight.set(false)

@@ -152,13 +152,10 @@ fun RustInstallationCard(
     modifier: Modifier = Modifier
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    var showSettingsDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
-    if (showSettingsDialog) {
-        HorizonSettingsDialog(
-            onDismissRequest = { showSettingsDialog = false }
-        )
+    val onOpenSettings: () -> Unit = {
+        HorizonSettingsOverlayState.isOpen = true
     }
 
     Box(
@@ -236,7 +233,7 @@ fun RustInstallationCard(
 
                 // Settings Button with Gear Icon (Never cut off)
                 MinecraftButton(
-                    onClick = { showSettingsDialog = true },
+                    onClick = onOpenSettings,
                     style = MinecraftButtonStyle.STONE,
                     modifier = Modifier.height(34.dp)
                 ) {
@@ -326,7 +323,7 @@ fun RustInstallationCard(
                             },
                             onClick = {
                                 menuExpanded = false
-                                showSettingsDialog = true
+                                onOpenSettings()
                             }
                         )
                     }
