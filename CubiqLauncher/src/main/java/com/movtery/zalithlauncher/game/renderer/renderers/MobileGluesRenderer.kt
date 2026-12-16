@@ -41,7 +41,7 @@ object MobileGluesRenderer : RendererInterface, Plugin {
 
     override fun getRendererName(): String = "MobileGlues"
 
-    override fun getRendererSummary(): String = "Modern 1.17–1.21+ renderer. Best for Mali/MediaTek devices."
+    override fun getRendererSummary(): String = "Select for MC 1.17–26.x+ (best for 26.x & mods on Mali/MediaTek)."
 
     override fun getMinMCVersion(): String = "1.17"
 

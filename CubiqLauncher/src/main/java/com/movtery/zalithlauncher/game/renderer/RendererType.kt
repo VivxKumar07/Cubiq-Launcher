@@ -50,7 +50,7 @@ enum class RendererType(
         id = "opengles2",
         uniqueIdentifier = "8b52d82d-8f6d-4d3a-a767-dc93f8b72fc7",
         displayName = "GL4ES",
-        subtitle = "Default for 1.16.5 and below. Fast and battery efficient.",
+        subtitle = "Select for MC <= 1.16.5 (1.7.10, 1.8.9, 1.12.2, 1.16.5). Fast & battery efficient.",
         category = RendererCategory.CATEGORY_1_LEGACY,
         rendererImpl = GL4ESRenderer
     ),
@@ -58,7 +58,7 @@ enum class RendererType(
         id = "gallium_virgl",
         uniqueIdentifier = "a3ccc1fe-de3f-4a81-8c45-2485181b63b3",
         displayName = "VirGLRenderer",
-        subtitle = "Virtualized fallback for 1.12.2–1.16.5 if GL4ES fails to boot.",
+        subtitle = "Select for MC 1.12.2–1.16.5 only if GL4ES fails to boot.",
         category = RendererCategory.CATEGORY_1_LEGACY,
         rendererImpl = VirGLRenderer
     ),
@@ -68,7 +68,7 @@ enum class RendererType(
         id = "opengles3_ltw",
         uniqueIdentifier = "d2c1e8b4-55a1-4e78-9032-11cf4e87d3a1",
         displayName = "LTW (Large Thin Wrapper)",
-        subtitle = "OpenGL 3.3 Core to GLES layer. Low CPU usage for vanilla 1.17+.",
+        subtitle = "Select for MC 1.17–26.x+ (vanilla & modern versions). Low CPU usage.",
         category = RendererCategory.CATEGORY_2_MODERN,
         rendererImpl = LTWRenderer
     ),
@@ -76,7 +76,7 @@ enum class RendererType(
         id = "opengles3",
         uniqueIdentifier = "e7b90ed6-e518-4d4e-93dc-5c7133cd5b31",
         displayName = "Krypton Wrapper",
-        subtitle = "Lightweight GLES wrapper for 1.17–1.20+. Good on older Android versions.",
+        subtitle = "Select for MC 1.17–1.21+ (lightweight). Great FPS on low-end GPUs.",
         category = RendererCategory.CATEGORY_2_MODERN,
         rendererImpl = NGGL4ESRenderer
     ),
@@ -84,7 +84,7 @@ enum class RendererType(
         id = "opengles3_mobileglues",
         uniqueIdentifier = MobileGluesRenderer.PACKAGE_NAME,
         displayName = "MobileGlues",
-        subtitle = "External desktop OpenGL service. Best for Mali/MediaTek chips on 1.17+.",
+        subtitle = "Select for MC 1.17–26.x+ (best for 26.x & mods on Mali/MediaTek).",
         category = RendererCategory.CATEGORY_2_MODERN,
         rendererImpl = MobileGluesRenderer
     ),
@@ -94,7 +94,7 @@ enum class RendererType(
         id = "opengles3_desktopgl_zink_kopper",
         uniqueIdentifier = "0fa435e2-46df-45c9-906c-b29606aaef00",
         displayName = "KopperZink",
-        subtitle = "Desktop OpenGL over Vulkan. Required for Iris shaders; high power draw.",
+        subtitle = "Select for MC 1.17–26.x+ with Vulkan (best for Sodium & Iris shaders).",
         category = RendererCategory.CATEGORY_3_HIGH_PERFORMANCE,
         rendererImpl = KopperZinkRenderer
     ),
@@ -102,7 +102,7 @@ enum class RendererType(
         id = "gallium_freedreno",
         uniqueIdentifier = "1ad7249f-5784-4f00-bc72-174b3578ee46",
         displayName = "FreeDreno",
-        subtitle = "Direct open-source Gallium driver for Snapdragon Adreno GPUs.",
+        subtitle = "Select for MC 1.12.2+ on Snapdragon (Adreno) GPUs only.",
         category = RendererCategory.CATEGORY_3_HIGH_PERFORMANCE,
         rendererImpl = FreedrenoRenderer
     ),
@@ -112,7 +112,7 @@ enum class RendererType(
         id = "gallium_panfrost",
         uniqueIdentifier = "9b2808c4-11af-4c72-a9c6-94c940396475",
         displayName = "Panfrost",
-        subtitle = "Reverse-engineered Mesa driver for ARM Mali GPUs. Unstable on stock ROMs.",
+        subtitle = "Select for MC 1.12.2–1.21.4 on ARM Mali GPUs only (experimental).",
         category = RendererCategory.CATEGORY_4_EXPERIMENTAL,
         rendererImpl = PanfrostRenderer
     );

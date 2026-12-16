@@ -89,22 +89,39 @@ object RuntimesManager {
     }
 
     /**
+     * Returns true only for Minecraft 26.4+ (and snapshots/releases later than 26.3, e.g. 26.4-snapshot-1, 27.x).
+     * 26.3 and earlier 26.x versions follow the v1.2.0-beta rule (Java 21).
+     */
+    fun isVersionRequiringJava25(mcVersion: String): Boolean {
+        val trimmed = mcVersion.trim()
+        val match = Regex("""^(\d+)\.(\d+)""").find(trimmed)
+        if (match != null) {
+            val major = match.groupValues[1].toIntOrNull() ?: 0
+            val minor = match.groupValues[2].toIntOrNull() ?: 0
+            if (major >= 27) return true
+            if (major == 26 && minor >= 4) return true
+            return false
+        }
+        val yearWeek = Regex("""^(\d{2})w""").find(trimmed)
+        if (yearWeek != null) {
+            val year = yearWeek.groupValues[1].toIntOrNull() ?: 0
+            return year >= 27
+        }
+        return false
+    }
+
+    /**
      * Determines the required Java major version for a given Minecraft version and modloader.
-     * Rules:
-     * - Official manifest javaVersion takes highest priority if present and valid.
-     * - Cleanroom requires Java 25 (if >= 0.4.4-alpha) or Java 21.
-     * - Babric requires Java 17.
-     * - NeoForge requires Java 25 for MC 26.x+, Java 21 for MC 1.20.5+, Java 17 for MC 1.20.2-1.20.4.
-     * - MC 26.x+, 27.x+ snapshots and releases require Java 25.
-     * - MC 1.20.5+, 1.20.6, 1.21+ require Java 21.
-     * - MC 1.17, 1.18, 1.19, 1.20 - 1.20.4 require Java 17 (Java 16 requested by 1.17 is fully compatible with Java 17).
-     * - MC <= 1.16.5 requires Java 8.
+     * Follows v1.2.0-beta logic, using Java 25 only for 26.4+ or snapshots later than 26.3.
      */
     fun determineTargetJavaVersion(version: com.movtery.zalithlauncher.game.version.installed.Version, manifest: com.movtery.zalithlauncher.game.versioninfo.models.GameManifest? = null): Int {
         val actualManifest = manifest ?: runCatching {
             version.launchManifest?.let { GSON.fromJson(it, com.movtery.zalithlauncher.game.versioninfo.models.GameManifest::class.java) }
                 ?: VersionInfoParser(version).setInheriting(true).build()
         }.getOrNull()
+
+        val mcVersionStr = version.getVersionInfo()?.minecraftVersion ?: version.getVersionName()
+        val allowJava25 = isVersionRequiringJava25(mcVersionStr)
 
         val manifestMajor = actualManifest?.javaVersion?.majorVersion
         if (manifestMajor != null && manifestMajor > 0) {
@@ -118,26 +135,22 @@ object RuntimesManager {
                 return 21
             }
             com.movtery.zalithlauncher.game.addons.modloader.ModLoader.NEOFORGE -> {
-                val mcVer = version.getVersionInfo()?.minecraftVersion ?: version.getVersionName()
-                val firstNum = mcVer.trim().takeWhile { it.isDigit() }.toIntOrNull()
+                if (allowJava25) return 25
                 return when {
-                    (firstNum != null && firstNum >= 26) || mcVer.startsWith("26w") ||
-                    mcVer.contains("26.") || mcVer.contains("27.") -> 25
-                    mcVer.contains("1.20.5") || mcVer.contains("1.20.6") || mcVer.contains("1.21") ||
-                    mcVer.startsWith("24w") || mcVer.startsWith("25w") -> 21
+                    mcVersionStr.contains("1.20.5") || mcVersionStr.contains("1.20.6") || mcVersionStr.contains("1.21") ||
+                    mcVersionStr.startsWith("24w") || mcVersionStr.startsWith("25w") || mcVersionStr.startsWith("26w") ||
+                    mcVersionStr.contains("26.") || mcVersionStr.contains("27.") -> 21
                     else -> 17
                 }
             }
             else -> {}
         }
 
-        val mcVersionStr = version.getVersionInfo()?.minecraftVersion ?: version.getVersionName()
-        val firstNum = mcVersionStr.trim().takeWhile { it.isDigit() }.toIntOrNull()
+        if (allowJava25) return 25
         return when {
-            (firstNum != null && firstNum >= 26) || mcVersionStr.startsWith("26w") ||
-            mcVersionStr.contains("26.") || mcVersionStr.contains("27.") -> 25
             mcVersionStr.contains("1.20.5") || mcVersionStr.contains("1.20.6") || mcVersionStr.contains("1.21") ||
-            mcVersionStr.startsWith("24w") || mcVersionStr.startsWith("25w") -> 21
+            mcVersionStr.startsWith("24w") || mcVersionStr.startsWith("25w") || mcVersionStr.startsWith("26w") ||
+            mcVersionStr.contains("26.") || mcVersionStr.contains("27.") -> 21
             mcVersionStr.contains("1.17") || mcVersionStr.contains("1.18") || mcVersionStr.contains("1.19") || mcVersionStr.contains("1.20") -> 17
             else -> 8
         }
@@ -147,7 +160,6 @@ object RuntimesManager {
         val targetJavaVersion = determineTargetJavaVersion(version, manifest)
         return Jre.entries.firstOrNull { it.majorVersion == targetJavaVersion }?.jreName
             ?: getExactJreName(targetJavaVersion)
-            ?: if (targetJavaVersion >= 25) Jre.JRE_25.jreName else null
             ?: getNearestJreName(targetJavaVersion)
             ?: "Internal-$targetJavaVersion"
     }
@@ -545,6 +557,7 @@ object RuntimesManager {
         } else {
             val hasModules = File(dir, "lib/modules").exists() || File(dir, "jre/lib/modules").exists() ||
                 runCatching { dir.walkTopDown().maxDepth(4).any { it.name == "modules" && it.isFile } }.getOrDefault(false)
+            if (!hasModules) return false
         }
 
         return true

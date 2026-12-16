@@ -111,6 +111,9 @@ suspend fun runJvmRetryRuntimes(
     )
 
     if (exitCode != 0) {
+        if (exitCode == -1) {
+            throw JvmCrashException(exitCode)
+        }
         val nextJava: Jre? = when (jre) {
             Jre.JRE_8 -> Jre.JRE_17
             Jre.JRE_17 -> Jre.JRE_21

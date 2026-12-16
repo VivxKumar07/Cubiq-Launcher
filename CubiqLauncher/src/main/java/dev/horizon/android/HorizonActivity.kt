@@ -887,25 +887,13 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         val params = overlayLayoutParams ?: return
         if (!isOverlayAttached) return
 
-        val desiredRadius = if (enable) {
-            (OVERLAY_BLUR_RADIUS_DP * resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
-        } else {
-            0
-        }
+        // Disable window-behind blur to prevent GPU composition overhead and mouse cursor input lag
         val hasBlurFlag = (params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND) != 0
-        val flagsChanged = hasBlurFlag != enable
-        val radiusChanged = params.blurBehindRadius != desiredRadius
-        if (!flagsChanged && !radiusChanged) return
-
-        params.flags = if (enable) {
-            params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-        } else {
-            params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+        if (hasBlurFlag || params.blurBehindRadius != 0) {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+            params.blurBehindRadius = 0
+            runCatching { wm.updateViewLayout(container, params) }
         }
-        params.blurBehindRadius = desiredRadius
-        runCatching { wm.updateViewLayout(container, params) }
-            .onSuccess { Log.i(TAG, "Overlay blur ${if (enable) "enabled (${desiredRadius}px)" else "cleared"}") }
-            .onFailure { Log.w(TAG, "Failed to update overlay blur: ${it.message}") }
     }
 
     private fun ensurePresetLayoutsSync() {
@@ -1613,6 +1601,17 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
 
     @Composable
     private fun HorizonInGameScreen() {
+        var isReady by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            delay(2500L)
+            isReady = true
+        }
+
+        if (!isReady) {
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {})
+            return
+        }
+
         var showSplash by remember { mutableStateOf(true) }
         var splashStatusText by remember { mutableStateOf("Initializing game engine...") }
         val firstGameFrameReady = firstGameFrameState.value
@@ -2284,6 +2283,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                             if (router != null) {
                                 router.editingMode = isEditingControls
                                 router.virtualMouseMode = isVirtualMouseMode
+                                router.isGameplayMode = isGrabbingNow
                                 router.controlMode = horizonMouseMode
                                 router.enableMouseClick = zl1EnableMouseClick
                                 router.mouseSpeed = zl1MouseSpeed
@@ -2970,6 +2970,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
 private class HorizonTouchRouterFrameLayout(context: Context) : FrameLayout(context) {
     var editingMode: Boolean = false
     var virtualMouseMode: Boolean = true
+    var isGameplayMode: Boolean = false
     var controlMode: MouseControlMode = MouseControlMode.SLIDE
     var enableMouseClick: Boolean = true
     var mouseSpeed: Float = 1.4f
@@ -3162,7 +3163,13 @@ private class HorizonTouchRouterFrameLayout(context: Context) : FrameLayout(cont
                                         removeCallbacks(longPressRunnable)
                                     }
                                 }
-                                onRelativeMotion(dx * mouseSpeed, dy * mouseSpeed)
+                                if (isGameplayMode) {
+                                    onRelativeMotion(dx * mouseSpeed, dy * mouseSpeed)
+                                } else {
+                                    val nextX = x.coerceIn(0f, width.toFloat().coerceAtLeast(1f))
+                                    val nextY = y.coerceIn(0f, height.toFloat().coerceAtLeast(1f))
+                                    onCursorMove(nextX, nextY)
+                                }
                             }
                         }
                     }
@@ -3197,9 +3204,13 @@ private class HorizonTouchRouterFrameLayout(context: Context) : FrameLayout(cont
                                         onDirectClickAt(x, y)
                                     }
                                 } else {
-                                    val tapBtn = if (gestureControl) gestureTapAction else 0
-                                    onMouseButton(tapBtn, true)
-                                    postDelayed({ onMouseButton(tapBtn, false) }, 40L)
+                                    if (isGameplayMode) {
+                                        val tapBtn = if (gestureControl) gestureTapAction else 0
+                                        onMouseButton(tapBtn, true)
+                                        postDelayed({ onMouseButton(tapBtn, false) }, 40L)
+                                    } else {
+                                        onDirectClickAt(x, y)
+                                    }
                                 }
                             }
                         }

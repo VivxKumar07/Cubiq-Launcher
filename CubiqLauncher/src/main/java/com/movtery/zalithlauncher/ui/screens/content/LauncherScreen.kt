@@ -753,36 +753,9 @@ fun LauncherScreen(
 
 
 
-            } else if (account == null) {
-
-
-
-                Toast.makeText(context, "Please create an account first!", Toast.LENGTH_SHORT).show()
-
-
-
-                LauncherNavState.selectedBottomNav = 3
-
-
-
-                LauncherNavState.activeTab = -1
-
-
-
             } else {
-
-
-
                 val targetVersion = currentVersion ?: allVersions.firstOrNull()
-                if (targetVersion == null) {
-                    Toast.makeText(context, "Please create an installation first!", Toast.LENGTH_SHORT).show()
-                    LauncherNavState.activeTab = 0
-                } else {
-                    onLaunchGame(targetVersion)
-                }
-
-
-
+                onLaunchGame(targetVersion)
             }
 
 
@@ -796,37 +769,9 @@ fun LauncherScreen(
 
 
         val handlePlayVersion: (Version) -> Unit = { ver ->
-
-
-
             val isDownloading = runningTasks.any { it.id != com.movtery.zalithlauncher.game.account.MICROSOFT_LOGGING_TASK }
-
-
-
             if (isDownloading) {
-
-
-
                 Toast.makeText(context, "Please wait for the game to finish downloading...", Toast.LENGTH_SHORT).show()
-
-
-
-            } else if (account == null) {
-
-
-
-                Toast.makeText(context, "Please create an account first!", Toast.LENGTH_SHORT).show()
-
-
-
-                LauncherNavState.selectedBottomNav = 3
-
-
-
-                LauncherNavState.activeTab = -1
-
-
-
             } else {
 
 
@@ -1491,36 +1436,9 @@ fun LauncherScreen(
 
 
 
-                                        } else if (account == null) {
-
-
-
-                                            Toast.makeText(context, "Please create an account first!", Toast.LENGTH_SHORT).show()
-
-
-
-                                            LauncherNavState.selectedBottomNav = 3
-
-
-
-                                            LauncherNavState.activeTab = -1
-
-
-
                                         } else {
-
-
-
                                             val targetVersion = currentVersion ?: allVersions.firstOrNull()
-                                            if (targetVersion == null) {
-                                                Toast.makeText(context, "Please create an installation first!", Toast.LENGTH_SHORT).show()
-                                                LauncherNavState.activeTab = 0
-                                            } else {
-                                                onLaunchGame(targetVersion)
-                                            }
-
-
-
+                                            onLaunchGame(targetVersion)
                                         }
 
 
@@ -1534,37 +1452,9 @@ fun LauncherScreen(
 
 
                                     val handlePlayVersion: (Version) -> Unit = { ver ->
-
-
-
                                         val isDownloading = runningTasks.any { it.id != com.movtery.zalithlauncher.game.account.MICROSOFT_LOGGING_TASK }
-
-
-
                                         if (isDownloading) {
-
-
-
                                             Toast.makeText(context, "Please wait for the game to finish downloading...", Toast.LENGTH_SHORT).show()
-
-
-
-                                        } else if (account == null) {
-
-
-
-                                            Toast.makeText(context, "Please create an account first!", Toast.LENGTH_SHORT).show()
-
-
-
-                                            LauncherNavState.selectedBottomNav = 3
-
-
-
-                                            LauncherNavState.activeTab = -1
-
-
-
                                         } else {
 
 
@@ -1611,10 +1501,6 @@ fun LauncherScreen(
                                         val isDownloading = runningTasks.any { it.id != com.movtery.zalithlauncher.game.account.MICROSOFT_LOGGING_TASK }
                                         if (isDownloading) {
                                             Toast.makeText(context, "Please wait for the game to finish downloading...", Toast.LENGTH_SHORT).show()
-                                        } else if (account == null) {
-                                            Toast.makeText(context, "Please create an account first!", Toast.LENGTH_SHORT).show()
-                                            LauncherNavState.selectedBottomNav = 3
-                                            LauncherNavState.activeTab = -1
                                         } else {
                                             val clientJar = ver.getClientJar()
                                             val verMc = ver.getVersionInfo()?.minecraftVersion ?: ver.getVersionName()

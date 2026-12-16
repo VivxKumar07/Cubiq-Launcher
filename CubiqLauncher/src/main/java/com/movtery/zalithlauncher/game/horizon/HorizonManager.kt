@@ -80,7 +80,7 @@ object HorizonManager {
     }
 
     private val MIGRATION_MARKER_V122 = ".cubiq_gfx_v122"
-    private val ENGINE_UNPACK_MARKER = ".engine_data_unpacked_v1"
+    private val ENGINE_UNPACK_MARKER = ".engine_data_unpacked_v2"
 
     fun unpackEngineData(context: Context, targetDir: File, force: Boolean = false): Boolean {
         return try {
@@ -89,7 +89,7 @@ object HorizonManager {
             val blockTags = File(targetDir, "block-tags.json")
             val damageTags = File(targetDir, "damage-tags.json")
             val worldgenBlockTags = File(targetDir, "worldgen/block_tags.json")
-            if (!force && marker.exists() && blockTags.exists() && blockTags.length() > 0L && damageTags.exists() && worldgenBlockTags.exists()) {
+            if (!force && marker.exists() && blockTags.exists() && blockTags.length() > 100L && damageTags.exists() && worldgenBlockTags.exists()) {
                 return true
             }
             val engineDataFile = File(context.filesDir, "engine-data.zip")
@@ -118,7 +118,7 @@ object HorizonManager {
                     entry = zis.nextEntry
                 }
             }
-            runCatching { marker.writeText("1", Charsets.UTF_8) }
+            runCatching { marker.writeText("2", Charsets.UTF_8) }
             Logger.info("HorizonManager", "Unpacked engine data tables to ${targetDir.absolutePath}")
             true
         } catch (e: Exception) {
@@ -206,7 +206,7 @@ object HorizonManager {
 
         // 1. Unpack engine-data.zip tables
         onProgress("Unpacking engine data tables...", 0.05f)
-        unpackEngineData(context, targetDir)
+        unpackEngineData(context, targetDir, force = true)
         prepareEngineData(context)
 
         // 2. Extract client.jar assets and data preserving hierarchy
@@ -320,8 +320,14 @@ object HorizonManager {
             val rel = file.relativeTo(base).path.removeSuffix(".json").replace('\\', '/')
             val key = "minecraft:$rel"
             try {
-                val content = file.readText(Charsets.UTF_8)
-                map.put(key, content)
+                val content = file.readText(Charsets.UTF_8).trim()
+                if (content.startsWith("{")) {
+                    map.put(key, org.json.JSONObject(content))
+                } else if (content.startsWith("[")) {
+                    map.put(key, org.json.JSONArray(content))
+                } else {
+                    map.put(key, content)
+                }
             } catch (e: Exception) {
                 Logger.warning("HorizonManager", "Failed to aggregate $file: ${e.message}")
             }
@@ -557,6 +563,18 @@ object HorizonManager {
                 Logger.warning("HorizonManager", "Could not copy Bedrock touch assets: ${e.message}")
             }
 
+            // Copy Cubiq Edition title banner (edition.png)
+            val edition1 = File(root, "assets/minecraft/textures/gui/title/edition.png")
+            val edition2 = File(context.filesDir, "resources/assets/minecraft/textures/gui/title/edition.png")
+            runCatching {
+                edition1.parentFile?.mkdirs()
+                context.assets.open("horizon/cubiq_edition.png").use { input ->
+                    java.io.FileOutputStream(edition1).use { out -> input.copyTo(out) }
+                }
+                edition2.parentFile?.mkdirs()
+                edition1.copyTo(edition2, overwrite = true)
+            }
+
             // 4. Disable native Bedrock touch controls
             val parentDir = context.filesDir.parentFile
             val touchJsonFiles = mutableListOf(
@@ -632,15 +650,16 @@ object HorizonManager {
                         changed = true
                     }
                 }
+                var upgraded = content
+                    .replace(Regex("""(?m)^menuBackgroundBlurriness:\s*\d+\b"""), "menuBackgroundBlurriness:0")
                 if (needsV122Migration) {
-                    val upgraded = content
+                    upgraded = upgraded
                         .replace(Regex("""(?m)^mipmapLevels:\s*[04]\b"""), "mipmapLevels:2")
                         .replace(Regex("""(?m)^textureFiltering:\s*0\b"""), "textureFiltering:1")
-                        .replace(Regex("""(?m)^menuBackgroundBlurriness:\s*\d+\b"""), "menuBackgroundBlurriness:0")
-                    if (upgraded != content) {
-                        content = upgraded
-                        changed = true
-                    }
+                }
+                if (upgraded != content) {
+                    content = upgraded
+                    changed = true
                 }
                 if (changed) {
                     optFile.parentFile?.mkdirs()
@@ -676,7 +695,7 @@ screenshotQuality:1
 hdr:false
 batteryMode:false
 shadowCache:false
-graphicsApi:vulkan
+graphicsApi:gl
 pickedShaderPack:
         """.trimIndent()
         for (gf in gfxFiles) {
@@ -751,15 +770,18 @@ discordPresence:true
 
     private fun ensureSoundAssets(context: Context, root: File) {
         try {
-            val mcAssetsDir = File(root, "assets/minecraft")
-            val soundsJson = File(mcAssetsDir, "sounds.json")
-            val soundsDir = File(mcAssetsDir, "sounds")
-
-            val searchDirs = listOf(
-                File(com.movtery.zalithlauncher.game.path.GamePathManager.currentPath.value, "assets"),
-                File(context.getExternalFilesDir(null), ".minecraft/assets"),
-                File(context.filesDir, ".minecraft/assets")
+            val mcAssetsDirs = listOf(
+                File(root, "assets/minecraft"),
+                File(context.filesDir, "resources/assets/minecraft")
             )
+
+            val searchDirs = buildList {
+                add(File(com.movtery.zalithlauncher.game.path.GamePathManager.currentPath.value, "assets"))
+                add(File(com.movtery.zalithlauncher.path.PathManager.DIR_FILES_EXTERNAL, "assets"))
+                add(File(com.movtery.zalithlauncher.path.PathManager.DIR_FILES_EXTERNAL, ".minecraft/assets"))
+                add(File(context.getExternalFilesDir(null), ".minecraft/assets"))
+                add(File(context.filesDir, ".minecraft/assets"))
+            }.distinctBy { it.absolutePath }
 
             var foundIndex: File? = null
             var objectsDir: File? = null
@@ -783,21 +805,29 @@ discordPresence:true
                 val indexJson = JSONObject(foundIndex.readText(Charsets.UTF_8))
                 if (indexJson.has("objects")) {
                     val objects = indexJson.getJSONObject("objects")
-                    mcAssetsDir.mkdirs()
-                    soundsDir.mkdirs()
 
-                    if (!soundsJson.exists() || soundsJson.length() == 0L) {
-                        if (objects.has("minecraft/sounds.json")) {
-                            val hash = objects.getJSONObject("minecraft/sounds.json").getString("hash")
-                            val objFile = File(objectsDir, "${hash.substring(0, 2)}/$hash")
-                            if (objFile.exists()) {
-                                try {
-                                    java.nio.file.Files.createSymbolicLink(soundsJson.toPath(), objFile.toPath())
-                                } catch (_: Throwable) {
-                                    objFile.copyTo(soundsJson, overwrite = true)
-                                }
-                            }
+                    fun copyAssetSafe(src: File, dst: File) {
+                        if (!src.exists() || !src.isFile) return
+                        val dstPath = dst.toPath()
+                        if (java.nio.file.Files.isSymbolicLink(dstPath)) {
+                            java.nio.file.Files.deleteIfExists(dstPath)
                         }
+                        if (!dst.exists() || dst.length() != src.length()) {
+                            dst.parentFile?.mkdirs()
+                            src.copyTo(dst, overwrite = true)
+                        }
+                    }
+
+                    val primaryAssetsDir = mcAssetsDirs.first()
+                    val primarySoundsJson = File(primaryAssetsDir, "sounds.json")
+                    val primarySoundsDir = File(primaryAssetsDir, "sounds")
+                    primaryAssetsDir.mkdirs()
+                    primarySoundsDir.mkdirs()
+
+                    if (objects.has("minecraft/sounds.json")) {
+                        val hash = objects.getJSONObject("minecraft/sounds.json").getString("hash")
+                        val objFile = File(objectsDir, "${hash.substring(0, 2)}/$hash")
+                        copyAssetSafe(objFile, primarySoundsJson)
                     }
 
                     val keys = objects.keys()
@@ -805,20 +835,17 @@ discordPresence:true
                         val key = keys.next()
                         if (key.startsWith("minecraft/sounds/")) {
                             val relSound = key.removePrefix("minecraft/sounds/")
-                            val targetSound = File(soundsDir, relSound)
-                            if (!targetSound.exists() || targetSound.length() == 0L) {
-                                val hash = objects.getJSONObject(key).getString("hash")
-                                val objFile = File(objectsDir, "${hash.substring(0, 2)}/$hash")
-                                if (objFile.exists()) {
-                                    targetSound.parentFile?.mkdirs()
-                                    try {
-                                        java.nio.file.Files.createSymbolicLink(targetSound.toPath(), objFile.toPath())
-                                    } catch (_: Throwable) {
-                                        objFile.copyTo(targetSound, overwrite = true)
-                                    }
-                                }
-                            }
+                            val targetSound = File(primarySoundsDir, relSound)
+                            val hash = objects.getJSONObject(key).getString("hash")
+                            val objFile = File(objectsDir, "${hash.substring(0, 2)}/$hash")
+                            copyAssetSafe(objFile, targetSound)
                         }
+                    }
+
+                    // Also mirror sounds.json & sounds/ into resources/assets/minecraft/ if needed
+                    val resAssetsDir = mcAssetsDirs[1]
+                    if (primarySoundsJson.exists()) {
+                        copyAssetSafe(primarySoundsJson, File(resAssetsDir, "sounds.json"))
                     }
                     Logger.info("HorizonManager", "Mapped sound assets from ${foundIndex.name}")
                 }

@@ -75,8 +75,11 @@ object CubiqScreenRecorder {
             val renderView = activity.findViewById<android.view.View?>(R.id.main_game_render_view)
             val surfaceView = renderView as? SurfaceView
             val useSurfaceView = surfaceView != null && surfaceView.width > 0 && surfaceView.height > 0 && surfaceView.holder.surface?.isValid == true
-            val srcW = (if (useSurfaceView) surfaceView!!.width else activity.window.decorView.width).coerceAtLeast(2)
-            val srcH = (if (useSurfaceView) surfaceView!!.height else activity.window.decorView.height).coerceAtLeast(2)
+            if (!useSurfaceView) {
+                return false
+            }
+            val srcW = surfaceView!!.width.coerceAtLeast(2)
+            val srcH = surfaceView.height.coerceAtLeast(2)
 
             val scale = if (srcW > 1280) 1280f / srcW.toFloat() else 1f
             val encW = ((srcW * scale).toInt() and 1.inv()).coerceAtLeast(2)
@@ -102,7 +105,8 @@ object CubiqScreenRecorder {
             codec.start()
 
             val muxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            val hasAudioPerm = CubiqAudioCapture.hasAudioPermission(activity)
+            val includeMic = (com.movtery.zalithlauncher.setting.AllSettings.recordAudioSource.getValue().let { it == "both" || it == "mic" })
+            val hasAudioPerm = includeMic && CubiqAudioCapture.hasAudioPermission(activity)
             val coordinator = DualTrackMuxerCoordinator(muxer, expectAudio = hasAudioPerm)
             gameOnlyCodec = codec
             gameOnlyInputSurface = inputSurface
@@ -117,7 +121,8 @@ object CubiqScreenRecorder {
                     projection = null,
                     coordinator = coordinator,
                     stopFlag = stopGameOnlyRequested,
-                    startTimeNs = startNs
+                    startTimeNs = startNs,
+                    includeMic = true
                 )
             } else null
 
@@ -287,6 +292,21 @@ object CubiqScreenRecorder {
         cachedResultData = null
     }
 
+    private fun getRecordServiceClass(): Class<*> {
+        val processName = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                android.app.Application.getProcessName()
+            } else {
+                java.io.File("/proc/self/cmdline").readText().trim()
+            }
+        } catch (_: Exception) { "" }
+        return when {
+            processName.endsWith(":game") -> GameScreenRecordService::class.java
+            processName.endsWith(":horizon") -> HorizonScreenRecordService::class.java
+            else -> CubiqScreenRecordService::class.java
+        }
+    }
+
     fun startRecordingWithCache(
         context: Context,
         resWidth: Int = 0,
@@ -296,12 +316,13 @@ object CubiqScreenRecorder {
     ): Boolean {
         if (isProjectionActive) {
             return try {
-                val serviceIntent = Intent(context, CubiqScreenRecordService::class.java).apply {
+                val serviceIntent = Intent(context, getRecordServiceClass()).apply {
                     action = CubiqScreenRecordService.ACTION_START
                     putExtra(CubiqScreenRecordService.EXTRA_FPS, fps)
                     putExtra(CubiqScreenRecordService.EXTRA_BITRATE, bitrate)
                     putExtra(CubiqScreenRecordService.EXTRA_WIDTH, resWidth)
                     putExtra(CubiqScreenRecordService.EXTRA_HEIGHT, resHeight)
+                    putExtra(CubiqScreenRecordService.EXTRA_INCLUDE_MIC, (com.movtery.zalithlauncher.setting.AllSettings.recordAudioSource.getValue().let { it == "both" || it == "mic" }))
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(serviceIntent)
@@ -332,27 +353,41 @@ object CubiqScreenRecorder {
     fun takeScreenshot(activity: Activity, onComplete: (File?) -> Unit) {
         val window = activity.window ?: return onComplete(null)
         val decorView = window.decorView
-        val width = decorView.width.coerceAtLeast(1)
-        val height = decorView.height.coerceAtLeast(1)
+        val renderView = activity.findViewById<android.view.View?>(R.id.main_game_render_view)
+        val surfaceView = renderView as? SurfaceView
+        val useSurfaceView = com.movtery.zalithlauncher.setting.AllSettings.hudRecordGameOnly.getValue() &&
+            surfaceView != null && surfaceView.width > 0 && surfaceView.height > 0 && surfaceView.holder.surface?.isValid == true
+
+        val width = (if (useSurfaceView) surfaceView!!.width else decorView.width).coerceAtLeast(1)
+        val height = (if (useSurfaceView) surfaceView!!.height else decorView.height).coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val location = IntArray(2)
-            decorView.getLocationInWindow(location)
-            PixelCopy.request(
-                window,
-                Rect(location[0], location[1], location[0] + width, location[1] + height),
-                bitmap,
-                { result ->
-                    if (result == PixelCopy.SUCCESS) {
-                        val file = saveBitmap(activity, bitmap)
-                        onComplete(file)
-                    } else {
-                        onComplete(null)
-                    }
-                },
-                Handler(Looper.getMainLooper())
-            )
+            val onCopyDone = PixelCopy.OnPixelCopyFinishedListener { result ->
+                if (result == PixelCopy.SUCCESS) {
+                    val file = saveBitmap(activity, bitmap)
+                    onComplete(file)
+                } else {
+                    runCatching {
+                        val c = android.graphics.Canvas(bitmap)
+                        decorView.draw(c)
+                        saveBitmap(activity, bitmap)
+                    }.onSuccess { onComplete(it) }.onFailure { onComplete(null) }
+                }
+            }
+            if (useSurfaceView) {
+                PixelCopy.request(surfaceView!!, bitmap, onCopyDone, Handler(Looper.getMainLooper()))
+            } else {
+                val location = IntArray(2)
+                decorView.getLocationInWindow(location)
+                PixelCopy.request(
+                    window,
+                    Rect(location[0], location[1], location[0] + width, location[1] + height),
+                    bitmap,
+                    onCopyDone,
+                    Handler(Looper.getMainLooper())
+                )
+            }
         } else {
             @Suppress("DEPRECATION")
             decorView.isDrawingCacheEnabled = true
@@ -379,8 +414,10 @@ object CubiqScreenRecorder {
                 }
                 val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 if (uri != null) {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    val out = context.contentResolver.openOutputStream(uri) ?: return null
+                    out.use {
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                        it.flush()
                     }
                     context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
                     return File(
@@ -415,7 +452,7 @@ object CubiqScreenRecorder {
     ): Boolean {
         setCachedPermission(resultCode, data)
         return try {
-            val serviceIntent = Intent(context, CubiqScreenRecordService::class.java).apply {
+            val serviceIntent = Intent(context, getRecordServiceClass()).apply {
                 action = CubiqScreenRecordService.ACTION_START
                 putExtra(CubiqScreenRecordService.EXTRA_RESULT_CODE, resultCode)
                 putExtra(CubiqScreenRecordService.EXTRA_RESULT_DATA, data)
@@ -423,6 +460,7 @@ object CubiqScreenRecorder {
                 putExtra(CubiqScreenRecordService.EXTRA_BITRATE, bitrate)
                 putExtra(CubiqScreenRecordService.EXTRA_WIDTH, resWidth)
                 putExtra(CubiqScreenRecordService.EXTRA_HEIGHT, resHeight)
+                putExtra(CubiqScreenRecordService.EXTRA_INCLUDE_MIC, (com.movtery.zalithlauncher.setting.AllSettings.recordAudioSource.getValue().let { it == "both" || it == "mic" }))
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(serviceIntent)
@@ -442,7 +480,7 @@ object CubiqScreenRecorder {
             return
         }
         try {
-            val serviceIntent = Intent(context, CubiqScreenRecordService::class.java).apply {
+            val serviceIntent = Intent(context, getRecordServiceClass()).apply {
                 action = CubiqScreenRecordService.ACTION_STOP
             }
             context.startService(serviceIntent)
@@ -457,7 +495,7 @@ object CubiqScreenRecorder {
         }
         clearCachedPermission()
         try {
-            val serviceIntent = Intent(context, CubiqScreenRecordService::class.java).apply {
+            val serviceIntent = Intent(context, getRecordServiceClass()).apply {
                 action = CubiqScreenRecordService.ACTION_RELEASE
             }
             context.startService(serviceIntent)

@@ -1,5 +1,8 @@
 package com.movtery.zalithlauncher.ui.screens.content
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,22 +40,32 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.movtery.zalithlauncher.R
+import com.movtery.zalithlauncher.game.account.AccountsManager
+import com.movtery.zalithlauncher.game.account.localLogin
+import com.movtery.zalithlauncher.game.account.microsoftLogin
 import com.movtery.zalithlauncher.social.CubiqSessionStore
 import com.movtery.zalithlauncher.ui.components.MinecraftButton
 import com.movtery.zalithlauncher.ui.components.MinecraftButtonStyle
+import com.movtery.zalithlauncher.ui.screens.content.elements.LocalLoginDialog
+import com.movtery.zalithlauncher.ui.screens.content.minecraft.ElybyLoginDialog
 import com.movtery.zalithlauncher.ui.screens.content.social.CubiqAccountAuthDialog
 import com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper
 import com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager
 import com.movtery.zalithlauncher.ui.theme.LauncherUiStylePreset
 import com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily
 import com.movtery.zalithlauncher.ui.theme.StageBackdrop
+import com.movtery.zalithlauncher.ui.toAndroidString
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * First-time interactive setup wizard styled in authentic Cubiq Launcher dark beveled blocks.
@@ -66,14 +80,50 @@ fun CubiqOnboardingOverlay(
     val colors = remember(customState.themePackId, customState.accentId, customState.customAccentHex) {
         customState.resolveColors()
     }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var step by remember { mutableIntStateOf(0) }
     var showCubiqAuth by remember { mutableStateOf(false) }
+    var showLocalDialog by remember { mutableStateOf(false) }
+    var showElybyDialog by remember { mutableStateOf(false) }
+    var isLoggingInMicrosoft by remember { mutableStateOf(false) }
+    var msDeviceCodeText by remember { mutableStateOf<String?>(null) }
     val cubiqSession by CubiqSessionStore.session.collectAsState()
+    val mcAccount by AccountsManager.currentAccountFlow.collectAsStateWithLifecycle()
 
     if (showCubiqAuth) {
         CubiqAccountAuthDialog(
             onDismiss = { showCubiqAuth = false },
             onSuccess = { showCubiqAuth = false },
+        )
+    }
+
+    if (showElybyDialog) {
+        ElybyLoginDialog(
+            onDismiss = { showElybyDialog = false },
+            onSuccess = { showElybyDialog = false },
+        )
+    }
+
+    if (showLocalDialog) {
+        LocalLoginDialog(
+            onDismissRequest = { showLocalDialog = false },
+            onConfirm = { _, userName, userUUID ->
+                showLocalDialog = false
+                scope.launch(Dispatchers.IO) {
+                    localLogin(
+                        userName = userName.trim().ifEmpty { "Player" },
+                        userUUID = userUUID,
+                    )
+                }
+            },
+            openLink = { url ->
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    })
+                }
+            },
         )
     }
 
@@ -344,19 +394,111 @@ fun CubiqOnboardingOverlay(
 
                     else -> {
                         Text(
-                            text = "FRIENDS, PARTY & READY TO PLAY",
+                            text = "ACCOUNTS & READY TO PLAY",
                             color = Color.White,
                             fontFamily = MinecraftFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.5.sp,
                         )
                         Text(
-                            text = "Sign in or create a free Cubiq ID for Friends & Party invites, explore 3D Cubiq Skins & Capes, or jump straight into Minecraft.",
+                            text = "Sign in with Microsoft, Ely.by, Offline, or Cubiq ID — or skip and click Play anytime.",
                             color = Color(0xFFAAAAAA),
                             fontFamily = MinecraftFontFamily,
                             fontSize = 11.sp,
                         )
 
+                        // Minecraft Account Status & All Login Options
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(Color(0xFF222226))
+                                .border(BorderStroke(1.dp, Color(0xFF3E3E44)), RoundedCornerShape(3.dp))
+                                .padding(12.dp),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = mcAccount?.let { "Minecraft: ${it.username} (${it.accountType})" }
+                                        ?: "Minecraft Account (Optional — auto-creates 'Player' on Play)",
+                                    color = if (mcAccount != null) colors.accentText else Color.White,
+                                    fontFamily = MinecraftFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.5.sp,
+                                )
+                                msDeviceCodeText?.let { code ->
+                                    Text(
+                                        text = "Microsoft Code: $code",
+                                        color = Color(0xFFFACC15),
+                                        fontFamily = MinecraftFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    MinecraftButton(
+                                        onClick = {
+                                            if (isLoggingInMicrosoft) return@MinecraftButton
+                                            isLoggingInMicrosoft = true
+                                            microsoftLogin(
+                                                context = context,
+                                                toWeb = { url ->
+                                                    runCatching {
+                                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                                        })
+                                                    }
+                                                },
+                                                backToMain = {
+                                                    isLoggingInMicrosoft = false
+                                                    msDeviceCodeText = null
+                                                },
+                                                checkIfInWebScreen = { true },
+                                                updateOperation = {},
+                                                showToast = { text, _ ->
+                                                    Toast.makeText(context, text.toAndroidString(context), Toast.LENGTH_SHORT).show()
+                                                },
+                                                submitError = { err ->
+                                                    isLoggingInMicrosoft = false
+                                                    msDeviceCodeText = null
+                                                    Toast.makeText(context, "Microsoft Login Failed: ${err.message.toAndroidString(context)}", Toast.LENGTH_LONG).show()
+                                                },
+                                                onSuccess = {
+                                                    isLoggingInMicrosoft = false
+                                                    msDeviceCodeText = null
+                                                    Toast.makeText(context, "Signed into Microsoft!", Toast.LENGTH_SHORT).show()
+                                                },
+                                                onDeviceCode = { dc ->
+                                                    msDeviceCodeText = dc.userCode
+                                                },
+                                            )
+                                        },
+                                        style = MinecraftButtonStyle.GREEN,
+                                        text = if (isLoggingInMicrosoft) "WAITING..." else "MICROSOFT",
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.weight(1f).height(34.dp),
+                                    )
+                                    MinecraftButton(
+                                        onClick = { showElybyDialog = true },
+                                        style = MinecraftButtonStyle.STONE,
+                                        text = "ELY.BY",
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.weight(1f).height(34.dp),
+                                    )
+                                    MinecraftButton(
+                                        onClick = { showLocalDialog = true },
+                                        style = MinecraftButtonStyle.STONE,
+                                        text = "OFFLINE",
+                                        fontSize = 10.sp,
+                                        modifier = Modifier.weight(1f).height(34.dp),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Cubiq Friends & Party ID
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -372,27 +514,27 @@ fun CubiqOnboardingOverlay(
                             ) {
                                 Column(Modifier.weight(1f).padding(end = 10.dp)) {
                                     Text(
-                                        text = cubiqSession?.let { "Signed in as ${it.username}" } ?: "Cubiq Friends & Party ID",
+                                        text = cubiqSession?.let { "Cubiq ID: ${it.username}" } ?: "Cubiq Friends & Party ID",
                                         color = Color.White,
                                         fontFamily = MinecraftFontFamily,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 12.5.sp,
+                                        fontSize = 12.sp,
                                     )
                                     Text(
                                         text = cubiqSession?.let { "Unique ID: #${it.shortId()}" }
-                                            ?: "Optional: Unlock party codes, friends list & live presence",
+                                            ?: "Optional: Party codes, friends list & live presence",
                                         color = Color(0xFF9E9EA4),
                                         fontFamily = MinecraftFontFamily,
-                                        fontSize = 10.5.sp,
+                                        fontSize = 10.sp,
                                     )
                                 }
                                 if (cubiqSession == null) {
                                     MinecraftButton(
                                         onClick = { showCubiqAuth = true },
                                         style = MinecraftButtonStyle.STONE,
-                                        text = "SIGN IN / UP",
+                                        text = "CUBIQ ID",
                                         fontSize = 10.sp,
-                                        modifier = Modifier.height(34.dp).widthIn(min = 96.dp),
+                                        modifier = Modifier.height(34.dp).widthIn(min = 90.dp),
                                     )
                                 }
                             }

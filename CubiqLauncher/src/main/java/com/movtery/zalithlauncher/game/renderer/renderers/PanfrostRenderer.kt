@@ -27,7 +27,7 @@ object PanfrostRenderer : RendererInterface {
 
     override fun getRendererName(): String = "Panfrost"
 
-    override fun getRendererSummary(): String = "Open-source Mesa driver for ARM Mali GPUs only."
+    override fun getRendererSummary(): String = "Select for MC 1.12.2–1.21.4 on ARM Mali GPUs only (experimental)."
 
     override fun getMinMCVersion(): String = "1.12.2"
 

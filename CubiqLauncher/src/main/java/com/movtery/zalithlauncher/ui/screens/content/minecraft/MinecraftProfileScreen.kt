@@ -7903,6 +7903,26 @@ private fun ScreenRecordingSettingsTab(
             }
         }
 
+        // Record Gameplay Only (Hide Controls Layer)
+        var recordGameOnly by remember { mutableStateOf(AllSettings.hudRecordGameOnly.state) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("Record Gameplay Only", color = Color.White, fontFamily = MinecraftFontFamily, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text("Hide on-screen controls in recordings (turn off to include controls layer)", color = Color(0xFF9CA3AF), fontFamily = MinecraftFontFamily, fontSize = 10.sp)
+            }
+            Switch(
+                checked = recordGameOnly,
+                onCheckedChange = {
+                    recordGameOnly = it
+                    AllSettings.hudRecordGameOnly.save(it)
+                }
+            )
+        }
+
         // Shutter Sound
         Row(
             modifier = Modifier.fillMaxWidth(),

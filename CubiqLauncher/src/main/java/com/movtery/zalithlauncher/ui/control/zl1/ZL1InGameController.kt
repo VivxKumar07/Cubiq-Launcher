@@ -93,6 +93,14 @@ class ZL1InGameController(
             controller.toggleMouse()
             return true
         }
+
+        @JvmStatic
+        fun isActive(): Boolean = activeController?.get() != null
+
+        @JvmStatic
+        fun notifyControlModeChanged(isZl1: Boolean) {
+            activeController?.get()?.onControlModeChanged(isZl1)
+        }
     }
 
     val rootBinding: ViewZl1GameRootBinding = ViewZl1GameRootBinding.inflate(activity.layoutInflater)
@@ -140,15 +148,7 @@ class ZL1InGameController(
     }
 
     private val grabListener = GrabListener { isGrabbing ->
-        rootBinding.mainTouchpad.post {
-            if (isGrabbing) {
-                if (rootBinding.mainTouchpad.visibility != View.GONE) {
-                    rootBinding.mainTouchpad.visibility = View.GONE
-                }
-            } else if (rootBinding.mainTouchpad.displayState) {
-                rootBinding.mainTouchpad.visibility = View.VISIBLE
-            }
-        }
+        rootBinding.mainTouchpad.onGrabState(isGrabbing)
     }
 
     init {
@@ -205,6 +205,7 @@ class ZL1InGameController(
 
         CallbackBridge.addGrabListener(rootBinding.mainTouchpad)
         CallbackBridge.addGrabListener(grabListener)
+        rootBinding.mainTouchpad.onGrabState(CallbackBridge.isGrabbing())
         rootBinding.root.viewTreeObserver.addOnGlobalLayoutListener(globalLayoutListener)
 
         if (AllSettings.gyroscopeControl.getValue()) {
@@ -270,6 +271,29 @@ class ZL1InGameController(
         isInEditor = false
     }
 
+    fun onControlModeChanged(isZl1: Boolean) {
+        rootBinding.root.post {
+            if (isZl1) {
+                loadConfiguredControlLayout()
+                rootBinding.mainControlLayout.visibility = View.VISIBLE
+                rootBinding.mainControlLayout.setControlVisible(true)
+                val isGrabbing = CallbackBridge.isGrabbing()
+                if (!isGrabbing) {
+                    rootBinding.mainTouchpad.visibility = View.VISIBLE
+                }
+            } else {
+                // Keep mainControlLayout VISIBLE because mainGameRenderView is its child;
+                // only hide the ZL1 control buttons so the game surface does not go black.
+                rootBinding.mainControlLayout.setControlVisible(false)
+                rootBinding.mainTouchpad.visibility = View.GONE
+                gameMenuWrapper.setVisibility(false)
+                if (rootBinding.mainDrawerOptions.isDrawerOpen(rootBinding.mainNavigationView)) {
+                    rootBinding.mainDrawerOptions.closeDrawer(rootBinding.mainNavigationView)
+                }
+            }
+        }
+    }
+
     fun handleBackPressed(): Boolean {
         if (isInEditor) {
             rootBinding.mainControlLayout.askToExit(this)
@@ -319,6 +343,7 @@ class ZL1InGameController(
             gyroControl.disable()
         }
         EventBus.getDefault().post(RefreshHotbarEvent())
+        rootBinding.mainTouchpad.onGrabState(CallbackBridge.isGrabbing())
     }
 
     fun onPause() {
@@ -330,6 +355,7 @@ class ZL1InGameController(
         gyroControl.updateOrientation()
         rootBinding.mainControlLayout.refreshControlButtonPositions()
         EventBus.getDefault().post(RefreshHotbarEvent())
+        rootBinding.mainTouchpad.onGrabState(CallbackBridge.isGrabbing())
     }
 
     fun onDestroy() {
@@ -545,7 +571,7 @@ class ZL1InGameController(
                             AllSettings.showMenuBall.getValue() && !rootBinding.mainControlLayout.hasMenuButton()
                         )
                     } else {
-                        rootBinding.mainControlLayout.visibility = View.GONE
+                        onControlModeChanged(false)
                         Toast.makeText(activity, "Switched control layout to ${ControlManager.resolveCustomLayoutName(file)}", Toast.LENGTH_SHORT).show()
                     }
                 } catch (e: IOException) {

@@ -669,7 +669,7 @@ object AllSettings : SettingsRegistry() {
 
      */
 
-    val gyroscopeControl = boolSetting("gyroscopeControl", true)
+    val gyroscopeControl = boolSetting("gyroscopeControl", false)
 
 
 
@@ -751,7 +751,8 @@ object AllSettings : SettingsRegistry() {
     val recordResolution = stringSetting("recordResolution", "1080p")
     val recordFps = intSetting("recordFps", 60, 15..120)
     val recordBitrate = intSetting("recordBitrate", 8, 2..50)
-    val recordAudioSource = stringSetting("recordAudioSource", "both")
+    val recordWithMic = boolSetting("recordWithMic", false)
+    val recordAudioSource = stringSetting("recordAudioSource", "internal")
 
     /** Enable in-game microphone capture for Minecraft voice chat mods */
     val inGameMicEnabled = boolSetting("inGameMicEnabled", false)
@@ -1398,7 +1399,7 @@ object AllSettings : SettingsRegistry() {
     /**
      * 外接手柄或鼠标操作时自动隐藏触控按钮
      */
-    val autoHideTouchOnExternalInput = boolSetting("autoHideTouchOnExternalInput", true)
+    val autoHideTouchOnExternalInput = boolSetting("autoHideTouchOnExternalInput", false)
 
     /**
      * 触控按钮与快捷轮盘触觉反馈

@@ -36,7 +36,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
-class CubiqScreenRecordService : Service() {
+open class CubiqScreenRecordService : Service() {
 
     companion object {
         const val TAG = "CubiqRecordService"
@@ -53,6 +53,7 @@ class CubiqScreenRecordService : Service() {
         const val EXTRA_BITRATE = "extra_bitrate"
         const val EXTRA_WIDTH = "extra_width"
         const val EXTRA_HEIGHT = "extra_height"
+        const val EXTRA_INCLUDE_MIC = "extra_include_mic"
     }
 
     private var mediaProjection: MediaProjection? = null
@@ -274,7 +275,9 @@ class CubiqScreenRecordService : Service() {
                 codec.start()
 
                 val muxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                val expectAudio = CubiqAudioCapture.hasAudioPermission(this)
+                val includeMic = intent.getBooleanExtra(EXTRA_INCLUDE_MIC, false)
+                val canCaptureGameAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && CubiqAudioCapture.hasAudioPermission(this)
+                val expectAudio = canCaptureGameAudio || (includeMic && CubiqAudioCapture.hasAudioPermission(this))
                 val coordinator = DualTrackMuxerCoordinator(muxer, expectAudio = expectAudio)
                 videoCodec = codec
                 videoInputSurface = surface
@@ -288,7 +291,8 @@ class CubiqScreenRecordService : Service() {
                         projection = projection,
                         coordinator = coordinator,
                         stopFlag = stopRequested,
-                        startTimeNs = startNs
+                        startTimeNs = startNs,
+                        includeMic = includeMic
                     )
                 } else null
 

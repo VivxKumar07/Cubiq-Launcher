@@ -29,7 +29,7 @@ object VirGLRenderer : RendererInterface {
 
     override fun getRendererName(): String = "VirGLRenderer"
 
-    override fun getRendererSummary(): String = "Legacy virtualized renderer for 1.12.2–1.16.5 fallback only."
+    override fun getRendererSummary(): String = "Select for MC 1.12.2–1.16.5 only if GL4ES fails to boot."
 
     override fun getMinMCVersion(): String = "1.12.2"
 

@@ -233,6 +233,20 @@
             android:foregroundServiceType="mediaProjection" />
 
         <service
+            android:name=".utils.capture.GameScreenRecordService"
+            android:enabled="true"
+            android:exported="false"
+            android:process=":game"
+            android:foregroundServiceType="mediaProjection" />
+
+        <service
+            android:name=".utils.capture.HorizonScreenRecordService"
+            android:enabled="true"
+            android:exported="false"
+            android:process=":horizon"
+            android:foregroundServiceType="mediaProjection" />
+
+        <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
             android:enabled="false"
             android:exported="false">

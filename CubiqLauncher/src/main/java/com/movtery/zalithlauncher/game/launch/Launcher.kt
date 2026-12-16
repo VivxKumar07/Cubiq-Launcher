@@ -482,8 +482,8 @@ abstract class Launcher(
             addAll(NativePluginManager.getPaths())
             add("$javaLibDir/jli")
             add("$javaLibDir/server")
-            add("$javaLibDir/client")
             add(javaLibDir)
+            add("$javaLibDir/client")
             add("$baseDir/lib")
             add("$runtimeHome/lib")
             add("$runtimeHome/lib/jli")
@@ -669,29 +669,41 @@ abstract class Launcher(
             ?: locateLibs(File(runtimeHome)).firstOrNull { it.name == "libjvm.so" }
 
         if (jliCandidate != null) {
-            ZLBridge.dlopen(jliCandidate.absolutePath)
+            if (!ZLBridge.dlopen(jliCandidate.absolutePath)) {
+                LoggerBridge.appendInfo("DLOPEN libjli failed: ${jliCandidate.absolutePath}")
+            }
         } else {
             val fallback = listOf(
                 File(javaLibDir, "libjli.so"),
                 File(baseDir, "lib/libjli.so"),
                 File(runtimeHome, "lib/libjli.so")
             ).firstOrNull { it.exists() }
-            if (fallback != null) ZLBridge.dlopen(fallback.absolutePath)
+            if (fallback != null) {
+                ZLBridge.dlopen(fallback.absolutePath)
+            } else {
+                LoggerBridge.appendInfo("DLOPEN libjli not found in $runtimeHome")
+            }
         }
 
         if (jvmCandidate != null) {
-            ZLBridge.dlopen(jvmCandidate.absolutePath)
+            if (!ZLBridge.dlopen(jvmCandidate.absolutePath)) {
+                LoggerBridge.appendInfo("DLOPEN libjvm failed: ${jvmCandidate.absolutePath}")
+            }
         } else {
             val fallback = listOf(
                 File("$javaLibDir/client/libjvm.so"),
                 File("$javaLibDir/server/libjvm.so"),
                 File("$baseDir/lib/server/libjvm.so")
             ).firstOrNull { it.exists() }
-            if (fallback != null) ZLBridge.dlopen(fallback.absolutePath)
+            if (fallback != null) {
+                ZLBridge.dlopen(fallback.absolutePath)
+            } else {
+                LoggerBridge.appendInfo("DLOPEN libjvm not found in $runtimeHome")
+            }
         }
 
         val requiredLibs = listOf(
-            "libfreetype.so", "libverify.so", "libjava.so", "libnet.so",
+            "libtinyiconv.so", "libfreetype.so", "libverify.so", "libjava.so", "libnet.so",
             "libnio.so", "libawt.so", "libawt_headless.so", "libfontmanager.so"
         )
         for (lib in requiredLibs) {

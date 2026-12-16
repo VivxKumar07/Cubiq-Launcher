@@ -27,13 +27,13 @@ object LTWRenderer : RendererInterface {
 
     override fun getRendererName(): String = "LTW"
 
-    override fun getRendererSummary(): String = "Thin wrapper for 1.14–1.20+. Good for vanilla, limited mod support."
+    override fun getRendererSummary(): String = "Select for MC 1.17–26.x+ (vanilla & modern versions). Low CPU usage."
 
     override fun isRecommended(): Boolean = true
 
-    override fun getMinMCVersion(): String = "1.14"
+    override fun getMinMCVersion(): String = "1.17"
 
-    override fun getCompatibilityDescription(): String = "MC 1.14+"
+    override fun getCompatibilityDescription(): String = "MC 1.17+"
 
     override fun getMaxMCVersion(): String? = null
 

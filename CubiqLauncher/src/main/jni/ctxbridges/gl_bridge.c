@@ -112,8 +112,9 @@ gl_render_window_t* gl_init_context(gl_render_window_t *share) {
 
     if (bundle->context == EGL_NO_CONTEXT)
     {
-        __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "eglCreateContext_p() finished with error: %04x",
-                            eglGetError_p());
+        EGLint err = eglGetError_p();
+        printf("EGLBridge: eglCreateContext_p() finished with error: %04x\n", err);
+        __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "eglCreateContext_p() finished with error: %04x", err);
         free(bundle);
         return NULL;
     }
@@ -130,6 +131,11 @@ void gl_swap_surface(gl_render_window_t* bundle) {
         ANativeWindow_acquire(bundle->nativeSurface);
         ANativeWindow_setBuffersGeometry(bundle->nativeSurface, 0, 0, bundle->format);
         bundle->surface = eglCreateWindowSurface_p(g_EglDisplay, bundle->config, bundle->nativeSurface, NULL);
+        if (bundle->surface == EGL_NO_SURFACE) {
+            EGLint err = eglGetError_p();
+            printf("EGLBridge: eglCreateWindowSurface_p() failed with error: %04x\n", err);
+            __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "eglCreateWindowSurface_p() failed with error: %04x", err);
+        }
         return;
     }
 
@@ -202,7 +208,9 @@ void gl_make_current(gl_render_window_t* bundle) {
             gl_swap_surface((gl_render_window_t*)pojav_environ->mainWindowBundle);
             pojav_environ->mainWindowBundle = NULL;
         }
-        __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "eglMakeCurrent returned with error: %04x", eglGetError_p());
+        EGLint err = eglGetError_p();
+        printf("EGLBridge: eglMakeCurrent returned with error: %04x (surface=%p, context=%p)\n", err, bundle->surface, bundle->context);
+        __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "eglMakeCurrent returned with error: %04x", err);
     }
 
 }

@@ -27,7 +27,7 @@ object FreedrenoRenderer : RendererInterface {
 
     override fun getRendererName(): String = "FreeDreno"
 
-    override fun getRendererSummary(): String = "Native Mesa driver for Snapdragon (Adreno) GPUs only."
+    override fun getRendererSummary(): String = "Select for MC 1.12.2+ on Snapdragon (Adreno) GPUs only."
 
     override fun getMinMCVersion(): String = "1.12.2"
 

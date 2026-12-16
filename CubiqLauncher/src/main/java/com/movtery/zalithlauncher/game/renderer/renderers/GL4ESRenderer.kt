@@ -27,7 +27,7 @@ object GL4ESRenderer : RendererInterface {
 
     override fun getRendererName(): String = "GL4ES"
 
-    override fun getRendererSummary(): String = "Best for Minecraft 1.16.5 and below. Fast and battery efficient."
+    override fun getRendererSummary(): String = "Select for MC <= 1.16.5 (1.7.10, 1.8.9, 1.12.2, 1.16.5). Fast & battery efficient."
 
     override fun getMinMCVersion(): String? = null
 

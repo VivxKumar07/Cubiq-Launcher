@@ -56,6 +56,7 @@ object PhysicalMouseChecker {
         for (id in ids) {
             val device = InputDevice.getDevice(id) ?: continue
             if (device.isVirtual) continue
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q && !device.isExternal) continue
             val src = device.sources
             if ((src and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
                 hasMouse = true

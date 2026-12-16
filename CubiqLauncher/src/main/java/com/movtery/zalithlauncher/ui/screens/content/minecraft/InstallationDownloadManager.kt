@@ -6,6 +6,7 @@ import com.movtery.zalithlauncher.R
 import com.movtery.zalithlauncher.coroutine.Task
 import com.movtery.zalithlauncher.coroutine.TaskStage
 import com.movtery.zalithlauncher.coroutine.TitledTask
+import com.movtery.zalithlauncher.game.addons.mirror.mapBMCLMirrorUrls
 import com.movtery.zalithlauncher.game.addons.modloader.fabriclike.fabric.FabricVersions
 import com.movtery.zalithlauncher.game.addons.modloader.fabriclike.quilt.QuiltVersions
 import com.movtery.zalithlauncher.game.addons.modloader.forgelike.forge.ForgeVersions
@@ -15,10 +16,14 @@ import com.movtery.zalithlauncher.game.download.game.GameDownloadInfo
 import com.movtery.zalithlauncher.game.download.game.GameInstaller
 import com.movtery.zalithlauncher.game.multirt.JreDownloadManager
 import com.movtery.zalithlauncher.game.version.installed.VersionsManager
+import com.movtery.zalithlauncher.game.versioninfo.MinecraftVersions
+import com.movtery.zalithlauncher.game.versioninfo.models.GameManifest
 import com.movtery.zalithlauncher.keepalive.TaskKeepAlive
 import com.movtery.zalithlauncher.path.PathManager
 import com.movtery.zalithlauncher.ui.androidText
+import com.movtery.zalithlauncher.utils.GSON
 import com.movtery.zalithlauncher.utils.logging.Logger
+import com.movtery.zalithlauncher.utils.network.fetchStringFromUrls
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +76,54 @@ object InstallationDownloadManager {
         TaskKeepAlive.release()
     }
 
+    private suspend fun resolveTargetJavaMajor(version: String): Int {
+        val allowJava25 = com.movtery.zalithlauncher.game.multirt.RuntimesManager.isVersionRequiringJava25(version)
+
+        fun normalizeMajor(major: Int): Int = if (major == 16) 17 else major
+
+        // 1. Check local version JSON if already present
+        runCatching {
+            val localJson = File(PathManager.DIR_GAME, "versions/$version/$version.json")
+            if (localJson.isFile) {
+                val manifest = GSON.fromJson(localJson.readText(), GameManifest::class.java)
+                val major = manifest?.javaVersion?.majorVersion
+                if (major != null && major > 0) {
+                    return normalizeMajor(major)
+                }
+            }
+        }
+
+        // 2. Fetch official version manifest JSON to get exact javaVersion.majorVersion
+        runCatching {
+            if (MinecraftVersions.allVersions.value.isEmpty()) {
+                MinecraftVersions.refreshVersions(force = false)
+            }
+            val mcVer = MinecraftVersions.allVersions.value.firstOrNull { it.version.id == version }
+            if (mcVer != null) {
+                val jsonText = fetchStringFromUrls(mcVer.version.url.mapBMCLMirrorUrls())
+                val manifest = GSON.fromJson(jsonText, GameManifest::class.java)
+                val major = manifest?.javaVersion?.majorVersion
+                if (major != null && major > 0) {
+                    val resolved = normalizeMajor(major)
+                    Logger.info(TAG, "Resolved Java $resolved (manifest=$major) for Minecraft $version")
+                    return resolved
+                }
+            }
+        }.onFailure { e ->
+            Logger.warning(TAG, "Failed to fetch official manifest javaVersion for $version, using fallback", e)
+        }
+
+        // 3. Fallback heuristic following v1.2.0-beta rules (Java 25 only for 26.4+)
+        if (allowJava25) return 25
+        return when {
+            version.contains("1.20.5") || version.contains("1.20.6") || version.contains("1.21") ||
+            version.startsWith("24w") || version.startsWith("25w") || version.startsWith("26w") ||
+            version.contains("26.") || version.contains("27.") -> 21
+            version.contains("1.17") || version.contains("1.18") || version.contains("1.19") || version.contains("1.20") -> 17
+            else -> 8
+        }
+    }
+
     fun startInstallation(
         context: Context,
         name: String,
@@ -82,29 +135,21 @@ object InstallationDownloadManager {
         val finalVersionName = if (name.isBlank()) "$version $loader" else name
         _activeInstallationName.value = finalVersionName
 
-        val firstNum = version.split('.').firstOrNull()?.filter { it.isDigit() }?.toIntOrNull() ?: 0
-        val targetMajor = when {
-            firstNum >= 26 || version.contains("26.") || version.contains("27.") -> 25
-            version.contains("1.20.5") || version.contains("1.20.6") || version.contains("1.21") -> 21
-            version.contains("1.17") || version.contains("1.18") || version.contains("1.19") || version.contains("1.20") -> 17
-            else -> 8
-        }
-        val targetRuntimeName = "Internal-$targetMajor"
         val isVanilla = loader.equals("Vanilla", ignoreCase = true)
 
-        val jreTask = Task.runTask(id = "prep_jre", task = { })
         val loaderTask = Task.runTask(id = "prep_loader", task = { })
+        val jreTask = Task.runTask(id = "prep_jre", task = { })
 
         val initialTasks = listOf(
-            TitledTask(
-                title = androidText("Java Runtime Environment (Java $targetMajor)"),
-                runningIcon = R.drawable.ic_java,
-                task = jreTask
-            ),
             TitledTask(
                 title = androidText(if (isVanilla) "Resolving Version Metadata" else "Resolving $loader Loader"),
                 runningIcon = R.drawable.ic_extension_outlined,
                 task = loaderTask
+            ),
+            TitledTask(
+                title = androidText("Java Runtime Environment"),
+                runningIcon = R.drawable.ic_java,
+                task = jreTask
             )
         )
 
@@ -117,6 +162,37 @@ object InstallationDownloadManager {
         currentJob?.cancel()
         currentJob = scope.launch(Dispatchers.IO) {
             try {
+                loaderTask.updateStage(TaskStage.RUNNING)
+                loaderTask.updateProgress(-1f)
+                loaderTask.updateMessage(androidText(if (isVanilla) "Resolving $version metadata..." else "Resolving $loader for $version..."))
+
+                val targetMajor = resolveTargetJavaMajor(version)
+                val targetRuntimeName = "Internal-$targetMajor"
+
+                var optifineVer = if (loader.equals("OptiFine", ignoreCase = true)) {
+                    OptiFineVersions.fetchOptiFineList(gameVersion = version)?.firstOrNull()
+                } else null
+
+                var fabricVer = if (loader.equals("Fabric", ignoreCase = true)) {
+                    FabricVersions.fetchFabricLoaderList(version)?.firstOrNull()
+                } else null
+
+                var forgeVer = if (loader.equals("Forge", ignoreCase = true)) {
+                    ForgeVersions.fetchForgeList(version)?.firstOrNull()
+                } else null
+
+                var neoforgeVer = if (loader.equals("NeoForge", ignoreCase = true)) {
+                    NeoForgeVersions.fetchNeoForgeList(gameVersion = version)?.firstOrNull()
+                } else null
+
+                var quiltVer = if (loader.equals("Quilt", ignoreCase = true)) {
+                    QuiltVersions.fetchQuiltLoaderList(version)?.firstOrNull()
+                } else null
+
+                loaderTask.updateProgress(1f)
+                loaderTask.updateStage(TaskStage.COMPLETED)
+                loaderTask.updateMessage(androidText(if (isVanilla) "Metadata ready (Java $targetMajor)" else "$loader resolved (Java $targetMajor)"))
+
                 val jreDir = File(PathManager.DIR_MULTIRT, targetRuntimeName)
                 val hasLib = listOf(
                     File(jreDir, "lib/jli/libjli.so"),
@@ -169,34 +245,6 @@ object InstallationDownloadManager {
                     jreTask.updateProgress(1f)
                     jreTask.updateMessage(androidText("Java $targetMajor verified"))
                 }
-
-                loaderTask.updateStage(TaskStage.RUNNING)
-                loaderTask.updateProgress(-1f)
-                loaderTask.updateMessage(androidText(if (isVanilla) "Resolving $version metadata..." else "Resolving $loader for $version..."))
-
-                var optifineVer = if (loader.equals("OptiFine", ignoreCase = true)) {
-                    OptiFineVersions.fetchOptiFineList(gameVersion = version)?.firstOrNull()
-                } else null
-
-                var fabricVer = if (loader.equals("Fabric", ignoreCase = true)) {
-                    FabricVersions.fetchFabricLoaderList(version)?.firstOrNull()
-                } else null
-
-                var forgeVer = if (loader.equals("Forge", ignoreCase = true)) {
-                    ForgeVersions.fetchForgeList(version)?.firstOrNull()
-                } else null
-
-                var neoforgeVer = if (loader.equals("NeoForge", ignoreCase = true)) {
-                    NeoForgeVersions.fetchNeoForgeList(gameVersion = version)?.firstOrNull()
-                } else null
-
-                var quiltVer = if (loader.equals("Quilt", ignoreCase = true)) {
-                    QuiltVersions.fetchQuiltLoaderList(version)?.firstOrNull()
-                } else null
-
-                loaderTask.updateProgress(1f)
-                loaderTask.updateStage(TaskStage.COMPLETED)
-                loaderTask.updateMessage(androidText(if (isVanilla) "Metadata ready" else "$loader resolved"))
 
                 val downloadInfo = GameDownloadInfo(
                     gameVersion = version,

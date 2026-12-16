@@ -206,13 +206,60 @@ fun LaunchGameOperation(
     checkIfInWebScreen: () -> Boolean = { false }
 ) {
     val launchGameOperation by launchGameViewModel.launchGameOperation.collectAsStateWithLifecycle()
+    val quickLaunchReadyVersion = remember { mutableStateOf<Version?>(null) }
+
+    quickLaunchReadyVersion.value?.let { readyVer ->
+        SimpleAlertDialog(
+            title = "Ready to Play!",
+            text = "Minecraft ${readyVer.getVersionName()} has been downloaded and optimized for your device.",
+            confirmText = "Launch Game",
+            onConfirm = {
+                quickLaunchReadyVersion.value = null
+                launchGameViewModel.tryLaunch(readyVer)
+            },
+            dismissText = stringResource(R.string.generic_close),
+            onDismiss = {
+                quickLaunchReadyVersion.value = null
+            }
+        )
+    }
 
     when (val operation = launchGameOperation) {
         is LaunchGameOperation.None -> {}
         is LaunchGameOperation.NoVersion -> {
             LaunchedEffect(Unit) {
-                eventViewModel.sendToast(androidText(R.string.game_launch_no_version))
-                toVersionManageScreen()
+                if (AccountsManager.currentAccountFlow.value == null) {
+                    withContext(Dispatchers.IO) {
+                        com.movtery.zalithlauncher.game.account.localLogin("Player", null)
+                    }
+                }
+                val latestVer = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val jsonStr = java.net.URL(com.movtery.zalithlauncher.path.URL_MINECRAFT_VERSION_REPOS).readText()
+                        org.json.JSONObject(jsonStr).getJSONObject("latest").getString("release")
+                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "1.21.4"
+                }
+                com.movtery.zalithlauncher.ui.screens.content.minecraft.InstallationDownloadManager.startInstallation(
+                    context = activity,
+                    name = latestVer,
+                    version = latestVer,
+                    loader = "Vanilla",
+                    iconRes = R.drawable.img_cubiq_emblem,
+                    onSuccess = { installedName ->
+                        val installedVer: Version? = com.movtery.zalithlauncher.game.version.installed.VersionsManager.versions.value
+                            .firstOrNull { it.getVersionName() == installedName }
+                            ?: com.movtery.zalithlauncher.game.version.installed.VersionsManager.currentVersion.value
+                        if (installedVer != null) {
+                            val bestRenderer = com.movtery.zalithlauncher.utils.device.DeviceAutoProfiler
+                                .getBestRendererForVersion(activity, latestVer)
+                            installedVer.getVersionConfig().apply {
+                                renderer = bestRenderer.getUniqueIdentifier()
+                                runCatching { saveWithThrowable() }
+                            }
+                            quickLaunchReadyVersion.value = installedVer
+                        }
+                    }
+                )
                 launchGameViewModel.updateOperation(LaunchGameOperation.None)
             }
         }
@@ -229,13 +276,15 @@ fun LaunchGameOperation(
         }
         is LaunchGameOperation.NoAccount -> {
             LaunchedEffect(Unit) {
-                eventViewModel.sendToast(androidText(R.string.game_launch_no_account))
-                val isOffline = AccountsManager.isOffline.value
-                toAccountManageScreen(
-                    if (isOffline) FirstLoginMenu.MICROSOFT
-                    else FirstLoginMenu.NORMAL
-                )
-                launchGameViewModel.updateOperation(LaunchGameOperation.None)
+                withContext(Dispatchers.IO) {
+                    com.movtery.zalithlauncher.game.account.localLogin("Player", null)
+                }
+                val currentVer = com.movtery.zalithlauncher.game.version.installed.VersionsManager.currentVersion.value
+                if (currentVer != null) {
+                    launchGameViewModel.updateOperation(LaunchGameOperation.TryLaunch(currentVer))
+                } else {
+                    launchGameViewModel.updateOperation(LaunchGameOperation.NoVersion)
+                }
             }
         }
         is LaunchGameOperation.RendererNoStoragePermission -> {
@@ -329,6 +378,11 @@ fun LaunchGameOperation(
 
                 val quickPlay = operation.quickPlay
 
+                if (AccountsManager.currentAccountFlow.value == null) {
+                    withContext(Dispatchers.IO) {
+                        com.movtery.zalithlauncher.game.account.localLogin("Player", null)
+                    }
+                }
                 AccountsManager.currentAccountFlow.value ?: run {
                     launchGameViewModel.updateOperation(LaunchGameOperation.NoAccount)
                     return@LaunchedEffect

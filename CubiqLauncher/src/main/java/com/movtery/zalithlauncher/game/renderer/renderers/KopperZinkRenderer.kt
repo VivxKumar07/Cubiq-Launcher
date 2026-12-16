@@ -27,7 +27,7 @@ object KopperZinkRenderer : RendererInterface {
 
     override fun getRendererName(): String = "KopperZink"
 
-    override fun getRendererSummary(): String = "Desktop-grade Vulkan pipeline for 1.17+. Best for Sodium and shaders."
+    override fun getRendererSummary(): String = "Select for MC 1.17–26.x+ with Vulkan (best for Sodium & Iris shaders)."
 
     override fun getMinMCVersion(): String = "1.17"
 

@@ -105,20 +105,7 @@ class GameLauncher(
     override suspend fun launch(screenSize: IntSize): Int {
         // Always set the renderer according to the version's configuration
         val minecraftVersion = version.getVersionInfo()?.minecraftVersion ?: version.getVersionName()
-        var activeRenderer = version.getRenderer()
-        val isAfter12111 = org.jackhuang.hmcl.util.versioning.GameVersionNumber.compare(minecraftVersion, "1.21.11") > 0
-        if (!isAfter12111 && activeRenderer.contains("ltw", ignoreCase = true) && Version.isMaliGpuHardware()) {
-            val maliWarn = "Notice: Mali GPU detected with LTW renderer. Auto-falling back to Krypton Wrapper to prevent crash (Bug 9)."
-            appendInfo(maliWarn)
-            Logger.warning(TAG, maliWarn)
-            activeRenderer = com.movtery.zalithlauncher.game.renderer.renderers.NGGL4ESRenderer.getUniqueIdentifier()
-        } else if (!isAfter12111 && activeRenderer.contains("ltw", ignoreCase = true) &&
-            org.jackhuang.hmcl.util.versioning.GameVersionNumber.compare(minecraftVersion, "1.21") >= 0) {
-            val ltwWarn = "Notice: Minecraft $minecraftVersion core shaders are incompatible with LTW GLSL translator (Bug 14A). Auto-falling back to Krypton Wrapper for visual stability."
-            appendInfo(ltwWarn)
-            Logger.warning(TAG, ltwWarn)
-            activeRenderer = com.movtery.zalithlauncher.game.renderer.renderers.NGGL4ESRenderer.getUniqueIdentifier()
-        }
+        val activeRenderer = version.getRenderer()
         Renderers.setCurrentRendererForMinecraftVersion(activeRenderer, minecraftVersion)
 
         val versionJsonFile = File(version.getVersionPath(), "${version.getVersionName()}.json")
@@ -494,7 +481,7 @@ private fun setRendererEnv(envMap: MutableMap<String, String>) {
             envMap["POJAV_NATIVEDIR"] = nativeLibPath
         }
         envMap["LIBGL_EGL"] = sysEgl
-        envMap["POJAVEXEC_EGL"] = "1"
+        envMap["POJAVEXEC_EGL"] = "libEGL.so"
         envMap["LIBGL_ES"] = "3"
         envMap["SDL_EGL_LIBRARY"] = sysEgl
         envMap["LIBGL_NOERROR"] = "1"

@@ -1864,19 +1864,15 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
             val changed by vmViewModel.onConfigurationChanged.collectAsStateWithLifecycle()
 
             LaunchedEffect(screenSize, changed) {
-
-                vmViewModel.screenSize = screenSize
-
-                vmViewModel.screenSizeBridge.provideData(screenSize)
-
-                if (changed) {
-
-                    requestRefreshWindowSize(screenSize = screenSize)
-
-                    vmViewModel.onConfigurationChanged(false)
-
+                val isGamePortrait = withHandler { type } == HandlerType.GAME && screenSize.width < screenSize.height
+                if (!isGamePortrait) {
+                    vmViewModel.screenSize = screenSize
+                    vmViewModel.screenSizeBridge.provideData(screenSize)
                 }
-
+                if (changed && !isGamePortrait) {
+                    requestRefreshWindowSize(screenSize = screenSize)
+                    vmViewModel.onConfigurationChanged(false)
+                }
             }
 
 
@@ -1892,6 +1888,8 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
             val displaySize = if (letterboxed) computeGameDisplayLayout(screenSize, renderSize).displaySize else screenSize
 
 
+
+            val startedWithZl1 = androidx.compose.runtime.remember { isZl1GameMode }
 
             AndroidView(
 
@@ -1932,14 +1930,17 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                 factory = { context ->
 
                     val isLtw = runCatching {
-
                         val r = Renderers.getCurrentRenderer()
-
                         r == LTWRenderer || r.getRendererId().contains("ltw")
-
                     }.getOrDefault(false)
 
-                    val shouldUseSurfaceView = AllSettings.useSurfaceView.getValue() || isLtw
+                    val isMobileGlues = runCatching {
+                        val r = Renderers.getCurrentRenderer()
+                        r == com.movtery.zalithlauncher.game.renderer.renderers.MobileGluesRenderer ||
+                            r.getRendererId().contains("mobileglues")
+                    }.getOrDefault(false)
+
+                    val shouldUseSurfaceView = AllSettings.useSurfaceView.getValue() || isLtw || isMobileGlues
 
                     val insetsListener = View.OnApplyWindowInsetsListener { v, insets ->
 
@@ -1957,7 +1958,7 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
                     }
 
-                    if (isZl1GameMode) {
+                    if (startedWithZl1) {
 
                         val controller = zl1Controller ?: ZL1InGameController(
 

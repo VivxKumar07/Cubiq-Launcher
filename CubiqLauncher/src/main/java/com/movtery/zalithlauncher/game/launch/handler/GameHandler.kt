@@ -255,7 +255,14 @@ class GameHandler(
     override fun ComposableLayout(
         textInputMode: TextInputMode
     ) {
-        if (ControlManager.isZl1ControlModeActive()) {
+        val currentControlLayout = com.movtery.zalithlauncher.setting.AllSettings.controlLayout.state
+        val isZl1Active = androidx.compose.runtime.remember(currentControlLayout) {
+            ControlManager.isZl1ControlModeActive()
+        }
+        androidx.compose.runtime.LaunchedEffect(isZl1Active, currentControlLayout) {
+            com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.notifyControlModeChanged(isZl1Active)
+        }
+        if (isZl1Active && com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.isActive()) {
             androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
                 LogBox(
                     enableLog = logState.value,

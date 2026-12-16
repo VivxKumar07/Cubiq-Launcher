@@ -13,10 +13,14 @@ package com.movtery.zalithlauncher.utils.device
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import com.movtery.zalithlauncher.game.renderer.RendererInterface
 import com.movtery.zalithlauncher.game.renderer.Renderers
 import com.movtery.zalithlauncher.game.renderer.renderers.GL4ESRenderer
 import com.movtery.zalithlauncher.game.renderer.renderers.KopperZinkRenderer
+import com.movtery.zalithlauncher.game.renderer.renderers.LTWRenderer
+import com.movtery.zalithlauncher.game.renderer.renderers.MobileGluesRenderer
 import com.movtery.zalithlauncher.game.renderer.renderers.NGGL4ESRenderer
+import org.jackhuang.hmcl.util.versioning.GameVersionNumber
 import com.movtery.zalithlauncher.setting.AllSettings
 import com.movtery.zalithlauncher.setting.enums.PowerProfile
 import com.movtery.zalithlauncher.setting.findBestRAMAllocation
@@ -92,21 +96,24 @@ object DeviceAutoProfiler {
 
         val recommendedRenderer = when {
             is32Bit || totalRamMb <= 2500 -> GL4ESRenderer
-            tier == DevicePerformanceTier.HIGH_END && isAdreno && hasVulkan -> KopperZinkRenderer
-            else -> NGGL4ESRenderer
+            !isAdreno && MobileGluesRenderer.isInstalled(context) -> MobileGluesRenderer
+            else -> LTWRenderer
         }
 
         val baseRam = findBestRAMAllocation(context)
         val recommendedRamMb = when {
             is32Bit -> minOf(baseRam, 696)
-            else -> {
-                val hardwareShare = (totalRamMb * 0.36f).toInt()
-                maxOf(baseRam, hardwareShare).coerceIn(768, 4096)
-            }
-        }
+            totalRamMb <= 3600 -> maxOf(baseRam, 1536).coerceAtMost((totalRamMb * 0.48f).toInt())
+            totalRamMb <= 6200 -> maxOf(baseRam, 2560).coerceAtMost((totalRamMb * 0.48f).toInt())
+            totalRamMb <= 8500 -> maxOf(baseRam, 3584).coerceAtMost((totalRamMb * 0.48f).toInt())
+            else -> 4096
+        }.coerceIn(512, 4096)
 
-        // Always keep 100% native resolution scale by default so visuals stay crisp.
-        val recommendedResolutionRatio = 100
+        val recommendedResolutionRatio = when (tier) {
+            DevicePerformanceTier.LOW_END -> 75
+            DevicePerformanceTier.MID_RANGE -> 85
+            DevicePerformanceTier.HIGH_END -> 100
+        }
 
         val recommendedRenderDistance = when (tier) {
             DevicePerformanceTier.LOW_END -> 5
@@ -159,6 +166,7 @@ object DeviceAutoProfiler {
         }
         AllSettings.powerProfile.save(power)
         AllSettings.sustainedPerformance.save(profile.tier != DevicePerformanceTier.HIGH_END)
+        AllSettings.useSurfaceView.save(true)
         Logger.info(
             TAG,
             "Applied auto-profile [${profile.tier.name}] (${profile.socLabel}): renderer=${profile.recommendedRendererName}, " +
@@ -191,5 +199,21 @@ object DeviceAutoProfiler {
             }
         }
         return Build.HARDWARE ?: Build.BOARD ?: "Android"
+    }
+
+    /**
+     * Picks the best renderer for the given Minecraft version and current device hardware.
+     */
+    fun getBestRendererForVersion(context: Context, mcVersion: String): RendererInterface {
+        val profile = lastProfile ?: analyze(context)
+        val parsed = Regex("""^\s*(\d+(?:\.\d+){1,2})""").find(mcVersion)?.groupValues?.getOrNull(1) ?: mcVersion.trim()
+        val isLegacy = runCatching { GameVersionNumber.compare(parsed, "1.16.5") <= 0 }.getOrDefault(false)
+        if (isLegacy || profile.is32Bit) {
+            return GL4ESRenderer
+        }
+        if (!profile.isAdreno && MobileGluesRenderer.isInstalled(context)) {
+            return MobileGluesRenderer
+        }
+        return LTWRenderer
     }
 }

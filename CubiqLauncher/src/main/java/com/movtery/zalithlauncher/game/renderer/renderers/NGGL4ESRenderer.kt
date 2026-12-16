@@ -27,7 +27,7 @@ object NGGL4ESRenderer : RendererInterface {
 
     override fun getRendererName(): String = "Krypton Wrapper"
 
-    override fun getRendererSummary(): String = "Lightweight for 1.17+. Best performance on low-end chips."
+    override fun getRendererSummary(): String = "Select for MC 1.17–1.21+ (lightweight). Great FPS on low-end GPUs."
 
     override fun isRecommended(): Boolean = true
 

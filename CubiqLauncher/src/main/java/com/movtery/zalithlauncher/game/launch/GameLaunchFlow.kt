@@ -239,23 +239,24 @@ class GameLaunchFlow(scope: CoroutineScope) {
                 )
             }
 
-            val targetRuntimeName = version.getJavaRuntime().takeIf { it.isNotEmpty() } ?: run {
-                if (com.movtery.zalithlauncher.setting.AllSettings.autoPickJavaRuntime.getValue()) {
-                    com.movtery.zalithlauncher.game.multirt.RuntimesManager.getTargetRuntimeName(version)
-                } else {
-                    com.movtery.zalithlauncher.setting.AllSettings.javaRuntime.getValue().takeIf { it.isNotEmpty() } ?: "Internal-17"
+            addTask(
+                icon = R.drawable.ic_assignment_filled,
+                title = androidText("Checking Java Runtime"),
+                dispatcher = Dispatchers.IO
+            ) { task ->
+                val targetRuntimeName = version.getJavaRuntime().takeIf { it.isNotEmpty() } ?: run {
+                    if (com.movtery.zalithlauncher.setting.AllSettings.autoPickJavaRuntime.getValue()) {
+                        com.movtery.zalithlauncher.game.multirt.RuntimesManager.getTargetRuntimeName(version)
+                    } else {
+                        com.movtery.zalithlauncher.setting.AllSettings.javaRuntime.getValue().takeIf { it.isNotEmpty() } ?: "Internal-17"
+                    }
                 }
-            }
 
-            if (!com.movtery.zalithlauncher.game.multirt.RuntimesManager.isRuntimeReady(targetRuntimeName)) {
-                addTask(
-                    icon = R.drawable.ic_assignment_filled,
-                    title = androidText("Downloading Java Runtime ($targetRuntimeName)"),
-                    dispatcher = Dispatchers.IO
-                ) { task ->
+                if (!com.movtery.zalithlauncher.game.multirt.RuntimesManager.isRuntimeReady(targetRuntimeName)) {
+                    task.updateMessage(androidText("Downloading Java Runtime ($targetRuntimeName)..."))
                     val success = com.movtery.zalithlauncher.game.multirt.JreDownloadManager.downloadAndInstallJre(context, targetRuntimeName) { progress, message ->
                         task.updateProgress(progress / 100f)
-                        task.updateMessage(androidText(message))
+                        task.updateMessage(androidText("[$targetRuntimeName] $message"))
                     }
                     if (!success) {
                         throw IllegalStateException("Failed to download Java Runtime ($targetRuntimeName). Please check your internet connection.")

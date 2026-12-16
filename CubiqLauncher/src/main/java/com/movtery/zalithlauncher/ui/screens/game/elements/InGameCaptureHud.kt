@@ -300,9 +300,6 @@ fun InGameCaptureHud(
                         if (AllSettings.hudCaptureSound.state) {
                             MinecraftSoundHelper.playClickSound()
                         }
-                        runCatching {
-                            CallbackBridge.sendKeyPress(LwjglGlfwKeycode.GLFW_KEY_F2.toInt())
-                        }
                         if (activity != null) {
                             CubiqScreenRecorder.takeScreenshot(activity) { file ->
                                 if (file != null) {
@@ -423,7 +420,10 @@ fun InGameCaptureHud(
                             if (AllSettings.hudCaptureSound.state) {
                                 MinecraftSoundHelper.playClickSound()
                             }
-                            if (audioPermissionLauncher != null &&
+                            val recSrc = AllSettings.recordAudioSource.state
+                            val needsMicPerm = recSrc == "both" || recSrc == "mic"
+                            if (needsMicPerm &&
+                                audioPermissionLauncher != null &&
                                 ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
                             ) {
                                 audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)

@@ -30,6 +30,7 @@ internal class DualTrackMuxerCoordinator(
     @Volatile var started = false
         private set
     private var stopped = false
+    private val firstPtsUsByTrack = HashMap<Int, Long>()
 
     fun addVideoTrack(format: MediaFormat): Int {
         synchronized(lock) {
@@ -84,7 +85,12 @@ internal class DualTrackMuxerCoordinator(
         if (trackIndex < 0 || stopped) return
         synchronized(lock) {
             if (!started || stopped) return
-            muxer.writeSampleData(trackIndex, buffer, info)
+            val basePts = firstPtsUsByTrack.getOrPut(trackIndex) { info.presentationTimeUs }
+            val normalizedPts = (info.presentationTimeUs - basePts).coerceAtLeast(0L)
+            val normalizedInfo = MediaCodec.BufferInfo().apply {
+                set(info.offset, info.size, normalizedPts, info.flags)
+            }
+            muxer.writeSampleData(trackIndex, buffer, normalizedInfo)
         }
     }
 
@@ -116,7 +122,8 @@ internal object CubiqAudioCapture {
         projection: MediaProjection?,
         coordinator: DualTrackMuxerCoordinator,
         stopFlag: AtomicBoolean,
-        startTimeNs: Long
+        startTimeNs: Long,
+        includeMic: Boolean = false
     ): Thread? {
         if (!hasAudioPermission(context)) {
             coordinator.disableAudioExpectation()
@@ -126,7 +133,7 @@ internal object CubiqAudioCapture {
         val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
             .coerceAtLeast(4096)
 
-        val audioRecord = createAudioRecord(projection, minBuf * 2)
+        val audioRecord = createAudioRecord(projection, minBuf * 2, includeMic)
         if (audioRecord == null) {
             coordinator.disableAudioExpectation()
             return null
@@ -222,8 +229,8 @@ internal object CubiqAudioCapture {
     }
 
     @SuppressLint("MissingPermission")
-    private fun createAudioRecord(projection: MediaProjection?, bufferSize: Int): AudioRecord? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && projection != null) {
+    private fun createAudioRecord(projection: MediaProjection?, bufferSize: Int, includeMic: Boolean): AudioRecord? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && projection != null && !includeMic) {
             runCatching {
                 val config = AudioPlaybackCaptureConfiguration.Builder(projection)
                     .addMatchingUsage(AudioAttributes.USAGE_GAME)
@@ -244,7 +251,9 @@ internal object CubiqAudioCapture {
                 if (rec.state == AudioRecord.STATE_INITIALIZED) return rec
                 rec.release()
             }
+            return null
         }
+        if (!includeMic) return null
         return runCatching {
             val rec = AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT, bufferSize)
             if (rec.state == AudioRecord.STATE_INITIALIZED) rec else {
