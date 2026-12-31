@@ -14,10 +14,12 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.*
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.core.view.GravityCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -567,6 +569,29 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
     private var isOverlayAttached = false
     private var overlayContainer: PassthroughOverlayLayout? = null
     private var overlayLayoutParams: WindowManager.LayoutParams? = null
+    private var overlayNeedsFocus = false
+    private var gameImeVisible = false
+    private val gameEditorFocusListener = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, focused ->
+        if (focused is EditText) {
+            // The Rust engine owns this editor and reads its Editable for text and deletions.
+            focused.post {
+                if (focused.hasFocus() && focused.hasWindowFocus()) showGameKeyboard(focused)
+            }
+        }
+    }
+    private val gameImeLayoutListener = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+        ViewCompat.getRootWindowInsets(window.decorView)?.let(::updateGameImeVisibility)
+    }
+
+    private fun updateGameImeVisibility(insets: WindowInsetsCompat) {
+        val editor = window.currentFocus as? EditText
+        val visible = insets.isVisible(WindowInsetsCompat.Type.ime()) &&
+            (gameImeVisible || editor?.hasWindowFocus() == true)
+        if (gameImeVisible == visible) return
+        gameImeVisible = visible
+        overlayContainer?.visibility = if (visible) View.INVISIBLE else View.VISIBLE
+        applyOverlayInputFlags()
+    }
     private var windowManagerRef: WindowManager? = null
 
     @Volatile private var nativeInputQueue: InputQueue? = null
@@ -947,14 +972,26 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
     private var nativeSplashView: View? = null
 
     fun updateOverlayFocusable(focusable: Boolean) {
+        overlayNeedsFocus = focusable
+        applyOverlayInputFlags()
+        hideSystemUI()
+    }
+
+    private fun applyOverlayInputFlags() {
         val wm = windowManagerRef
         val container = overlayContainer
         val params = overlayLayoutParams
         if (wm != null && container != null && params != null && isOverlayAttached) {
-            // Match main window flags (no FLAG_LAYOUT_NO_LIMITS) so touch coordinates align on cutout screens.
-            val baseFlags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_FULLSCREEN
-            val desiredFlags = if (focusable) baseFlags else (baseFlags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+            // Keep the passive controls panel below the IME, with editor focus in the game window.
+            val passiveFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+            val inputMask = passiveFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            val inputFlags = when {
+                gameImeVisible -> passiveFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                overlayNeedsFocus -> 0
+                else -> passiveFlags
+            }
+            val desiredFlags = (params.flags and inputMask.inv()) or inputFlags
             if (params.flags != desiredFlags) {
                 params.flags = desiredFlags
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -963,7 +1000,20 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 runCatching { wm.updateViewLayout(container, params) }
             }
         }
-        hideSystemUI()
+    }
+
+    private fun showGameKeyboard(editor: EditText) {
+        val imm = getSystemService(InputMethodManager::class.java)
+        imm?.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun toggleGameKeyboard() {
+        val editor = window.currentFocus as? EditText ?: return
+        if (gameImeVisible) {
+            getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(editor.windowToken, 0)
+        } else {
+            showGameKeyboard(editor)
+        }
     }
 
     /**
@@ -1121,6 +1171,12 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         window.decorView.setViewTreeViewModelStoreOwner(this)
         window.decorView.setViewTreeSavedStateRegistryOwner(this)
         window.decorView.setViewTreeOnBackPressedDispatcherOwner(this)
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener(gameEditorFocusListener)
+        window.decorView.viewTreeObserver.addOnGlobalLayoutListener(gameImeLayoutListener)
+        ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { view, insets ->
+            updateGameImeVisibility(insets)
+            ViewCompat.onApplyWindowInsets(view, insets)
+        }
 
         title = "Minecraft Cubiq Edition"
 
@@ -1233,6 +1289,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 PixelFormat.TRANSLUCENT
@@ -1255,6 +1312,8 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             overlayContainer = container
             overlayLayoutParams = params
             isOverlayAttached = true
+            container.visibility = if (gameImeVisible) View.INVISIBLE else View.VISIBLE
+            applyOverlayInputFlags()
             Log.i(TAG, "Successfully attached Compose overlay via WindowManager TYPE_APPLICATION_PANEL")
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to attach overlay: ${e.message}", e)
@@ -1841,9 +1900,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                         } else {
                             when (event.key) {
                                 LAUNCHER_EVENT_SWITCH_IME -> if (pressed) {
-                                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                                    @Suppress("DEPRECATION")
-                                    imm?.toggleSoftInput(InputMethodManager.SHOW_IMPLICIT, 0)
+                                    toggleGameKeyboard()
                                 }
                                 LAUNCHER_EVENT_SWITCH_MENU -> if (pressed) {
                                     isMenuOpen = !isMenuOpen
@@ -2642,11 +2699,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                         enableTerracotta = false,
                         onOpenTerracottaMenu = {},
                         onRefreshWindowSize = { refreshGameResolution() },
-                        onInputMethod = {
-                            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-                            @Suppress("DEPRECATION")
-                            imm?.toggleSoftInput(InputMethodManager.SHOW_IMPLICIT, 0)
-                        },
+                        onInputMethod = { toggleGameKeyboard() },
                         onSendKeycode = {
                             sendKeycodeState = SendKeycodeState.ShowDialog
                         },
@@ -2859,6 +2912,9 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
     }
 
     override fun onDestroy() {
+        window.decorView.viewTreeObserver.removeOnGlobalFocusChangeListener(gameEditorFocusListener)
+        window.decorView.viewTreeObserver.removeOnGlobalLayoutListener(gameImeLayoutListener)
+        ViewCompat.setOnApplyWindowInsetsListener(window.decorView, null)
         com.movtery.zalithlauncher.social.DiscordRpcManager.setInLauncher(this)
         if (isOverlayAttached && overlayContainer != null) {
             try {
