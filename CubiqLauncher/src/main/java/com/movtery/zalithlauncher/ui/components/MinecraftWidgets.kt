@@ -105,12 +105,12 @@ fun MinecraftButton(
             if (!enabled) {
                 if (isNewYear) {
                     Tuple6(
-                        Color(0xFF283452),
-                        Color(0xFF394A70),
-                        Color(0xFF141C30),
-                        listOf(Color(0xFF222E4A), Color(0xFF192238)),
-                        Color(0xFF7D8BA8),
-                        Color(0xFF0A0E18)
+                        Color(0xFF3A2C12),
+                        Color(0xFF56421B),
+                        Color(0xFF211808),
+                        listOf(Color(0xFF30240E), Color(0xFF241B0A)),
+                        Color(0xFF9F8E6B),
+                        Color(0xFF110C04)
                     )
                 } else if (isSanta) {
                     Tuple6(
@@ -205,30 +205,62 @@ fun MinecraftButton(
             // Authentic Minecraft GUI Slate/Stone 3D button (harmonized with Santa crimson/gold when active)
             if (!enabled) {
                 Tuple6(
-                    if (isSanta) Color(0xFF3A1A1F) else Color(0xFF222224),
-                    if (isSanta) Color(0xFF582D34) else Color(0xFF3A3A3E),
-                    if (isSanta) Color(0xFF241013) else Color(0xFF1A1A1C),
-                    if (isSanta) listOf(Color(0xFF3B1E23), Color(0xFF2D161A)) else listOf(Color(0xFF2E2E32), Color(0xFF252528)),
+                    when {
+                        isNewYear -> Color(0xFF33260F)
+                        isSanta -> Color(0xFF3A1A1F)
+                        else -> Color(0xFF222224)
+                    },
+                    when {
+                        isNewYear -> Color(0xFF4E3B18)
+                        isSanta -> Color(0xFF582D34)
+                        else -> Color(0xFF3A3A3E)
+                    },
+                    when {
+                        isNewYear -> Color(0xFF1E1608)
+                        isSanta -> Color(0xFF241013)
+                        else -> Color(0xFF1A1A1C)
+                    },
+                    when {
+                        isNewYear -> listOf(Color(0xFF2F230E), Color(0xFF22190A))
+                        isSanta -> listOf(Color(0xFF3B1E23), Color(0xFF2D161A))
+                        else -> listOf(Color(0xFF2E2E32), Color(0xFF252528))
+                    },
                     Color(0xFF8C7B7D),
                     Color(0xFF121214)
                 )
             } else if (actuallyPressed) {
                 Tuple6(
-                    if (isSanta) Color(0xFF2A1014) else Color(0xFF18181A),
-                    if (isSanta) Color(0xFF3A181D) else Color(0xFF222226),
-                    if (isSanta) Color(0xFF8C3B43) else Color(0xFF55555C),
-                    if (isSanta) listOf(Color(0xFF411E24), Color(0xFF32161B)) else listOf(Color(0xFF2D2D32), Color(0xFF242428)),
+                    when {
+                        isNewYear -> Color(0xFF241A08)
+                        isSanta -> Color(0xFF2A1014)
+                        else -> Color(0xFF18181A)
+                    },
+                    when {
+                        isNewYear -> Color(0xFF36270D)
+                        isSanta -> Color(0xFF3A181D)
+                        else -> Color(0xFF222226)
+                    },
+                    when {
+                        isNewYear -> Color(0xFFC99B32)
+                        isSanta -> Color(0xFF8C3B43)
+                        else -> Color(0xFF55555C)
+                    },
+                    when {
+                        isNewYear -> listOf(Color(0xFF3B2B10), Color(0xFF2A1E0A))
+                        isSanta -> listOf(Color(0xFF411E24), Color(0xFF32161B))
+                        else -> listOf(Color(0xFF2D2D32), Color(0xFF242428))
+                    },
                     Color(0xFFEADCDC),
                     Color(0xFF101012)
                 )
             } else if (isNewYear) {
                 Tuple6(
-                    Color(0xFF1E3056), // Midnight sapphire border
-                    Color(0xFF5CE1FF), // Crisp cyan highlight bar
-                    Color(0xFF0D1629),
-                    listOf(Color(0xFF1F3057), Color(0xFF15223F)), // Velvet midnight stone
-                    Color(0xFFFFFBF2),
-                    Color(0xFF080D1A)
+                    Color(0xFF4B3711), // Deep bronze-gold border
+                    Color(0xFFFFD54F), // Crisp champagne gold top bevel
+                    Color(0xFF1C1406),
+                    listOf(Color(0xFF3D2E12), Color(0xFF2A1F0C)), // Warm obsidian-gold velvet stone
+                    Color(0xFFFFFBF0),
+                    Color(0xFF140E04)
                 )
             } else if (isSanta) {
                 Tuple6(
@@ -253,10 +285,22 @@ fun MinecraftButton(
         MinecraftButtonStyle.DARK -> {
             if (!enabled) {
                 Tuple6(
-                    if (isSanta) Color(0xFF2E1216) else Color(0xFF161618),
-                    if (isSanta) Color(0xFF481F25) else Color(0xFF2A2A2E),
+                    when {
+                        isNewYear -> Color(0xFF281D0A)
+                        isSanta -> Color(0xFF2E1216)
+                        else -> Color(0xFF161618)
+                    },
+                    when {
+                        isNewYear -> Color(0xFF402F12)
+                        isSanta -> Color(0xFF481F25)
+                        else -> Color(0xFF2A2A2E)
+                    },
                     Color(0xFF1A1A1C),
-                    if (isSanta) listOf(Color(0xFF32161B), Color(0xFF241014)) else listOf(Color(0xFF222226), Color(0xFF1A1A1E)),
+                    when {
+                        isNewYear -> listOf(Color(0xFF261C0A), Color(0xFF1C1407))
+                        isSanta -> listOf(Color(0xFF32161B), Color(0xFF241014))
+                        else -> listOf(Color(0xFF222226), Color(0xFF1A1A1E))
+                    },
                     Color(0xFF7B6B6E),
                     Color(0xFF101012)
                 )
@@ -264,19 +308,23 @@ fun MinecraftButton(
                 Tuple6(
                     Color(0xFF111113),
                     Color(0xFF1C1C20),
-                    Color(0xFF4A4A52),
-                    if (isSanta) listOf(Color(0xFF3B1B21), Color(0xFF2C1318)) else listOf(Color(0xFF26262B), Color(0xFF1F1F23)),
+                    if (isNewYear) Color(0xFFB58927) else Color(0xFF4A4A52),
+                    when {
+                        isNewYear -> listOf(Color(0xFF32250D), Color(0xFF241A08))
+                        isSanta -> listOf(Color(0xFF3B1B21), Color(0xFF2C1318))
+                        else -> listOf(Color(0xFF26262B), Color(0xFF1F1F23))
+                    },
                     Color(0xFFD0D0D0),
                     Color(0xFF111113)
                 )
             } else if (isNewYear) {
                 Tuple6(
-                    Color(0xFF1A2847),
-                    Color(0xFF3E6599),
-                    Color(0xFF0B1120),
-                    listOf(Color(0xFF1A2847), Color(0xFF111B33)),
-                    Color(0xFFFFFBF2),
-                    Color(0xFF070B16)
+                    Color(0xFF3D2C10),
+                    Color(0xFFAA8430),
+                    Color(0xFF161005),
+                    listOf(Color(0xFF2E220D), Color(0xFF201708)),
+                    Color(0xFFFFFBF0),
+                    Color(0xFF100B03)
                 )
             } else if (isSanta) {
                 Tuple6(

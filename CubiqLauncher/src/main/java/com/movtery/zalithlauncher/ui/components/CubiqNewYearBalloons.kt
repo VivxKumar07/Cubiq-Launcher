@@ -354,8 +354,8 @@ fun Minecraft2027Balloons(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xBB0C1222))
-                    .border(BorderStroke(1.dp, Color(0x88FFD54F)), RoundedCornerShape(4.dp))
+                    .background(Color(0xCC1C1509))
+                    .border(BorderStroke(1.dp, Color(0xAAFFD54F)), RoundedCornerShape(4.dp))
                     .padding(horizontal = 9.dp, vertical = 2.dp),
             ) {
                 Text(
@@ -367,7 +367,7 @@ fun Minecraft2027Balloons(
                     letterSpacing = 1.2.sp,
                     style = TextStyle(
                         shadow = Shadow(
-                            color = Color(0xFF0A1428),
+                            color = Color(0xFF3E2600),
                             offset = Offset(1.2f, 1.2f),
                             blurRadius = 0f,
                         )
@@ -511,7 +511,7 @@ fun HappyNewYear2027Badge(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xDD0D1629))
+                .background(Color(0xDD1C1509))
                 .border(BorderStroke(1.2.dp, accentColor), RoundedCornerShape(6.dp))
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -520,7 +520,7 @@ fun HappyNewYear2027Badge(
             PixelFireworkIcon(
                 modifier = Modifier.size(22.dp),
                 primaryColor = Color(0xFFFFD54F),
-                secondaryColor = Color(0xFF4FE0FF),
+                secondaryColor = Color(0xFFFFE57F),
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -533,15 +533,15 @@ fun HappyNewYear2027Badge(
                     textAlign = TextAlign.Center,
                     style = TextStyle(
                         shadow = Shadow(
-                            color = Color(0xFF0E4A6F),
+                            color = Color(0xFF5A3B00),
                             offset = Offset(1.5f, 1.5f),
                             blurRadius = 0f,
                         )
                     ),
                 )
                 Text(
-                    text = "MIDNIGHT GOLD EDITION",
-                    color = Color(0xFF5CE1FF),
+                    text = "GOLDEN CELEBRATION EDITION",
+                    color = Color(0xFFFFD54F),
                     fontFamily = MinecraftFontFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 8.5.sp,
@@ -551,9 +551,224 @@ fun HappyNewYear2027Badge(
             }
             PixelFireworkIcon(
                 modifier = Modifier.size(22.dp),
-                primaryColor = Color(0xFFFF78C4),
-                secondaryColor = Color(0xFFFFD54F),
+                primaryColor = Color(0xFFFFE082),
+                secondaryColor = Color(0xFFFFCA28),
             )
+        }
+    }
+}
+
+/**
+ * Shared trigger counter so tapping the countdown pill or Firework button launches
+ * an instant celebratory golden firework salute across the Home screen!
+ */
+object NewYearFireworkSalute {
+    var triggerCount by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    fun launch() {
+        triggerCount++
+    }
+}
+
+/**
+ * Live ticking New Year 2027 countdown pill (automatically flips to "HAPPY NEW YEAR 2027!"
+ * once midnight 2027-01-01 00:00:00 arrives). Tapping launches a golden firework salute!
+ */
+@Composable
+fun NewYear2027CountdownPill(
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+) {
+    var label by remember { androidx.compose.runtime.mutableStateOf("2027 READY") }
+    var isMidnightPassed by remember { androidx.compose.runtime.mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val target = java.util.Calendar.getInstance().apply {
+            set(2027, java.util.Calendar.JANUARY, 1, 0, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        while (true) {
+            val remaining = target - System.currentTimeMillis()
+            if (remaining <= 0L) {
+                isMidnightPassed = true
+                label = "HAPPY NEW YEAR 2027!"
+            } else {
+                isMidnightPassed = false
+                val totalSec = remaining / 1000L
+                val days = totalSec / 86400L
+                val hrs = (totalSec % 86400L) / 3600L
+                val mins = (totalSec % 3600L) / 60L
+                val secs = totalSec % 60L
+                label = if (days > 0L) {
+                    String.format("%dd %02d:%02d:%02d TO 2027", days, hrs, mins, secs)
+                } else {
+                    String.format("2027 IN %02d:%02d:%02d", hrs, mins, secs)
+                }
+            }
+            delay(1000L)
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color(0xD81C1509))
+            .border(BorderStroke(1.2.dp, Color(0xBBFFD54F)), RoundedCornerShape(50))
+            .clickable {
+                MinecraftSoundHelper.playClickSound()
+                NewYearFireworkSalute.launch()
+            }
+            .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = if (compact) 4.dp else 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        PixelFireworkIcon(
+            modifier = Modifier.size(if (compact) 14.dp else 16.dp),
+            primaryColor = Color(0xFFFFD54F),
+            secondaryColor = if (isMidnightPassed) Color(0xFFFF78C4) else Color(0xFFFFF8E1),
+        )
+        Text(
+            text = label,
+            color = Color(0xFFFFE57F),
+            fontFamily = MinecraftFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = if (compact) 9.5.sp else 10.5.sp,
+            letterSpacing = 0.8.sp,
+            style = TextStyle(
+                shadow = Shadow(
+                    color = Color(0xFF3E2600),
+                    offset = Offset(1f, 1f),
+                    blurRadius = 0f,
+                )
+            ),
+        )
+    }
+}
+
+/**
+ * Delicate golden filigree corner ornaments for framing Hero Cards & Lobby stage.
+ */
+@Composable
+fun NewYear2027CornerOrnaments(
+    modifier: Modifier = Modifier,
+    color: Color = Color(0xBBFFD54F),
+) {
+    Canvas(modifier = modifier) {
+        val len = 18.dp.toPx()
+        val stroke = 2.dp.toPx()
+        val pad = 5.dp.toPx()
+        val w = size.width
+        val h = size.height
+        // Top-left bracket
+        drawLine(color, Offset(pad, pad), Offset(pad + len, pad), strokeWidth = stroke)
+        drawLine(color, Offset(pad, pad), Offset(pad, pad + len), strokeWidth = stroke)
+        // Top-right bracket
+        drawLine(color, Offset(w - pad, pad), Offset(w - pad - len, pad), strokeWidth = stroke)
+        drawLine(color, Offset(w - pad, pad), Offset(w - pad, pad + len), strokeWidth = stroke)
+        // Bottom-left bracket
+        drawLine(color, Offset(pad, h - pad), Offset(pad + len, h - pad), strokeWidth = stroke)
+        drawLine(color, Offset(pad, h - pad), Offset(pad, h - pad - len), strokeWidth = stroke)
+        // Bottom-right bracket
+        drawLine(color, Offset(w - pad, h - pad), Offset(w - pad - len, h - pad), strokeWidth = stroke)
+        drawLine(color, Offset(w - pad, h - pad), Offset(w - pad, h - pad - len), strokeWidth = stroke)
+        // Tiny golden accent sparkles in bottom corners
+        val dot = 2.4.dp.toPx()
+        drawCircle(Color(0xFFFFF8E1), dot, Offset(pad + 1.5f, h - pad - 1.5f))
+        drawCircle(Color(0xFFFFF8E1), dot, Offset(w - pad - 1.5f, h - pad - 1.5f))
+    }
+}
+
+private data class SaluteBurst(
+    val cx: Float,
+    val cy: Float,
+    val color: Color,
+    val startedMs: Long,
+    val radiusDp: Float,
+)
+
+/**
+ * Interactive non-blocking overlay that fires celebratory golden firework bursts
+ * whenever [NewYearFireworkSalute.launch] is called!
+ */
+@Composable
+fun NewYear2027FireworkBurstOverlay(modifier: Modifier = Modifier) {
+    val trigger = NewYearFireworkSalute.triggerCount
+    var frameMs by remember { mutableLongStateOf(0L) }
+    val bursts = remember { mutableStateListOf<SaluteBurst>() }
+    val colors = remember {
+        listOf(
+            Color(0xFFFFD54F),
+            Color(0xFFFFE57F),
+            Color(0xFF4FE0FF),
+            Color(0xFFFF78C4),
+            Color(0xFFFFFFFF),
+        )
+    }
+
+    LaunchedEffect(trigger) {
+        if (trigger <= 0) return@LaunchedEffect
+        val rng = Random(trigger * 997L + System.currentTimeMillis())
+        repeat(4) { i ->
+            val now = System.currentTimeMillis()
+            bursts.add(
+                SaluteBurst(
+                    cx = 0.14f + rng.nextFloat() * 0.72f,
+                    cy = 0.16f + rng.nextFloat() * 0.42f,
+                    color = colors[rng.nextInt(colors.size)],
+                    startedMs = now,
+                    radiusDp = 64f + rng.nextFloat() * 44f,
+                )
+            )
+            delay(130L)
+        }
+    }
+
+    if (bursts.isEmpty()) return
+
+    LaunchedEffect(bursts.size) {
+        while (bursts.isNotEmpty()) {
+            withFrameNanos { frameMs = System.currentTimeMillis() }
+            bursts.removeAll { (System.currentTimeMillis() - it.startedMs) > 1250L }
+            delay(24L)
+        }
+    }
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val now = if (frameMs == 0L) System.currentTimeMillis() else frameMs
+        for (b in bursts) {
+            val age = ((now - b.startedMs).coerceAtLeast(0L)) / 1250f
+            if (age in 0f..1f) {
+                val ease = 1f - (1f - age) * (1f - age)
+                val alpha = (1f - age * age).coerceIn(0f, 1f)
+                val cx = b.cx * size.width
+                val cy = b.cy * size.height + (age * age * 26.dp.toPx())
+                val r = ease * b.radiusDp.dp.toPx()
+                for (ray in 0 until 14) {
+                    val ang = (ray / 14f) * 6.28318f
+                    val ex = cx + cos(ang) * r
+                    val ey = cy + sin(ang) * r
+                    val tx = cx + cos(ang) * (r * 0.56f)
+                    val ty = cy + sin(ang) * (r * 0.56f)
+                    drawLine(
+                        color = b.color.copy(alpha = alpha * 0.88f),
+                        start = Offset(tx, ty),
+                        end = Offset(ex, ey),
+                        strokeWidth = 2.4.dp.toPx(),
+                    )
+                    drawCircle(
+                        color = Color.White.copy(alpha = alpha),
+                        radius = 2.2.dp.toPx() * (1f - age * 0.35f),
+                        center = Offset(ex, ey),
+                    )
+                }
+                for (ray in 0 until 7) {
+                    val ang = (ray / 7f) * 6.28318f + 0.4f
+                    val ix = cx + cos(ang) * (r * 0.48f)
+                    val iy = cy + sin(ang) * (r * 0.48f)
+                    drawCircle(Color(0xFFFFF8E1).copy(alpha = alpha * 0.9f), 1.8.dp.toPx(), Offset(ix, iy))
+                }
+            }
         }
     }
 }

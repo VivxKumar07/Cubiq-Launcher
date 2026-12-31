@@ -299,7 +299,7 @@ fun CubiqOnboardingOverlay(
                         }
 
                         CubiqOnboardingToggleRow(
-                            title = "New Year 2027 Midnight Theme & Fireworks",
+                            title = "New Year 2027 Gold Theme & Fireworks",
                             subtitle = "Pixel 2027 balloons, fireworks, golden buttons & Auld Lang Syne chimes.",
                             checked = customState.isSeasonalEnabled,
                             accent = colors.accent,

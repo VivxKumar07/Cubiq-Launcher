@@ -485,6 +485,12 @@ class MainActivity : BaseAppCompatActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
 
+                    if (customState.isNewYearThemeActive) {
+                        com.movtery.zalithlauncher.ui.components.NewYear2027FireworkBurstOverlay(
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
                     //节日彩蛋效果层
                     FestivalEffects(
                         modifier = Modifier.fillMaxSize(),

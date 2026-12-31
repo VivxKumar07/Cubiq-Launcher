@@ -192,7 +192,7 @@ fun CustomizationSettingsColumn(
             CubiqSwitchRow(
                 title = "New Year 2027 Theme & Effects",
                 summary = if (customState.isSeasonalEnabled) {
-                    "ON: Midnight gold/cyan UI, 2027 pixel balloons, fireworks & New Year chimes active"
+                    "ON: Obsidian-gold UI, 2027 balloons, golden lights, fireworks & New Year chimes active"
                 } else {
                     "OFF: Restored classic Cubiq emerald theme without seasonal overlays"
                 },
@@ -206,13 +206,13 @@ fun CustomizationSettingsColumn(
         CubiqSettingsCard {
             CubiqSectionHeader(
                 title = "ONE-TAP LAUNCHER LAYOUTS & PRESETS",
-                subtitle = "Switch effortlessly between New Year 2027 Midnight, Cubiq PC Classic, Reimagined, Obsidian Glass, or Santa Holiday."
+                subtitle = "Switch effortlessly between New Year 2027 Gold, Cubiq PC Classic, Reimagined, Obsidian Glass, or Santa Holiday."
             )
             val presetItems = buildList {
                 add(
                     CubiqTileData(
-                        title = "New Year 2027 Midnight",
-                        subtitle = "Gold & cyan, 2027 balloons & fireworks",
+                        title = "New Year 2027 Gold",
+                        subtitle = "Obsidian gold, 2027 balloons & fireworks",
                         selected = customState.themePackId == "new_year_2027" && customState.festiveScene == FestiveScene.NEW_YEAR,
                         tileAccent = Color(0xFFFFCA28),
                         onClick = { CubiqCustomizationManager.applyNewYearPreset() }

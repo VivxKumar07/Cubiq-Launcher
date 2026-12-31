@@ -259,6 +259,7 @@ fun CubiqLobbyCenteredStage(
     }
 
     Column(modifier = modifier) {
+        // Top bar of Lobby Mode: floating 2027 balloons + golden ribbon + Show Hero Banner button
         if (customState.showLobbyCards || customState.isNewYearThemeActive) {
             Box(
                 modifier = Modifier
@@ -378,11 +379,11 @@ fun CubiqLobbyCenteredStage(
                     )
                     LobbyShortcutCard(
                         title = "Lobby Customizer",
-                        subtitle = when {
-                            customState.isNewYearThemeActive -> "New Year 2027 active • Customize anytime"
-                            customState.isSantaThemeActive -> "Santa theme active • Customize anytime"
-                            else -> "Wallpapers, themes, cursors & snow"
-                        },
+                subtitle = when {
+                    customState.isNewYearThemeActive -> "New Year 2027 Gold active • Customize anytime"
+                    customState.isSantaThemeActive -> "Santa theme active • Customize anytime"
+                    else -> "Wallpapers, themes, cursors & snow"
+                },
                         iconRes = R.drawable.ic_palette_outlined,
                         iconTint = Color(0xFFFBBF24),
                         accentColor = customColors.accent,

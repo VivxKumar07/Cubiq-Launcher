@@ -92,7 +92,7 @@ fun UnpackScreen(
                 .background(
                     when {
                         isNewYear -> Brush.verticalGradient(
-                            colors = listOf(Color(0xFF0A132B), Color(0xFF070C1D), Color(0xFF040712))
+                            colors = listOf(Color(0xFF221908), Color(0xFF140F05), Color(0xFF0A0703))
                         )
                         isSanta -> Brush.verticalGradient(
                             colors = listOf(Color(0xFF1E0B0F), Color(0xFF13080B), Color(0xFF0E0608))
@@ -192,7 +192,7 @@ fun UnpackScreen(
                     MinecraftBlockCard(
                         modifier = Modifier.fillMaxWidth(),
                         backgroundColor = when {
-                            isNewYear -> Color(0xCC111A30)
+                            isNewYear -> Color(0xCC1C1509)
                             isSanta -> Color(0xCC211116)
                             else -> Color(0xFF1C1C1E)
                         },

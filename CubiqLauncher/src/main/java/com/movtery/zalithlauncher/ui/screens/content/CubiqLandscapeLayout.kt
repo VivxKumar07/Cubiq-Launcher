@@ -1450,16 +1450,19 @@ fun LandscapePlayScreen(
                         }
 
                         if (customState.isNewYearThemeActive) {
+                            com.movtery.zalithlauncher.ui.components.NewYear2027CornerOrnaments(
+                                modifier = Modifier.fillMaxSize()
+                            )
                             com.movtery.zalithlauncher.ui.components.Minecraft2027Balloons(
-                                digitPixelSize = 5.5.dp,
-                                stringLength = 22.dp,
+                                digitPixelSize = 4.dp,
+                                stringLength = 15.dp,
                                 showStrings = true,
-                                showCaption = true,
+                                showCaption = false,
                                 motionOn = customState.wallpaperMotionOn,
                                 interactive = true,
                                 modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(top = if (!isTrailsAndTales) 34.dp else 0.dp, bottom = if (customState.showRustCard) 28.dp else 0.dp),
+                                    .align(Alignment.TopStart)
+                                    .padding(start = 14.dp, top = 10.dp),
                             )
                         }
 
@@ -1651,16 +1654,19 @@ fun LandscapePlayScreen(
                             }
 
                             if (customState.isNewYearThemeActive) {
+                                com.movtery.zalithlauncher.ui.components.NewYear2027CornerOrnaments(
+                                    modifier = Modifier.fillMaxSize()
+                                )
                                 com.movtery.zalithlauncher.ui.components.Minecraft2027Balloons(
-                                    digitPixelSize = 5.5.dp,
-                                    stringLength = 22.dp,
+                                    digitPixelSize = 4.dp,
+                                    stringLength = 15.dp,
                                     showStrings = true,
-                                    showCaption = true,
+                                    showCaption = false,
                                     motionOn = customState.wallpaperMotionOn,
                                     interactive = true,
                                     modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .padding(top = if (!isTrailsAndTales) 34.dp else 0.dp, bottom = if (customState.showRustCard) 28.dp else 0.dp),
+                                        .align(Alignment.TopStart)
+                                        .padding(start = 14.dp, top = 10.dp),
                                 )
                             }
 
@@ -1756,15 +1762,35 @@ fun LandscapePlayScreen(
             }
         }
 
-        // Top Bar: Clean Top-Right Actions (AUTO, FILES, COMPRESS BAR, FRIENDS & PARTY, Rotation)
+        // Top Bar: New Year 2027 Countdown & Firework Trigger (left) + Actions (right)
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .padding(top = 8.dp, start = 14.dp, end = 16.dp),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = if (customState.isNewYearThemeActive) Arrangement.SpaceBetween else Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (customState.isNewYearThemeActive) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    com.movtery.zalithlauncher.ui.components.NewYear2027CountdownPill(compact = true)
+                    MinecraftButton(
+                        onClick = {
+                            com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
+                            com.movtery.zalithlauncher.ui.components.NewYearFireworkSalute.launch()
+                        },
+                        style = MinecraftButtonStyle.GREEN,
+                        text = "FIREWORKS",
+                        fontSize = 9.5.sp,
+                        modifier = Modifier
+                            .height(30.dp)
+                            .widthIn(min = 84.dp),
+                    )
+                }
+            }
             LandscapeTopRightActions(
                 onOpenFiles = onOpenFiles,
                 onOpenMultiplayer = onOpenMultiplayer,
