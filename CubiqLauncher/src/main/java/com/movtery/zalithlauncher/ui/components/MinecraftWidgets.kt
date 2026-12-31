@@ -95,14 +95,24 @@ fun MinecraftButton(
     val isPressed by interactionSource.collectIsPressedAsState()
     val actuallyPressed = isPressed && enabled && !isLoading
     val customState = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state
-    val isSanta = customState.isSantaThemeActive
+    val isNewYear = customState.isNewYearThemeActive
+    val isSanta = customState.isSantaThemeActive && !isNewYear
     val customColors = customState.resolveColors()
 
-    // Colors matching official Minecraft UI button textures + Santa / active theme harmony
+    // Colors matching official Minecraft UI button textures + New Year 2027 / Santa / active theme harmony
     val (outerBorder, highlightBar, shadowBar, gradientBody, textColor, textShadow) = when (style) {
         MinecraftButtonStyle.GREEN -> {
             if (!enabled) {
-                if (isSanta) {
+                if (isNewYear) {
+                    Tuple6(
+                        Color(0xFF283452),
+                        Color(0xFF394A70),
+                        Color(0xFF141C30),
+                        listOf(Color(0xFF222E4A), Color(0xFF192238)),
+                        Color(0xFF7D8BA8),
+                        Color(0xFF0A0E18)
+                    )
+                } else if (isSanta) {
                     Tuple6(
                         Color(0xFF4E2326),
                         Color(0xFF5D2629),
@@ -122,7 +132,16 @@ fun MinecraftButton(
                     )
                 }
             } else if (actuallyPressed) {
-                if (isSanta) {
+                if (isNewYear) {
+                    Tuple6(
+                        Color(0xFF4FE0FF),
+                        Color(0xFF8C5B00),
+                        Color(0xFFFFD54F),
+                        listOf(Color(0xFFC98A00), Color(0xFFA87000)),
+                        Color(0xFF1A1200),
+                        Color(0x55FFF5CC)
+                    )
+                } else if (isSanta) {
                     Tuple6(
                         Color(0xFFFFD54F),
                         Color(0xFF640C0C),
@@ -141,6 +160,15 @@ fun MinecraftButton(
                         Color(0xFF081F0E)
                     )
                 }
+            } else if (isNewYear) {
+                Tuple6(
+                    Color(0xFF4E3400),
+                    Color(0xFFFFF2A6), // Champagne gold top bevel
+                    Color(0xFF9C6900),
+                    listOf(Color(0xFFFFD54F), Color(0xFFE5A400)), // Rich New Year 2027 gold face
+                    Color(0xFF1C1300),
+                    Color(0x44FFF8E1)
+                )
             } else if (isSanta) {
                 Tuple6(
                     Color(0xFF4C0909),
@@ -193,6 +221,15 @@ fun MinecraftButton(
                     Color(0xFFEADCDC),
                     Color(0xFF101012)
                 )
+            } else if (isNewYear) {
+                Tuple6(
+                    Color(0xFF1E3056), // Midnight sapphire border
+                    Color(0xFF5CE1FF), // Crisp cyan highlight bar
+                    Color(0xFF0D1629),
+                    listOf(Color(0xFF1F3057), Color(0xFF15223F)), // Velvet midnight stone
+                    Color(0xFFFFFBF2),
+                    Color(0xFF080D1A)
+                )
             } else if (isSanta) {
                 Tuple6(
                     Color(0xFF42171D), // Warm burgundy border
@@ -231,6 +268,15 @@ fun MinecraftButton(
                     if (isSanta) listOf(Color(0xFF3B1B21), Color(0xFF2C1318)) else listOf(Color(0xFF26262B), Color(0xFF1F1F23)),
                     Color(0xFFD0D0D0),
                     Color(0xFF111113)
+                )
+            } else if (isNewYear) {
+                Tuple6(
+                    Color(0xFF1A2847),
+                    Color(0xFF3E6599),
+                    Color(0xFF0B1120),
+                    listOf(Color(0xFF1A2847), Color(0xFF111B33)),
+                    Color(0xFFFFFBF2),
+                    Color(0xFF070B16)
                 )
             } else if (isSanta) {
                 Tuple6(
@@ -547,7 +593,7 @@ private fun MinecraftPCNavItem(
     val isPressed by interactionSource.collectIsPressedAsState()
     val customState = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state
     val customColors = customState.resolveColors()
-    val isClassicEmerald = !customState.isSantaThemeActive && customState.accentId == "emerald" && customState.themePackId == "cubiq_classic"
+    val isClassicEmerald = !customState.isNewYearThemeActive && !customState.isSantaThemeActive && customState.accentId == "emerald" && customState.themePackId == "cubiq_classic"
 
     // Selected = Theme-aware accent tab with dark background so icons stay natural
     val selBorder = if (isClassicEmerald) Color(0xFF22C55E) else customColors.accent

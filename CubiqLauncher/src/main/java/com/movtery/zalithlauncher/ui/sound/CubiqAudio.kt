@@ -195,7 +195,7 @@ class LobbyAudioEngine(
     private var loadJob: Job? = null
     private var resumed = true
     private var musicOn = true
-    private var station = MusicStation.FESTIVE
+    private var station = MusicStation.NEW_YEAR
     private var volumePercent = 45
     private var currentKey: String = ""
     private var mojangTracks: List<MojangMusicTrack> = emptyList()
@@ -278,6 +278,13 @@ class LobbyAudioEngine(
 
     private fun ensurePlaying() {
         when (station) {
+            MusicStation.NEW_YEAR -> {
+                if (stationSubTrack % 2 == 0) {
+                    playRaw(R.raw.new_year_2027, "New Year 2027 Chimes", loop = true)
+                } else {
+                    ensureMojangTrack()
+                }
+            }
             MusicStation.FESTIVE -> {
                 if (stationSubTrack % 2 == 0) {
                     playRaw(R.raw.festive_chip, "Christmas Chiptune", loop = true)
@@ -296,7 +303,7 @@ class LobbyAudioEngine(
             MusicStation.SHUFFLE_ALL -> {
                 when (stationSubTrack % 3) {
                     0 -> ensureMojangTrack()
-                    1 -> playRaw(R.raw.festive_chip, "Christmas Chiptune", loop = false)
+                    1 -> playRaw(R.raw.new_year_2027, "New Year 2027 Chimes", loop = false)
                     else -> playRaw(R.raw.lobby_ambient, "Evening Chill", loop = false)
                 }
             }

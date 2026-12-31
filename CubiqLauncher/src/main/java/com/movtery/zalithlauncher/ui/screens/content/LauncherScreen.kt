@@ -4950,7 +4950,11 @@ private fun HeroMinecraftCard(
         color = heroColors.surface.copy(alpha = heroCustomState.effectiveCardAlpha),
         border = BorderStroke(
             1.5.dp,
-            if (heroCustomState.isSantaThemeActive) Color(0x77FFD54F) else heroColors.borderStrong
+            when {
+                heroCustomState.isNewYearThemeActive -> Color(0x99FFD54F)
+                heroCustomState.isSantaThemeActive -> Color(0x77FFD54F)
+                else -> heroColors.borderStrong
+            }
         )
     ) {
 
@@ -5042,6 +5046,20 @@ private fun HeroMinecraftCard(
                     .height(76.dp),
                 contentScale = ContentScale.Fit
             )
+            }
+
+            if (heroCustomState.isNewYearThemeActive) {
+                com.movtery.zalithlauncher.ui.components.Minecraft2027Balloons(
+                    digitPixelSize = 6.dp,
+                    stringLength = 26.dp,
+                    showStrings = true,
+                    showCaption = true,
+                    motionOn = heroCustomState.wallpaperMotionOn,
+                    interactive = true,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(top = if (!isTrailsAndTales) 36.dp else 0.dp),
+                )
             }
 
             // Auto Scroll Toggle Badge in Portrait Mode

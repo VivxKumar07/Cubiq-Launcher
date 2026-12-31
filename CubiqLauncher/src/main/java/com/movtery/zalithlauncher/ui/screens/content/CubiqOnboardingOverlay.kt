@@ -299,8 +299,8 @@ fun CubiqOnboardingOverlay(
                         }
 
                         CubiqOnboardingToggleRow(
-                            title = "Santa Claus Holiday Theme & Snow",
-                            subtitle = "Turn off anytime to return to classic Cubiq emerald green theme.",
+                            title = "New Year 2027 Midnight Theme & Fireworks",
+                            subtitle = "Pixel 2027 balloons, fireworks, golden buttons & Auld Lang Syne chimes.",
                             checked = customState.isSeasonalEnabled,
                             accent = colors.accent,
                             onToggle = { CubiqCustomizationManager.setSeasonalEnabled(!customState.isSeasonalEnabled) },

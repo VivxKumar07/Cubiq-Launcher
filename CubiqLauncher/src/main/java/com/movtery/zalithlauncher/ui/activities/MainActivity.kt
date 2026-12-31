@@ -457,7 +457,7 @@ class MainActivity : BaseAppCompatActivity() {
                             scene = if (customState.festiveScene != com.movtery.zalithlauncher.ui.theme.FestiveScene.OFF) {
                                 customState.festiveScene
                             } else {
-                                com.movtery.zalithlauncher.ui.theme.FestiveScene.WINTER
+                                com.movtery.zalithlauncher.ui.theme.FestiveScene.NEW_YEAR
                             },
                             snow = customState.festiveSnowEnabled,
                             motionOn = customState.wallpaperMotionOn,

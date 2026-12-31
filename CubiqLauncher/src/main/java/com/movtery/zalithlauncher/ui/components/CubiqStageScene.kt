@@ -188,8 +188,14 @@ fun CubiqLobbyBackground(
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = dimAlpha)))
         }
 
-        // MeliDa-style warm spotlight & subtle rays glow over wallpaper when Santa/Festive mode is active
-        if (state.isSantaThemeActive && state.backdrop != StageBackdrop.NONE && state.backdrop != StageBackdrop.SCENE) {
+        // Midnight New Year 2027 champagne-gold & cyan spotlight rays, or legacy warm Santa overlay
+        if (state.isNewYearThemeActive && state.backdrop != StageBackdrop.NONE && state.backdrop != StageBackdrop.SCENE) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .cubiqNewYearSpotlightOverlay(colors.accent, feetFromBottom, figureX)
+            )
+        } else if (state.isSantaThemeActive && state.backdrop != StageBackdrop.NONE && state.backdrop != StageBackdrop.SCENE) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -212,7 +218,7 @@ fun FestiveLayer(
     val density = LocalDensity.current.density
     var frameMs by remember { mutableLongStateOf(0L) }
     val flakes = remember {
-        val rng = Random(2026)
+        val rng = Random(2027)
         List(64) {
             SnowFlake(
                 x = rng.nextFloat(),
@@ -235,13 +241,34 @@ fun FestiveLayer(
         }
     }
 
-    val bulbColors = remember {
-        // Authentic MeliDa FestiveLayer crisp pixel-art holiday bulb palette
+    val isNewYear = scene == FestiveScene.NEW_YEAR
+    val bulbColors = remember(isNewYear) {
+        if (isNewYear) {
+            // New Year 2027 midnight champagne gold, diamond cyan, starlight rose & warm white
+            listOf(
+                Color(0xFFFFD54F),
+                Color(0xFF4FE0FF),
+                Color(0xFFFF78C4),
+                Color(0xFFFFF8E1),
+            )
+        } else {
+            // Authentic MeliDa FestiveLayer crisp pixel-art holiday bulb palette
+            listOf(
+                Color(0xFFFF5A5A),
+                Color(0xFFFFD24A),
+                Color(0xFF5AD06A),
+                Color(0xFF5AB4FF),
+            )
+        }
+    }
+    val confettiColors = remember {
         listOf(
-            Color(0xFFFF5A5A),
-            Color(0xFFFFD24A),
-            Color(0xFF5AD06A),
-            Color(0xFF5AB4FF),
+            Color(0xFFFFD54F),
+            Color(0xFF4FE0FF),
+            Color(0xFFFF78C4),
+            Color(0xFFFFFFFF),
+            Color(0xFF9B6BFF),
+            Color(0xFF69F0AE),
         )
     }
 
@@ -249,63 +276,107 @@ fun FestiveLayer(
         val t = (frameMs % 600_000L) / 1000f
         val px = max(2f, floor(3f * density))
 
-        // Pixel snow falling on background layer
+        // Falling pixel confetti (New Year 2027) or crisp pixel snowfall (Christmas/Winter)
         if (snow) {
-            for (f in flakes.take(30)) {
-                val py = if (motionOn) ((f.y + t * f.speed) % 1f) else f.y
-                val pxX = (f.x * size.width + sin(t * 0.75f + f.phase) * 0.016f * size.width)
-                    .coerceIn(0f, size.width)
+            val count = if (isNewYear) 36 else 30
+            for (i in 0 until count) {
+                val f = flakes[i]
+                val speedMult = if (isNewYear) 1.15f else 1f
+                val py = if (motionOn) ((f.y + t * f.speed * speedMult) % 1f) else f.y
+                val drift = sin(t * (if (isNewYear) 1.1f else 0.75f) + f.phase) * 0.018f * size.width
+                val pxX = (f.x * size.width + drift).coerceIn(0f, size.width)
                 val side = if (f.big) px * 1.8f else px
-                drawRect(Color(0xDDF4F9FF), Offset(floor(pxX), floor(py * size.height)), Size(side, side))
+                val particleColor = if (isNewYear) {
+                    if (i % 4 == 0) Color(0xDDF4F9FF) else confettiColors[i % confettiColors.size].copy(alpha = 0.85f)
+                } else {
+                    Color(0xDDF4F9FF)
+                }
+                val h = if (isNewYear && i % 2 == 0) side * 0.65f else side
+                drawRect(particleColor, Offset(floor(pxX), floor(py * size.height)), Size(side, h))
             }
         }
 
-        // Dynamic hanging holiday garland on background layer (sways gently, never intercepts touches)
+        // Dynamic hanging garland / midnight string lights on background layer (never intercepts touches)
         val bulbs = 14
         val sway = if (motionOn) sin(t * 1.35f) * 2.2f * density else 0f
         val wireTopY = 2f * density
         val drapeDepth = 17f * density + sway
         val wireMidY = drapeDepth + 13f * density
-        val wireColor = Color(0xFF2E4A2E)
-        val socketColor = Color(0xFF1A221A)
+        val wireColor = if (isNewYear) Color(0xFF334466) else Color(0xFF2E4A2E)
+        val socketColor = if (isNewYear) Color(0xFF1A2236) else Color(0xFF1A221A)
         val wirePath = Path().apply {
             moveTo(0f, wireTopY)
             quadraticTo(size.width * 0.5f, wireMidY, size.width, wireTopY)
         }
         drawPath(wirePath, wireColor, style = Stroke(width = max(1.5f, px * 0.7f)))
 
-        val cycleOffset = if (motionOn) (t * 1.5f).toInt() else 0
+        val cycleOffset = if (motionOn) (t * (if (isNewYear) 2.1f else 1.5f)).toInt() else 0
         for (i in 1..bulbs) {
             val u = i / (bulbs + 1f)
             val inv = 1f - u
             val cx = u * size.width + (if (motionOn) sin(t * 1.8f + i * 0.6f) * 1.2f * density else 0f)
             val cy = inv * inv * wireTopY + 2f * inv * u * wireMidY + u * u * wireTopY
             val tone = bulbColors[(i + cycleOffset) % bulbColors.size]
-            val pulse = if (motionOn) (0.82f + 0.18f * sin(t * 2.2f + i * 0.85f)) else 1f
+            val pulse = if (motionOn) (0.78f + 0.22f * sin(t * 2.6f + i * 0.9f)) else 1f
             drawRect(wireColor, Offset(floor(cx - px * 0.25f), floor(cy)), Size(max(1f, px * 0.5f), px * 1.5f))
-            drawRect(tone.copy(alpha = 0.24f * pulse), Offset(floor(cx - px * 1.7f), floor(cy + px * 1.2f)), Size(px * 3.4f, px * 4.4f))
+            drawRect(tone.copy(alpha = 0.28f * pulse), Offset(floor(cx - px * 1.9f), floor(cy + px * 1.1f)), Size(px * 3.8f, px * 4.8f))
             drawRect(socketColor, Offset(floor(cx - px * 0.7f), floor(cy + px * 1.3f)), Size(px * 1.4f, px * 0.9f))
             drawRect(tone.copy(alpha = pulse), Offset(floor(cx - px), floor(cy + px * 2.1f)), Size(px * 2f, px * 3f))
-            drawRect(Color(0xAAFFFFFF), Offset(floor(cx - px * 0.5f), floor(cy + px * 2.6f)), Size(px * 0.7f, px * 0.9f))
+            drawRect(Color(0xCCFFFFFF), Offset(floor(cx - px * 0.5f), floor(cy + px * 2.6f)), Size(px * 0.7f, px * 0.9f))
         }
 
-        if (scene == FestiveScene.NEW_YEAR && motionOn) {
-            val anchors = listOf(0.22f to 0.24f, 0.52f to 0.18f, 0.78f to 0.26f)
-            val fwColors = listOf(Color(0xFFFFD24A), Color(0xFF5CE1FF), Color(0xFFFF6BAA))
-            for (b in 0 until 3) {
-                val cycle = ((t + b * 0.8f) % 2.4f) / 2.4f
-                if (cycle <= 0.6f) {
-                    val prog = cycle / 0.6f
-                    val alpha = (1f - prog).coerceIn(0f, 1f)
+        // Upgraded Minecraft pixel fireworks for New Year 2027!
+        if (isNewYear && motionOn) {
+            val anchors = listOf(
+                0.16f to 0.24f,
+                0.38f to 0.16f,
+                0.56f to 0.22f,
+                0.76f to 0.18f,
+                0.88f to 0.30f,
+            )
+            val fwColors = listOf(
+                Color(0xFFFFD54F),
+                Color(0xFF4FE0FF),
+                Color(0xFFFF78C4),
+                Color(0xFF69F0AE),
+                Color(0xFFFFE57F),
+            )
+            for (b in anchors.indices) {
+                val period = 3.2f
+                val cycle = ((t + b * 0.67f) % period) / period
+                if (cycle <= 0.68f) {
+                    val prog = cycle / 0.68f
+                    val ease = 1f - (1f - prog) * (1f - prog)
+                    val alpha = (1f - prog * prog).coerceIn(0f, 1f)
                     val cx = anchors[b].first * size.width
-                    val cy = anchors[b].second * size.height
-                    val radius = prog * 46f * density
+                    val cy = anchors[b].second * size.height + (prog * prog * 18f * density)
+                    val outerRadius = ease * (56f + (b % 2) * 14f) * density
+                    val innerRadius = outerRadius * 0.52f
                     val col = fwColors[b].copy(alpha = alpha)
-                    for (ray in 0 until 10) {
-                        val ang = (ray / 10f) * 6.28318f
-                        val rx = cx + cos(ang) * radius
-                        val ry = cy + sin(ang) * radius
-                        drawRect(col, Offset(rx - px, ry - px), Size(px * 2f, px * 2f))
+                    val coreCol = Color(0xFFFFFFFF).copy(alpha = (alpha * 1.1f).coerceAtMost(1f))
+                    // Bright launch core fading fast
+                    if (prog < 0.25f) {
+                        val cAlpha = (1f - prog / 0.25f)
+                        drawRect(Color.White.copy(alpha = cAlpha), Offset(floor(cx - px * 1.2f), floor(cy - px * 1.2f)), Size(px * 2.4f, px * 2.4f))
+                    }
+                    // Outer ring of crisp voxel firework sparks with trailing dot
+                    val rays = 12
+                    for (ray in 0 until rays) {
+                        val ang = (ray / rays.toFloat()) * 6.28318f + (b * 0.22f)
+                        val rx = cx + cos(ang) * outerRadius
+                        val ry = cy + sin(ang) * outerRadius
+                        drawRect(col, Offset(floor(rx - px), floor(ry - px)), Size(px * 2f, px * 2f))
+                        // Trailing spark ember
+                        val tx = cx + cos(ang) * (outerRadius * 0.78f)
+                        val ty = cy + sin(ang) * (outerRadius * 0.78f)
+                        drawRect(col.copy(alpha = alpha * 0.45f), Offset(floor(tx - px * 0.6f), floor(ty - px * 0.6f)), Size(px * 1.2f, px * 1.2f))
+                    }
+                    // Inner counter-rotated sparkle ring
+                    for (ray in 0 until 6) {
+                        val ang = (ray / 6f) * 6.28318f + 0.52f
+                        val ix = cx + cos(ang) * innerRadius
+                        val iy = cy + sin(ang) * innerRadius
+                        drawRect(coreCol.copy(alpha = alpha * 0.85f), Offset(floor(ix - px * 0.7f), floor(iy - px * 0.7f)), Size(px * 1.4f, px * 1.4f))
                     }
                 }
             }
@@ -432,6 +503,55 @@ private fun WallpaperVideoLayer(assetPath: String, modifier: Modifier = Modifier
         },
         modifier = modifier.onSizeChanged { sizeW = it.width; sizeH = it.height },
     )
+}
+
+fun Modifier.cubiqNewYearSpotlightOverlay(accent: Color, feetFromBottom: Dp, figureX: Dp): Modifier = drawWithCache {
+    val width = size.width; val height = size.height
+    val feetX = if (layoutDirection == LayoutDirection.Ltr) figureX.toPx() else width - figureX.toPx()
+    val centre = Offset(feetX, height * 0.48f)
+    val diagonal = hypot(width, height)
+    // Midnight sapphire vignette wash + champagne gold & diamond cyan celebration glow
+    val nightTint = Brush.verticalGradient(
+        0f to Color(0x66060C1E),
+        0.55f to Color(0x330A132A),
+        1f to Color(0x70050914),
+    )
+    val goldGlow = Brush.radialGradient(
+        0f to blendSrgb(accent, Color.White, 0.78f).copy(alpha = 0.24f),
+        0.35f to Color(0xFFFFD54F).copy(alpha = 0.12f),
+        0.72f to Color.Transparent,
+        center = centre,
+        radius = max(diagonal * 0.42f, 1f),
+    )
+    val cyanGlow = Brush.radialGradient(
+        0f to Color(0xFF4FE0FF).copy(alpha = 0.18f),
+        0.48f to Color(0xFF4FE0FF).copy(alpha = 0.06f),
+        1f to Color.Transparent,
+        center = Offset(width * 0.82f, height * 0.20f),
+        radius = max(diagonal * 0.36f, 1f),
+    )
+    val reach = max(diagonal * 0.58f, 1f)
+    val rayBrush = Brush.radialGradient(
+        0f to Color(0xFFFFE57F).copy(alpha = 0.08f),
+        0.5f to Color(0xFF7CEBFF).copy(alpha = 0.03f),
+        1f to Color.Transparent,
+        center = centre,
+        radius = reach * 0.82f,
+    )
+    val rays = Path()
+    val bounds = Rect(centre.x - reach, centre.y - reach, centre.x + reach, centre.y + reach)
+    val countRays = 16
+    for (ray in 0 until countRays) {
+        rays.moveTo(centre.x, centre.y)
+        rays.arcTo(bounds, ray * 360f / countRays + 4.5f, (180f / countRays) * 0.85f, false)
+        rays.close()
+    }
+    onDrawBehind {
+        drawRect(nightTint)
+        drawRect(goldGlow)
+        drawRect(cyanGlow)
+        drawPath(rays, rayBrush)
+    }
 }
 
 fun Modifier.cubiqWarmSantaOverlay(accent: Color, feetFromBottom: Dp, figureX: Dp): Modifier = drawWithCache {

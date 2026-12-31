@@ -350,8 +350,23 @@ fun CubiqOpeningIntroOverlay(
                         textAlign = TextAlign.Center,
                     )
 
+                    if (customState.isNewYearThemeActive) {
+                        Minecraft2027Balloons(
+                            digitPixelSize = 4.5.dp,
+                            stringLength = 12.dp,
+                            showStrings = false,
+                            showCaption = false,
+                            motionOn = true,
+                            interactive = false,
+                        )
+                    }
+
                     Text(
-                        text = if (customState.isSantaThemeActive) "CHRISTMAS SEASON • JAVA & CUBIQ" else "MINECRAFT JAVA & CUBIQ EDITION",
+                        text = when {
+                            customState.isNewYearThemeActive -> "HAPPY NEW YEAR 2027 • JAVA & CUBIQ"
+                            customState.isSantaThemeActive -> "CHRISTMAS SEASON • JAVA & CUBIQ"
+                            else -> "MINECRAFT JAVA & CUBIQ EDITION"
+                        },
                         color = colors.accentText,
                         fontFamily = MinecraftFontFamily,
                         fontWeight = FontWeight.Bold,

@@ -1414,10 +1414,12 @@ fun LandscapePlayScreen(
                     modifier = Modifier.fillMaxSize(),
                     shape = RoundedCornerShape(customState.effectiveCardCorner),
                     color = customColors.surface.copy(alpha = customState.effectiveCardAlpha),
-                    border = if (customState.isSantaThemeActive && customState.cardStyle != CardStyleMode.OUTLINED) {
-                        BorderStroke(1.5.dp, Color(0x77FFD54F))
-                    } else {
-                        customState.resolveCardBorder(customColors)
+                    border = when {
+                        customState.isNewYearThemeActive && customState.cardStyle != CardStyleMode.OUTLINED ->
+                            BorderStroke(1.5.dp, Color(0x99FFD54F))
+                        customState.isSantaThemeActive && customState.cardStyle != CardStyleMode.OUTLINED ->
+                            BorderStroke(1.5.dp, Color(0x77FFD54F))
+                        else -> customState.resolveCardBorder(customColors)
                     }
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -1444,6 +1446,20 @@ fun LandscapePlayScreen(
                                     .height(64.dp)
                                     .widthIn(max = 320.dp),
                                 contentScale = ContentScale.Fit
+                            )
+                        }
+
+                        if (customState.isNewYearThemeActive) {
+                            com.movtery.zalithlauncher.ui.components.Minecraft2027Balloons(
+                                digitPixelSize = 5.5.dp,
+                                stringLength = 22.dp,
+                                showStrings = true,
+                                showCaption = true,
+                                motionOn = customState.wallpaperMotionOn,
+                                interactive = true,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(top = if (!isTrailsAndTales) 34.dp else 0.dp, bottom = if (customState.showRustCard) 28.dp else 0.dp),
                             )
                         }
 
@@ -1600,7 +1616,11 @@ fun LandscapePlayScreen(
                         color = customColors.surface.copy(alpha = customState.effectiveCardAlpha),
                         border = BorderStroke(
                             1.5.dp,
-                            if (customState.isSantaThemeActive) Color(0x77FFD54F) else customColors.borderStrong
+                            when {
+                                customState.isNewYearThemeActive -> Color(0x99FFD54F)
+                                customState.isSantaThemeActive -> Color(0x77FFD54F)
+                                else -> customColors.borderStrong
+                            }
                         )
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
@@ -1627,6 +1647,20 @@ fun LandscapePlayScreen(
                                         .height(64.dp)
                                         .widthIn(max = 320.dp),
                                     contentScale = ContentScale.Fit
+                                )
+                            }
+
+                            if (customState.isNewYearThemeActive) {
+                                com.movtery.zalithlauncher.ui.components.Minecraft2027Balloons(
+                                    digitPixelSize = 5.5.dp,
+                                    stringLength = 22.dp,
+                                    showStrings = true,
+                                    showCaption = true,
+                                    motionOn = customState.wallpaperMotionOn,
+                                    interactive = true,
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(top = if (!isTrailsAndTales) 34.dp else 0.dp, bottom = if (customState.showRustCard) 28.dp else 0.dp),
                                 )
                             }
 

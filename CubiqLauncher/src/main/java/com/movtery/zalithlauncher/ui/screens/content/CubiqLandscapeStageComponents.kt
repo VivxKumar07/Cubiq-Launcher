@@ -259,30 +259,42 @@ fun CubiqLobbyCenteredStage(
     }
 
     Column(modifier = modifier) {
-        if (customState.showLobbyCards) {
-            Row(
+        if (customState.showLobbyCards || customState.isNewYearThemeActive) {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(bottom = 4.dp),
             ) {
-                Surface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onShowHeroCard),
-                    shape = RoundedCornerShape(6.dp),
-                    color = customColors.surface2.copy(alpha = alpha),
-                    border = BorderStroke(1.dp, customColors.accent.copy(alpha = 0.7f)),
-                ) {
-                    Text(
-                        text = "SHOW HERO BANNER",
-                        color = customColors.accentText,
-                        fontFamily = MinecraftFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 9.5.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                if (customState.isNewYearThemeActive) {
+                    com.movtery.zalithlauncher.ui.components.Minecraft2027Balloons(
+                        digitPixelSize = 4.5.dp,
+                        stringLength = 14.dp,
+                        showStrings = true,
+                        showCaption = false,
+                        motionOn = customState.wallpaperMotionOn,
+                        interactive = true,
+                        modifier = Modifier.align(Alignment.Center),
                     )
+                }
+                if (customState.showLobbyCards) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onShowHeroCard),
+                        shape = RoundedCornerShape(6.dp),
+                        color = customColors.surface2.copy(alpha = alpha),
+                        border = BorderStroke(1.dp, customColors.accent.copy(alpha = 0.7f)),
+                    ) {
+                        Text(
+                            text = "SHOW HERO BANNER",
+                            color = customColors.accentText,
+                            fontFamily = MinecraftFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.5.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
         }
@@ -366,8 +378,11 @@ fun CubiqLobbyCenteredStage(
                     )
                     LobbyShortcutCard(
                         title = "Lobby Customizer",
-                        subtitle = if (customState.isSantaThemeActive) "Santa theme active • Customize anytime"
-                        else "Wallpapers, themes, cursors & snow",
+                        subtitle = when {
+                            customState.isNewYearThemeActive -> "New Year 2027 active • Customize anytime"
+                            customState.isSantaThemeActive -> "Santa theme active • Customize anytime"
+                            else -> "Wallpapers, themes, cursors & snow"
+                        },
                         iconRes = R.drawable.ic_palette_outlined,
                         iconTint = Color(0xFFFBBF24),
                         accentColor = customColors.accent,
@@ -498,8 +513,11 @@ fun CubiqLobbyCardsPanel(
             )
             LobbyShortcutCard(
                 title = "Lobby Customizer",
-                subtitle = if (customState.isSantaThemeActive) "Santa theme active • Customize or toggle off"
-                else "Wallpapers, themes, cursors & snow",
+                subtitle = when {
+                    customState.isNewYearThemeActive -> "New Year 2027 active • Customize or toggle off"
+                    customState.isSantaThemeActive -> "Santa theme active • Customize or toggle off"
+                    else -> "Wallpapers, themes, cursors & snow"
+                },
                 iconRes = R.drawable.ic_palette_outlined,
                 iconTint = Color(0xFFFBBF24),
                 accentColor = customColors.accent,
