@@ -1454,6 +1454,10 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         return mLayout;
     }
 
+    public static void onGameTouch(float rawX, float rawY) {
+        SdlImeController.onGameTouch(rawX, rawY);
+    }
+
     /**
      * This method is called by SDL using JNI.
      */

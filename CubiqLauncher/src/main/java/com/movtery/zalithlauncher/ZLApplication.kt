@@ -97,6 +97,7 @@ class ZLApplication : Application(), SingletonImageLoader.Factory {
 
             MMKV.initialize(this)
             loadAllSettings(this)
+            com.movtery.zalithlauncher.social.DiscordRpcManager.initialize(this)
             com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.init(this)
 
             Logger.initialize(this)

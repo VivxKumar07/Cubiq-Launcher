@@ -38,6 +38,7 @@ private const val TAG = "ZLNativeInvoker"
 @Keep
 object ZLNativeInvoker {
     @JvmStatic
+    @Volatile
     var staticLauncher: Launcher? = null
 
     @Keep
@@ -124,12 +125,31 @@ object ZLNativeInvoker {
         }
     }
 
+    var userRequestedExit = false
+        private set
+
+    @Synchronized
+    fun closeFromMenu() {
+        userRequestedExit = true
+        jvmExit(0, false)
+    }
+
     @Keep
     @JvmStatic
+    @Synchronized
     fun jvmExit(exitCode: Int, isSignal: Boolean) {
-        staticLauncher?.exit()
-        staticLauncher?.onExit?.invoke(exitCode, isSignal)
+        // Native exit, a normal JVM return and the close button can race.
+        val launcher = staticLauncher ?: return
         staticLauncher = null
-        killProgress()
+        try {
+            launcher.onExit(exitCode, isSignal)
+        } finally {
+            // Only the dedicated VM process owns this launcher and its JVM.
+            try {
+                launcher.exit()
+            } finally {
+                killProgress()
+            }
+        }
     }
 }

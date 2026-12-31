@@ -62,6 +62,8 @@ import com.movtery.zalithlauncher.setting.enums.ActionMenuSide
 
 import com.movtery.zalithlauncher.setting.enums.AppLanguage
 
+import com.movtery.zalithlauncher.setting.enums.AudioBackend
+
 import com.movtery.zalithlauncher.setting.enums.BackgroundBlur
 
 import com.movtery.zalithlauncher.setting.enums.DarkMode
@@ -502,9 +504,9 @@ object AllSettings : SettingsRegistry() {
     val mouseControlMode = enumSetting("mouseControlMode", MouseControlMode.SLIDE)
 
     /**
-     * Cubiq Edition (Horizon) 虚拟鼠标控制模式 (默认滑动模式)
+     * Cubiq Edition (Horizon) 虚拟鼠标控制模式 (默认点击模式，避免标题画面点击错位)
      */
-    val horizonMouseControlMode = enumSetting("horizonMouseControlMode", MouseControlMode.SLIDE)
+    val horizonMouseControlMode = enumSetting("horizonMouseControlMode", MouseControlMode.CLICK)
 
 
 
@@ -550,6 +552,11 @@ object AllSettings : SettingsRegistry() {
      */
 
     val sdlAutoShowIme = boolSetting("sdlAutoShowIme", false)
+
+    /**
+     * Show floating game screen magnifier by default when typing
+     */
+    val imeMagnifierAutoShow = boolSetting("imeMagnifierAutoShow", true)
 
 
 
@@ -1430,6 +1437,20 @@ object AllSettings : SettingsRegistry() {
      * Cubiq 社交账号会话 (JSON)
      */
     val cubiqSocialSessionJson = stringSetting("cubiqSocialSessionJson", "")
+
+    /**
+     * Discord Rich Presence 设置
+     */
+    val discordRpcEnabled = boolSetting("discordRpcEnabled", false)
+    val discordRpcToken = stringSetting("discordRpcToken", "")
+    val discordRpcAppId = stringSetting("discordRpcAppId", "")
+    val discordRpcShowVersion = boolSetting("discordRpcShowVersion", true)
+    val discordRpcShowAccount = boolSetting("discordRpcShowAccount", false)
+
+    /**
+     * OpenAL Soft audio backend (OpenSL ES vs Oboe)
+     */
+    val audioBackend = enumSetting("audioBackend", AudioBackend.OPENSL)
 
     @JvmStatic fun getButtonAllCaps() = buttonAllCaps
     @JvmStatic fun getButtonSnapping() = buttonSnapping

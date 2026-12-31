@@ -1,0 +1,22 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp" android:height="48dp"
+    android:viewportWidth="48" android:viewportHeight="48">
+    <!-- Copper gear -->
+    <path android:fillColor="#BF4927" android:pathData="M43.32,18.82L43.75,20.87L47.87,21.49L47.87,26.51L43.75,27.13L43.32,29.18L42.67,31.17L45.93,33.76L43.42,38.11L39.54,36.59L38.14,38.14L36.59,39.54L38.11,43.42L33.76,45.93L31.17,42.67L29.18,43.32L27.13,43.75L26.51,47.87L21.49,47.87L20.87,43.75L18.82,43.32L16.83,42.67L14.24,45.93L9.89,43.42L11.41,39.54L9.86,38.14L8.46,36.59L4.58,38.11L2.07,33.76L5.33,31.17L4.68,29.18L4.25,27.13L0.13,26.51L0.13,21.49L4.25,20.87L4.68,18.82L5.33,16.83L2.07,14.24L4.58,9.89L8.46,11.41L9.86,9.86L11.41,8.46L9.89,4.58L14.24,2.07L16.83,5.33L18.82,4.68L20.87,4.25L21.49,0.13L26.51,0.13L27.13,4.25L29.18,4.68L31.17,5.33L33.76,2.07L38.11,4.58L36.59,8.46L38.14,9.86L39.54,11.41L43.42,9.89L45.93,14.24L42.67,16.83Z"/>
+    <path android:fillColor="#FF904C" android:pathData="M42.35,19.08L42.77,21.03L46.87,21.6L46.87,26.4L42.77,26.97L42.35,28.92L41.74,30.81L45.01,33.35L42.61,37.52L38.77,35.96L37.44,37.44L35.96,38.77L37.52,42.61L33.35,45.01L30.81,41.74L28.92,42.35L26.97,42.77L26.4,46.87L21.6,46.87L21.03,42.77L19.08,42.35L17.19,41.74L14.65,45.01L10.48,42.61L12.04,38.77L10.56,37.44L9.23,35.96L5.39,37.52L2.99,33.35L6.26,30.81L5.65,28.92L5.23,26.97L1.13,26.4L1.13,21.6L5.23,21.03L5.65,19.08L6.26,17.19L2.99,14.65L5.39,10.48L9.23,12.04L10.56,10.56L12.04,9.23L10.48,5.39L14.65,2.99L17.19,6.26L19.08,5.65L21.03,5.23L21.6,1.13L26.4,1.13L26.97,5.23L28.92,5.65L30.81,6.26L33.35,2.99L37.52,5.39L35.96,9.23L37.44,10.56L38.77,12.04L42.61,10.48L45.01,14.65L41.74,17.19Z"/>
+    <path android:fillColor="#FFC078" android:pathData="M5,24a19,19 0,0 1,38,0a19,17 0,0 0,-38,0Z"/>
+    <path android:fillColor="#401F1C" android:pathData="M24,7A17,17 0,1 1,24,41A17,17 0,1 1,24,7Z"/>
+    <path android:fillColor="#17151A" android:pathData="M24,8A16,16 0,1 1,24,40A16,16 0,1 1,24,8Z"/>
+    <!-- Voxel dirt and stone -->
+    <path android:fillColor="#AD7044" android:pathData="M11,17L24,24V39L11,32Z"/>
+    <path android:fillColor="#75422F" android:pathData="M24,24L37,17V32L24,39Z"/>
+    <path android:fillColor="#D5995A" android:pathData="M11,26l4,2v4l-4,-2Z M19,33l3,1.5v3L19,36Z M17,26l3,1.5v3L17,29Z"/>
+    <path android:fillColor="#583128" android:pathData="M24,32l4,-2v4l-4,2Z M32,25l5,-3v4l-5,3Z M15,31l3,1.5v3L15,34Z"/>
+    <path android:fillColor="#AC7148" android:pathData="M29,32l4,-2v3l-4,2Z M34,28l3,-1.5v3L34,31Z"/>
+    <!-- Grass cap -->
+    <path android:fillColor="#68AE36" android:pathData="M11,17L24,24V31L20,29V26L16,24V27L13,25.5V22L11,21Z"/>
+    <path android:fillColor="#387A32" android:pathData="M24,24L37,17V22L34,23.5V26L31,27.5V24L27,26V29L24,31Z"/>
+    <path android:fillColor="#94D849" android:pathData="M11,17L24,10L37,17L24,24Z"/>
+    <path android:fillColor="#BEF26C" android:pathData="M11,17L24,10L28,12L24,14L22,13L14,18.5Z M18,17L21,15.5L24,17L21,18.5Z"/>
+    <path android:fillColor="#71BA3C" android:pathData="M23,20L29,17L33,19L27,22Z M26,15L30,13L33,14.5L29,16.5Z"/>
+</vector>

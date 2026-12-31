@@ -692,12 +692,12 @@ fun Cubiq3DSkinStage(
     ) {
         motion.frame.longValue
         val time = if (animatePose) motion.clock else pose.restTime()
-        val activeCapeFaces = when {
+        val activeCapeAtlas = when {
             animCapeAtlases != null -> {
                 val frameIdx = ((time * animatedCapeFps).toInt().coerceAtLeast(0)) % animCapeAtlases.size
-                animCapeAtlases[frameIdx].faces
+                animCapeAtlases[frameIdx]
             }
-            else -> staticCapeAtlas?.faces
+            else -> staticCapeAtlas
         }
 
         if (useSnapshot && snapshotKey != null && size.width >= 2f && size.height >= 2f) {
@@ -713,7 +713,8 @@ fun Cubiq3DSkinStage(
                     width = size.width,
                     height = size.height,
                     atlas = skinAtlas,
-                    capeFaces = activeCapeFaces,
+                    capeFaces = activeCapeAtlas?.faces,
+                    capeHasAlpha = activeCapeAtlas?.hasAlpha ?: false,
                     stance = pose,
                     time = time,
                     motion = motion,
@@ -735,7 +736,8 @@ fun Cubiq3DSkinStage(
                     width = size.width,
                     height = size.height,
                     atlas = skinAtlas,
-                    capeFaces = activeCapeFaces,
+                    capeFaces = activeCapeAtlas?.faces,
+                    capeHasAlpha = activeCapeAtlas?.hasAlpha ?: false,
                     stance = pose,
                     time = time,
                     motion = motion,
@@ -870,6 +872,7 @@ private class SkinRenderer {
     private val capeSheenPaint = Paint().apply { isAntiAlias = true; style = Paint.Style.FILL }
     private var currentRenderTime: Float = 0f
     private var currentCapeFlutter: Boolean = true
+    private var currentCapeHasAlpha: Boolean = false
     private val mapping = Matrix()
     private val source = FloatArray(8)
     private val target = FloatArray(8)
@@ -898,6 +901,7 @@ private class SkinRenderer {
         height: Float,
         atlas: SkinAtlas?,
         capeFaces: Array<Bitmap?>?,
+        capeHasAlpha: Boolean = false,
         stance: SkinPose,
         time: Float,
         motion: StageMotion,
@@ -910,7 +914,8 @@ private class SkinRenderer {
     ) {
         if (width < 1f || height < 1f) return
         currentRenderTime = time
-        currentCapeFlutter = capeFlutter || capeFaces != null
+        currentCapeFlutter = capeFlutter && capeFaces != null
+        currentCapeHasAlpha = capeHasAlpha
         val rig = atlas?.rig ?: SkinRig.of(slim, legacy = false)
         view.frame(width, height, roomy, heroZoom)
         view.orient(motion.yaw, motion.pitch)
@@ -1053,7 +1058,7 @@ private class SkinRenderer {
             if (!mapping.setPolyToPoly(source, 0, target, 0, 4)) continue
             texturePaint.colorFilter = shades[item.shade]
             canvas.drawBitmap(bmp, mapping, texturePaint)
-            if (item.boxIdx == CAPE_BOX && currentCapeFlutter && (item.faceIdx == BoxFace.FRONT || item.faceIdx == BoxFace.BACK)) {
+            if (item.boxIdx == CAPE_BOX && currentCapeFlutter && !currentCapeHasAlpha && (item.faceIdx == BoxFace.FRONT || item.faceIdx == BoxFace.BACK)) {
                 traceTarget()
                 val sx = (target[0] + target[2]) * 0.5f
                 val sy = (target[1] + target[3]) * 0.5f
@@ -1139,7 +1144,7 @@ private class SkinRenderer {
 private fun shadeOf(level: Int): Float = AMBIENT + DIFFUSE * level / (SHADE_LEVELS - 1)
 private fun channel(value: Float): Int = (value * 255f).roundToInt().coerceIn(0, 255)
 private class SkinAtlas(val rig: SkinRig, val faces: Array<Bitmap?>)
-private class CapeAtlas(val faces: Array<Bitmap?>)
+private class CapeAtlas(val faces: Array<Bitmap?>, val hasAlpha: Boolean)
 
 private fun cutSkinWithMasks(source: Bitmap, masks: List<Bitmap>): Bitmap {
     if (masks.isEmpty()) return source
@@ -1206,17 +1211,42 @@ private fun buildSkinAtlas(
 }
 
 private fun buildCapeAtlas(source: Bitmap): CapeAtlas? {
-    val src = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
-    val unit = (src.width / SHEET_UNITS).coerceAtLeast(1)
-    val width = CAPE_SHEET_COLUMNS * unit; val height = CAPE_SHEET_ROWS * unit
+    val raw = if (source.config == Bitmap.Config.HARDWARE) source.copy(Bitmap.Config.ARGB_8888, false) else source
+    val unit = when {
+        raw.width >= 64 && raw.width % 64 == 0 -> raw.width / 64
+        raw.width >= 46 && raw.width % 46 == 0 && raw.height * 46 == raw.width * 22 -> raw.width / 46
+        raw.width >= 22 && raw.width % 22 == 0 && raw.height * 22 == raw.width * 17 -> raw.width / 22
+        else -> (raw.width / SHEET_UNITS).coerceAtLeast(1)
+    }
+    val frameHeight = if (raw.width >= 64 && raw.width % 64 == 0 && raw.height >= 32 * unit) 32 * unit else raw.height
+    val src = if (frameHeight < raw.height) Bitmap.createBitmap(raw, 0, 0, raw.width, frameHeight) else raw
+    val width = CAPE_SHEET_COLUMNS * unit
+    val height = CAPE_SHEET_ROWS * unit
     if (unit > MAX_CAPE_UNIT || src.width < width || src.height < height) return null
     val pixels = IntArray(width * height)
     src.getPixels(pixels, 0, width, 0, 0, width, height)
-    val sheet = PixelSheet(pixels, width, unit); sheet.makeOpaque(0, 0, CAPE_SHEET_COLUMNS, CAPE_SHEET_ROWS)
+    // Preserve intentional cutout transparency (e.g. shaped Millida & OptiFine capes) instead of turning
+    // transparent pixels into solid black via makeOpaque().
     val shape = SkinRig.of(slim = false, legacy = false).boxes[CAPE_BOX]
+    val sheet = PixelSheet(pixels, width, unit)
+    var hasAlpha = false
     val faces = arrayOfNulls<Bitmap>(FACES_PER_BOX)
-    for (face in 0 until FACES_PER_BOX) faces[face] = sheet.slice(shape.textureRect(face), skipEmpty = false)
-    return CapeAtlas(faces)
+    for (face in 0 until FACES_PER_BOX) {
+        val rect = shape.textureRect(face)
+        val l = rect.x * unit; val t = rect.y * unit; val sw = rect.width * unit; val sh = rect.height * unit
+        if (face == BoxFace.FRONT || face == BoxFace.BACK) {
+            outer@ for (y in t until min(t + sh, height)) {
+                for (x in l until min(l + sw, width)) {
+                    if ((pixels[y * width + x] ushr 24) < SOLID_ALPHA) {
+                        hasAlpha = true
+                        break@outer
+                    }
+                }
+            }
+        }
+        faces[face] = sheet.slice(rect, skipEmpty = false)
+    }
+    return CapeAtlas(faces, hasAlpha)
 }
 
 private class PixelSheet(private val pixels: IntArray, private val width: Int, private val unit: Int) {

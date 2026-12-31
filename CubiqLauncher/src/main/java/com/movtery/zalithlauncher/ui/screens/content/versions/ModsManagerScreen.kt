@@ -280,6 +280,10 @@ import com.movtery.zalithlauncher.ui.screens.content.versions.elements.DeleteAll
 
 import com.movtery.zalithlauncher.ui.screens.content.versions.elements.LoadingState
 
+import com.movtery.zalithlauncher.game.version.mod.ModBisect
+
+import com.movtery.zalithlauncher.ui.screens.content.versions.elements.ModBisectDialog
+
 import com.movtery.zalithlauncher.ui.screens.content.versions.elements.ModStateFilter
 
 import com.movtery.zalithlauncher.ui.screens.content.versions.elements.ModsConfirmOperation
@@ -1306,6 +1310,10 @@ fun ModsManagerScreen(
 
                     var modsOperation by remember { mutableStateOf<ModsOperation>(ModsOperation.None) }
 
+                    var bisectSession by remember(modsDir) { mutableStateOf(ModBisect.loadState(modsDir)) }
+
+                    var showBisectDialog by remember { mutableStateOf(false) }
+
                     /** 运行任务并刷新模组列表 */
 
                     fun runProgress(task: () -> Unit) {
@@ -1326,6 +1334,48 @@ fun ModsManagerScreen(
 
                         }
 
+                    }
+
+                    if (showBisectDialog) {
+                        ModBisectDialog(
+                            session = bisectSession,
+                            enabledModCount = viewModel.enabledCount.coerceAtLeast(0),
+                            onStart = {
+                                runProgress {
+                                    bisectSession = ModBisect.startInDirectory(modsDir)
+                                }
+                            },
+                            onReportCrash = {
+                                val current = bisectSession ?: return@ModBisectDialog
+                                runProgress {
+                                    bisectSession = ModBisect.recordResult(modsDir, current, crashed = true)
+                                }
+                            },
+                            onReportWorks = {
+                                val current = bisectSession ?: return@ModBisectDialog
+                                runProgress {
+                                    bisectSession = ModBisect.recordResult(modsDir, current, crashed = false)
+                                }
+                            },
+                            onKeepCulpritDisabled = {
+                                ModBisect.clearState(modsDir)
+                                bisectSession = null
+                                showBisectDialog = false
+                            },
+                            onRestoreAll = {
+                                val current = bisectSession
+                                runProgress {
+                                    if (current != null) {
+                                        ModBisect.restoreAndClear(modsDir, current)
+                                    } else {
+                                        ModBisect.clearState(modsDir)
+                                    }
+                                    bisectSession = null
+                                }
+                                showBisectDialog = false
+                            },
+                            onDismiss = { showBisectDialog = false }
+                        )
                     }
 
 
@@ -1445,6 +1495,10 @@ fun ModsManagerScreen(
                             },
 
                             swapToDownload = swapToDownload,
+
+                            isBisectActive = bisectSession != null,
+
+                            onOpenBisect = { showBisectDialog = true },
 
                             refresh = { viewModel.refresh(context) },
 
@@ -1625,6 +1679,10 @@ private fun ModsActionsHeader(
     onClearModsSelected: () -> Unit,
 
     swapToDownload: () -> Unit,
+
+    isBisectActive: Boolean = false,
+
+    onOpenBisect: () -> Unit = {},
 
     refresh: () -> Unit,
 
@@ -2016,6 +2074,12 @@ private fun ModsActionsHeader(
 
                         text = stringResource(R.string.generic_download)
 
+                    )
+
+                    IconTextButton(
+                        onClick = onOpenBisect,
+                        painter = painterResource(R.drawable.ic_build_outlined),
+                        text = if (isBisectActive) "Bisect (Active)" else "Bisect"
                     )
 
                     if (hasModLoader) {

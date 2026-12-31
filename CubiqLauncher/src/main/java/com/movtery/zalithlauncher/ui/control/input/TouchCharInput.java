@@ -34,6 +34,7 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
 
     private static TouchCharInput sActiveInput;
     private boolean mIsDoingInternalChanges = false;
+    private String mReplacedBefore = "";
     private InputListener mListener;
 
     public void enableKeyboard() {
@@ -85,6 +86,8 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
         InputMethodManager imm = (InputMethodManager) getContext().getSystemService(INPUT_METHOD_SERVICE);
         imm.hideSoftInputFromWindow(getWindowToken(), 0);
         clearFocus();
+        setFocusable(false);
+        setFocusableInTouchMode(false);
         setVisibility(GONE);
         setEnabled(false);
         if (sActiveInput == this) {
@@ -107,6 +110,7 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
     /** Regain ability to exist, take focus and have some text being input */
     private void enable(){
         setEnabled(true);
+        setFocusableInTouchMode(true);
         setFocusable(true);
         setVisibility(VISIBLE);
         requestFocus();
@@ -134,6 +138,10 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
 
     /** This function deals with anything that has to be executed when the constructor is called */
     private void setup() {
+        installBeforeWatcher();
+        setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                | android.text.InputType.TYPE_TEXT_VARIATION_FILTER);
         setOnEditorActionListener((textView, i, keyEvent) -> {
             InputMethodManager imm = (InputMethodManager) getContext().getSystemService(INPUT_METHOD_SERVICE);
             imm.hideSoftInputFromWindow(getWindowToken(), 0);
@@ -158,18 +166,42 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
         if (mIsDoingInternalChanges)
             return;
         if (mListener != null) {
-            for (int i = 0; i < lengthBefore; ++i) {
+            int safeEnd = Math.min(text.length(), start + lengthAfter);
+            int safeStart = Math.min(start, safeEnd);
+            CharSequence afterSlice = text.subSequence(safeStart, safeEnd);
+            TextDiff diff = TextDiff.compute(mReplacedBefore, afterSlice);
+            for (int i = 0; i < diff.backspaces; ++i) {
                 mListener.onBackspace();
             }
-
-            for (int i = start, count = 0; count < lengthAfter; ++i) {
-                mListener.onSend(text.charAt(i));
-                ++count;
+            for (int i = 0; i < diff.textToSend.length(); ++i) {
+                mListener.onSend(diff.textToSend.charAt(i));
             }
         }
+        mReplacedBefore = "";
 
         // Reset the keyboard state
         if (text.length() < 1)
             clear();
+    }
+
+    private void installBeforeWatcher() {
+        addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                if (mIsDoingInternalChanges || s == null) {
+                    mReplacedBefore = "";
+                    return;
+                }
+                int safeStart = Math.max(0, Math.min(start, s.length()));
+                int safeEnd = Math.max(safeStart, Math.min(safeStart + count, s.length()));
+                mReplacedBefore = s.subSequence(safeStart, safeEnd).toString();
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {}
+        });
     }
 }

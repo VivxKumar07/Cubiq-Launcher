@@ -76,6 +76,7 @@ class GameHandler(
     onExit = onExit
 ) {
     private val version = config.version
+    val usesVulkan = version.getGraphicsApi() == GraphicsApi.VULKAN
     private val account = config.account
 
     private val _inputArea = MutableStateFlow<IntRect?>(null)
@@ -84,6 +85,10 @@ class GameHandler(
     var isGameRendering by mutableStateOf(false)
         private set
     private var showGameInfo by mutableStateOf(false)
+
+    var isZl1HostActive by mutableStateOf(false)
+
+    fun getAccountName(): String = account.username
 
     val enableTouchProxy: Boolean
         get() = version.enableTouchProxy
@@ -259,10 +264,11 @@ class GameHandler(
         val isZl1Active = androidx.compose.runtime.remember(currentControlLayout) {
             ControlManager.isZl1ControlModeActive()
         }
+        val zl1ControllerActive = isZl1HostActive || com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.isActiveState
         androidx.compose.runtime.LaunchedEffect(isZl1Active, currentControlLayout) {
             com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.notifyControlModeChanged(isZl1Active)
         }
-        if (isZl1Active && com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.isActive()) {
+        if (isZl1Active && zl1ControllerActive) {
             androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
                 LogBox(
                     enableLog = logState.value,

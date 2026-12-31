@@ -322,7 +322,7 @@ private fun <E> SuggestionsText(
             },
             singleLine = true,
             keyboardOptions = KeyboardOptions(
-                imeAction = ImeAction.Search
+                showKeyboardOnFocus = false, imeAction = ImeAction.Search
             ),
             keyboardActions = KeyboardActions(
                 onSearch = {

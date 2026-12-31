@@ -78,7 +78,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = if (System.getenv("STORE_PASSWORD") != null || File(rootDir, ".store_password.txt").exists()) {
+            signingConfig = if ((!System.getenv("STORE_PASSWORD").isNullOrBlank() && !System.getenv("KEY_PASSWORD").isNullOrBlank()) || File(rootDir, ".store_password.txt").exists()) {
                 signingConfigs.getByName("releaseBuild")
             } else {
                 signingConfigs.getByName("debugBuild")

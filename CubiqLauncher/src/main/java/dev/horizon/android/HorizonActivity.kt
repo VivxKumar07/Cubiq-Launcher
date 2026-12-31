@@ -153,7 +153,7 @@ import kotlin.math.roundToInt
  * mouse/cursor, scroll, gamepad, gyro, and unconsumed multi-touch gestures directly into
  * NativeActivity's AInputQueue for libhorizon_android.so (winit).
  */
-open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner, ActivityResultRegistryOwner {
+open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner, ActivityResultRegistryOwner, CubiqScreenRecorder.GameSurfaceProvider {
 
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val appViewModelStore = ViewModelStore()
@@ -415,7 +415,8 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 if (!filesDir.exists()) {
                     filesDir = File("/data/data/com.cubiq.app/files")
                 }
-                val gfx = File(filesDir, ".local/horizon-client/26.3/horizon-graphics.txt")
+                val gfx = File(filesDir, "horizon-graphics.txt").takeIf { it.exists() }
+                    ?: File(filesDir, ".local/horizon-client/26.3/horizon-graphics.txt")
                 val api = if (gfx.exists()) {
                     Regex("""(?m)^graphicsApi:\s*(\S+)""").find(gfx.readText())?.groupValues?.getOrNull(1)
                 } else null
@@ -439,11 +440,20 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 val existingLd = android.system.Os.getenv("LD_LIBRARY_PATH") ?: ""
                 android.system.Os.setenv("LD_LIBRARY_PATH", "${nativeLibDir.absolutePath}:$existingLd", true)
 
-                val horizonLib = File(nativeLibDir, "libhorizon_android.so")
-                if (horizonLib.exists()) {
-                    runCatching { System.load(horizonLib.absolutePath) }
-                } else {
-                    runCatching { System.loadLibrary("horizon_android") }
+                val horizonLoaded = runCatching {
+                    System.loadLibrary("horizon_android")
+                    Log.i(TAG, "Loaded bundled libhorizon_android.so via System.loadLibrary")
+                    true
+                }.getOrDefault(false)
+
+                if (!horizonLoaded) {
+                    val horizonLib = File(nativeLibDir, "libhorizon_android.so")
+                    if (horizonLib.exists()) {
+                        runCatching {
+                            System.load(horizonLib.absolutePath)
+                            Log.i(TAG, "Loaded fallback libhorizon_android.so from ${horizonLib.absolutePath}")
+                        }
+                    }
                 }
             } catch (_: Throwable) {}
         }
@@ -468,13 +478,25 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             try {
                 val elementsField = pathList.javaClass.getDeclaredField("nativeLibraryPathElements")
                 elementsField.isAccessible = true
-                val makePathElementsMethod = pathList.javaClass.getDeclaredMethod("makePathElements", List::class.java)
-                makePathElementsMethod.isAccessible = true
                 if (nativeLibDirs != null) {
-                    val newElements = makePathElementsMethod.invoke(null, nativeLibDirs)
+                    val newElements = runCatching {
+                        val m3 = pathList.javaClass.getDeclaredMethod(
+                            "makePathElements",
+                            List::class.java,
+                            File::class.java,
+                            List::class.java
+                        ).apply { isAccessible = true }
+                        m3.invoke(null, nativeLibDirs, null, ArrayList<java.io.IOException>())
+                    }.getOrElse {
+                        val m1 = pathList.javaClass.getDeclaredMethod("makePathElements", List::class.java)
+                            .apply { isAccessible = true }
+                        m1.invoke(null, nativeLibDirs)
+                    }
                     elementsField.set(pathList, newElements)
                 }
-            } catch (_: Throwable) {}
+            } catch (t: Throwable) {
+                Log.w(TAG, "makePathElements failed: ${t.message}")
+            }
         }.onFailure { t ->
             Log.w(TAG, "Failed to inject native library path: ${t.message}")
         }
@@ -488,8 +510,6 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
     private external fun nativeSendMouseButton(button: Int, pressed: Boolean)
     private external fun nativeSendScroll(dx: Double, dy: Double)
     private external fun nativeSendText(text: String)
-    private external fun nativeControlInput(action: String, mapping: String, state: Boolean): Boolean
-    private external fun nativeControlReset()
 
     // Volt+ Rust engine JNI callbacks
     fun startWallpaper(path: String, sourceWidth: Int, sourceHeight: Int, width: Int, height: Int) {
@@ -647,6 +667,17 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
 
     private var nativeSurfaceHolder: SurfaceHolder? = null
 
+    override fun getGameSurface(): Surface? {
+        return nativeSurfaceHolder?.surface?.takeIf { it.isValid }
+    }
+
+    override fun getGameSurfaceSize(): Pair<Int, Int>? {
+        val frame = nativeSurfaceHolder?.surfaceFrame
+        val w = if (frame != null && frame.width() > 0) frame.width() else surfaceRenderWidth
+        val h = if (frame != null && frame.height() > 0) frame.height() else surfaceRenderHeight
+        return if (w > 0 && h > 0) w to h else null
+    }
+
     override fun surfaceCreated(holder: SurfaceHolder) {
         super.surfaceCreated(holder)
         nativeSurfaceHolder = holder
@@ -676,10 +707,11 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
     @Volatile private var surfaceRenderHeight = 0
 
     private fun mapToSurfaceCoords(x: Float, y: Float): Pair<Float, Float> {
-        val winW = CallbackBridge.windowWidth
-        val winH = CallbackBridge.windowHeight
-        val surfW = surfaceRenderWidth
-        val surfH = surfaceRenderHeight
+        val winW = overlayContainer?.width?.takeIf { it > 0 } ?: CallbackBridge.windowWidth
+        val winH = overlayContainer?.height?.takeIf { it > 0 } ?: CallbackBridge.windowHeight
+        val frame = nativeSurfaceHolder?.surfaceFrame
+        val surfW = if (frame != null && frame.width() > 0) frame.width() else surfaceRenderWidth
+        val surfH = if (frame != null && frame.height() > 0) frame.height() else surfaceRenderHeight
         if (winW > 0 && winH > 0 && surfW > 0 && surfH > 0 && (surfW != winW || surfH != winH)) {
             return (x * surfW / winW.toFloat()) to (y * surfH / winH.toFloat())
         }
@@ -833,9 +865,66 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             isModalState = isModal
         }
 
+        private var forwardingTouch = false
+
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-            super.dispatchTouchEvent(ev)
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) forwardingTouch = false
+            if (!forwardingTouch && super.dispatchTouchEvent(ev)) return true
+            if (isModalState || isEditingControlsActive || isEnginePointerCaptured) {
+                if (forwardingTouch) dispatchGlfwMouseButton(0, false)
+                forwardingTouch = false
+                return true
+            }
+            // Only claim a sequence when no control or Compose gesture accepted its down.
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    forwardingTouch = true
+                    dispatchCursorMove(ev.x, ev.y)
+                    dispatchGlfwMouseButton(0, true)
+                }
+                MotionEvent.ACTION_MOVE -> if (forwardingTouch) dispatchCursorMove(ev.x, ev.y)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (forwardingTouch) {
+                    dispatchGlfwMouseButton(0, false)
+                    forwardingTouch = false
+                }
+            }
             return true
+        }
+
+        override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+            if (isEditingControlsActive || isModalState) return super.dispatchGenericMotionEvent(ev)
+            if (ev.source == InputDevice.SOURCE_MOUSE_RELATIVE && isEnginePointerCaptured) {
+                val dx = ev.getAxisValue(MotionEvent.AXIS_RELATIVE_X)
+                val dy = ev.getAxisValue(MotionEvent.AXIS_RELATIVE_Y)
+                if (dx != 0f || dy != 0f) {
+                    val speed = (runCatching { AllSettings.mouseCaptureSensitivity.state / 100f }.getOrDefault(1f)).coerceIn(0.2f, 3.5f)
+                    dispatchRelativeMotion(dx * speed, dy * speed)
+                    return true
+                }
+            }
+            val previousMove = cursorMoveSequence
+            val handled = super.dispatchGenericMotionEvent(ev)
+            // Compose can consume hover for hit testing without forwarding it to the game.
+            val hover = ev.actionMasked == MotionEvent.ACTION_HOVER_ENTER ||
+                ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE
+            if (handled && (!hover || previousMove != cursorMoveSequence || isEnginePointerCaptured)) return true
+            if (ev.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_HOVER_MOVE,
+                    MotionEvent.ACTION_HOVER_ENTER,
+                    MotionEvent.ACTION_MOVE -> {
+                        dispatchCursorMove(ev.x, ev.y)
+                        return true
+                    }
+                    MotionEvent.ACTION_SCROLL -> {
+                        val h = ev.getAxisValue(MotionEvent.AXIS_HSCROLL).toDouble()
+                        val v = ev.getAxisValue(MotionEvent.AXIS_VSCROLL).toDouble()
+                        dispatchScroll(h, v)
+                        return true
+                    }
+                }
+            }
+            return false
         }
     }
 
@@ -862,10 +951,15 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         val container = overlayContainer
         val params = overlayLayoutParams
         if (wm != null && container != null && params != null && isOverlayAttached) {
-            val baseFlags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            // Match main window flags (no FLAG_LAYOUT_NO_LIMITS) so touch coordinates align on cutout screens.
+            val baseFlags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_FULLSCREEN
             val desiredFlags = if (focusable) baseFlags else (baseFlags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
             if (params.flags != desiredFlags) {
                 params.flags = desiredFlags
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    params.setFitInsetsTypes(0)
+                }
                 runCatching { wm.updateViewLayout(container, params) }
             }
         }
@@ -978,6 +1072,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.movtery.zalithlauncher.social.DiscordRpcManager.setPlayingHorizon(this)
         val nativeLibDir = File(filesDir, "app_data/lib")
         nativeLibDir.mkdirs()
         injectNativeLibraryPath(nativeLibDir)
@@ -1019,17 +1114,6 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         savedStateRegistryController.performRestore(savedInstanceState)
         super.onCreate(savedInstanceState)
         attachImmediateNativeSplash()
-        // Apply Cubiq Edition title-screen logo texture over edition.png
-        runCatching {
-            val editionTarget = File(
-                File(filesDir, ".local/horizon-client/26.3"),
-                "assets/minecraft/textures/gui/title/edition.png"
-            )
-            editionTarget.parentFile?.mkdirs()
-            assets.open("horizon/cubiq_edition.png").use { input ->
-                editionTarget.outputStream().use { output -> input.copyTo(output) }
-            }
-        }
         com.movtery.zalithlauncher.utils.device.PhysicalMouseChecker.initChecker(this)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
 
@@ -1077,7 +1161,6 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
 
         net.kdt.pojavlaunch.Tools.updateWindowSize(this)
         ControlManager.checkDefaultAndRefresh(this)
-        AllSettings.hideMouse.save(false)
         ZLBridgeStates.changeCursorMode(CURSOR_ENABLED)
         isVirtualMouseActive = true
 
@@ -1150,11 +1233,15 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_FULLSCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 this.token = token
                 gravity = Gravity.FILL
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    setFitInsetsTypes(0)
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -1176,8 +1263,6 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
 
     private var lastCursorX = 500f
     private var lastCursorY = 500f
-    private var lastRawCursorX = 500f
-    private var lastRawCursorY = 500f
     private var activeMetaState = 0
     private var currentMouseButtonState = 0
 
@@ -1309,130 +1394,57 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         }
     }
 
-    fun dispatchCursorMove(x: Float, y: Float) {
-        val rawDx = x - lastRawCursorX
-        val rawDy = y - lastRawCursorY
-        lastRawCursorX = x
-        lastRawCursorY = y
+    private var cursorMoveSequence = 0
+    private var mouseDownTime = 0L
+    private val nativeButtonsDown = mutableSetOf<Int>()
+    private var pendingTapRelease: Runnable? = null
 
-        val maxW = (CallbackBridge.windowWidth - 1).coerceAtLeast(1).toFloat()
-        val maxH = (CallbackBridge.windowHeight - 1).coerceAtLeast(1).toFloat()
-        val cx = x.coerceIn(0f, maxW)
-        val cy = y.coerceIn(0f, maxH)
-        val dx = cx - lastCursorX
-        val dy = cy - lastCursorY
-        lastCursorX = cx
-        lastCursorY = cy
-
-        CallbackBridge.mouseX = cx
-        CallbackBridge.mouseY = cy
-
-        if (nativeBridgeAvailable) {
-            try {
-                val (sx, sy) = mapToSurfaceCoords(cx, cy)
-                nativeSendCursorPos(sx, sy)
-                return
-            } catch (_: UnsatisfiedLinkError) {
-                nativeBridgeAvailable = false
-            }
-        }
-
-        val now = SystemClock.uptimeMillis()
-        val pp = arrayOf(MotionEvent.PointerProperties().apply {
-            id = 0
-            toolType = MotionEvent.TOOL_TYPE_MOUSE
-        })
-        val pc = arrayOf(MotionEvent.PointerCoords().apply {
-            this.x = cx
-            this.y = cy
-            setAxisValue(MotionEvent.AXIS_RELATIVE_X, dx)
-            setAxisValue(MotionEvent.AXIS_RELATIVE_Y, dy)
-        })
-        // Always dispatch ACTION_MOVE with button state so NativeActivity and winit accept cursor updates reliably
-        val action = MotionEvent.ACTION_MOVE
-        val ev = MotionEvent.obtain(
-            now, now, action, 1, pp, pc, activeMetaState, currentMouseButtonState,
-            1.0f, 1.0f, 0, 0, InputDevice.SOURCE_MOUSE, 0
-        )
-        dispatchInputEventToNative(ev)
-        ev.recycle()
+    // The menu uses Android window events. Keep an entire press on the same route,
+    // even when clicking Play changes the engine grab state before ACTION_UP.
+    private fun useAndroidMouse(): Boolean {
+        if (nativeButtonsDown.isNotEmpty()) return false
+        if (currentMouseButtonState != 0 || !nativeBridgeAvailable) return true
+        if (isEnginePointerCaptured || nativeInputQueue == null) return false
+        ensureInputReflectionInitialized()
+        return iqSendEventMethod != null && iqFinishedCallbackProxy != null
     }
 
-    /**
-     * Direct click at an exact screen coordinate. Used when touch is used directly or virtual mouse is off.
-     * Dispatches cursor move + mouse button down and up so GUI buttons trigger flawlessly at the exact tapped coordinate.
-     */
-    fun dispatchDirectClickAt(x: Float, y: Float) {
-        val maxW = (CallbackBridge.windowWidth - 1).coerceAtLeast(1).toFloat()
-        val maxH = (CallbackBridge.windowHeight - 1).coerceAtLeast(1).toFloat()
-        val cx = x.coerceIn(0f, maxW)
-        val cy = y.coerceIn(0f, maxH)
-
+    fun dispatchCursorMove(x: Float, y: Float) {
+        cursorMoveSequence++
+        val w = overlayContainer?.width?.takeIf { it > 0 } ?: CallbackBridge.windowWidth
+        val h = overlayContainer?.height?.takeIf { it > 0 } ?: CallbackBridge.windowHeight
+        val cx = x.coerceIn(0f, (w - 1).coerceAtLeast(0).toFloat())
+        val cy = y.coerceIn(0f, (h - 1).coerceAtLeast(0).toFloat())
         lastCursorX = cx
         lastCursorY = cy
-        lastRawCursorX = cx
-        lastRawCursorY = cy
         CallbackBridge.mouseX = cx
         CallbackBridge.mouseY = cy
 
-        if (nativeBridgeAvailable) {
+        if (!useAndroidMouse()) {
             try {
                 val (sx, sy) = mapToSurfaceCoords(cx, cy)
                 nativeSendCursorPos(sx, sy)
-                mainHandler.postDelayed({
-                    if (nativeBridgeAvailable) {
-                        nativeSendMouseButton(0, true)
-                        mainHandler.postDelayed({
-                            if (nativeBridgeAvailable) {
-                                nativeSendMouseButton(0, false)
-                            }
-                        }, 40L)
-                    }
-                }, 16L)
                 return
             } catch (_: UnsatisfiedLinkError) {
                 nativeBridgeAvailable = false
             }
         }
+        sendMouseMotion(if (currentMouseButtonState == 0) MotionEvent.ACTION_HOVER_MOVE else MotionEvent.ACTION_MOVE)
+    }
 
-        val now = SystemClock.uptimeMillis()
-
-        // 1. Move cursor to tapped coordinate
-        val ppMouse = arrayOf(MotionEvent.PointerProperties().apply {
-            id = 0
-            toolType = MotionEvent.TOOL_TYPE_MOUSE
-        })
-        val pcMouse = arrayOf(MotionEvent.PointerCoords().apply {
-            this.x = cx
-            this.y = cy
-        })
-        val moveEv = MotionEvent.obtain(
-            now, now, MotionEvent.ACTION_MOVE, 1, ppMouse, pcMouse,
-            0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_MOUSE, 0
-        )
-        dispatchInputEventToNative(moveEv)
-        moveEv.recycle()
-
-        // 2. Mouse click down at (cx, cy)
-        currentMouseButtonState = MotionEvent.BUTTON_PRIMARY
-        val downEv = MotionEvent.obtain(
-            now, now, MotionEvent.ACTION_DOWN, 1, ppMouse, pcMouse,
-            0, MotionEvent.BUTTON_PRIMARY, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_MOUSE, 0
-        )
-        dispatchInputEventToNative(downEv)
-        downEv.recycle()
-
-        // 3. Complete release after 33ms (1 frame)
-        mainHandler.postDelayed({
-            currentMouseButtonState = 0
-            val upTime = SystemClock.uptimeMillis()
-            val upEv = MotionEvent.obtain(
-                now, upTime, MotionEvent.ACTION_UP, 1, ppMouse, pcMouse,
-                0, 0, 1.0f, 1.0f, 0, 0, InputDevice.SOURCE_MOUSE, 0
-            )
-            dispatchInputEventToNative(upEv)
-            upEv.recycle()
-        }, 33L)
+    fun dispatchDirectClickAt(x: Float, y: Float) {
+        pendingTapRelease?.let {
+            mainHandler.removeCallbacks(it)
+            it.run()
+        }
+        dispatchCursorMove(x, y)
+        dispatchGlfwMouseButton(0, true)
+        val release = Runnable {
+            pendingTapRelease = null
+            dispatchGlfwMouseButton(0, false)
+        }
+        pendingTapRelease = release
+        mainHandler.postDelayed(release, 40L)
     }
 
     fun dispatchDirectTap(x: Float, y: Float) {
@@ -1478,44 +1490,36 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         ev.recycle()
     }
 
-    fun dispatchAndroidMouseButton(androidButton: Int, pressed: Boolean) {
-        val buttonBit = when (androidButton) {
-            MotionEvent.BUTTON_PRIMARY,
-            MotionEvent.BUTTON_SECONDARY,
-            MotionEvent.BUTTON_TERTIARY,
-            MotionEvent.BUTTON_BACK,
-            MotionEvent.BUTTON_FORWARD -> androidButton
-            else -> MotionEvent.BUTTON_PRIMARY
-        }
-        val prevState = currentMouseButtonState
-        currentMouseButtonState = if (pressed) prevState or buttonBit else prevState and buttonBit.inv()
-
+    private fun sendMouseMotion(action: Int) {
         val now = SystemClock.uptimeMillis()
-        val pp = arrayOf(MotionEvent.PointerProperties().apply {
+        if (action == MotionEvent.ACTION_DOWN) mouseDownTime = now
+        val (sx, sy) = mapToSurfaceCoords(lastCursorX, lastCursorY)
+        val pointer = MotionEvent.PointerProperties().apply {
             id = 0
             toolType = MotionEvent.TOOL_TYPE_MOUSE
-        })
-        val pc = arrayOf(MotionEvent.PointerCoords().apply {
-            this.x = lastCursorX
-            this.y = lastCursorY
-        })
-        val action = when {
-            pressed && prevState == 0 -> MotionEvent.ACTION_DOWN
-            !pressed && currentMouseButtonState == 0 -> MotionEvent.ACTION_UP
-            else -> MotionEvent.ACTION_MOVE
         }
-        val ev = MotionEvent.obtain(
-            now, now, action, 1, pp, pc, activeMetaState, currentMouseButtonState,
-            1.0f, 1.0f, 0, 0, InputDevice.SOURCE_MOUSE, 0
+        val coords = MotionEvent.PointerCoords().apply {
+            x = sx
+            y = sy
+            pressure = if (currentMouseButtonState == 0) 0f else 1f
+        }
+        val event = MotionEvent.obtain(
+            if (action == MotionEvent.ACTION_HOVER_MOVE) now else mouseDownTime,
+            now, action, 1, arrayOf(pointer), arrayOf(coords), activeMetaState, currentMouseButtonState,
+            1f, 1f, 0, 0, InputDevice.SOURCE_MOUSE, 0
         )
-        dispatchInputEventToNative(ev)
-        ev.recycle()
+        try {
+            dispatchInputEventToNative(event)
+        } finally {
+            event.recycle()
+        }
     }
 
     fun dispatchGlfwMouseButton(glfwButton: Int, pressed: Boolean) {
-        if (nativeBridgeAvailable) {
+        if (!useAndroidMouse()) {
             try {
                 nativeSendMouseButton(glfwButton, pressed)
+                if (pressed) nativeButtonsDown.add(glfwButton) else nativeButtonsDown.remove(glfwButton)
                 return
             } catch (_: UnsatisfiedLinkError) {
                 nativeBridgeAvailable = false
@@ -1529,7 +1533,14 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             4 -> MotionEvent.BUTTON_FORWARD
             else -> MotionEvent.BUTTON_PRIMARY
         }
-        dispatchAndroidMouseButton(androidButton, pressed)
+        val previous = currentMouseButtonState
+        currentMouseButtonState = if (pressed) previous or androidButton else previous and androidButton.inv()
+        if (previous == currentMouseButtonState) return
+        sendMouseMotion(when {
+            previous == 0 -> MotionEvent.ACTION_DOWN
+            currentMouseButtonState == 0 -> MotionEvent.ACTION_UP
+            else -> MotionEvent.ACTION_MOVE
+        })
     }
 
     fun dispatchGlfwMouseClick(glfwButton: Int) {
@@ -1540,7 +1551,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
     }
 
     fun dispatchScroll(xoffset: Double, yoffset: Double) {
-        if (nativeBridgeAvailable) {
+        if (!useAndroidMouse()) {
             try {
                 nativeSendScroll(xoffset, yoffset)
                 return
@@ -1548,15 +1559,15 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 nativeBridgeAvailable = false
             }
         }
-        val scale = AllStaticSettings.scaleFactor
+        val (sx, sy) = mapToSurfaceCoords(lastCursorX, lastCursorY)
         val now = SystemClock.uptimeMillis()
         val pp = arrayOf(MotionEvent.PointerProperties().apply {
             id = 0
             toolType = MotionEvent.TOOL_TYPE_MOUSE
         })
         val pc = arrayOf(MotionEvent.PointerCoords().apply {
-            this.x = lastCursorX * scale
-            this.y = lastCursorY * scale
+            this.x = sx
+            this.y = sy
             setAxisValue(MotionEvent.AXIS_HSCROLL, xoffset.toFloat())
             setAxisValue(MotionEvent.AXIS_VSCROLL, yoffset.toFloat())
         })
@@ -1601,17 +1612,6 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
 
     @Composable
     private fun HorizonInGameScreen() {
-        var isReady by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
-            delay(2500L)
-            isReady = true
-        }
-
-        if (!isReady) {
-            Box(modifier = Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) {})
-            return
-        }
-
         var showSplash by remember { mutableStateOf(true) }
         var splashStatusText by remember { mutableStateOf("Initializing game engine...") }
         val firstGameFrameReady = firstGameFrameState.value
@@ -1630,15 +1630,16 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         }
 
         LaunchedEffect(Unit) {
-            val deadline = splashStartedAt + 10_000L
+            // libhorizon_android.so does not invoke firstFrame(), so dismiss quickly once running.
+            val deadline = splashStartedAt + 4_000L
             var step = 0
             while (isActive && showSplash) {
                 delay(400L)
                 step++
                 when (step) {
                     2 -> splashStatusText = "Loading core resources..."
-                    6 -> splashStatusText = "Preparing graphics renderer..."
-                    10 -> splashStatusText = "Starting title screen..."
+                    5 -> splashStatusText = "Preparing graphics renderer..."
+                    8 -> splashStatusText = "Starting title screen..."
                 }
                 if (firstGameFrameState.value || isEnginePointerCaptured || System.currentTimeMillis() >= deadline) {
                     removeImmediateNativeSplash()
@@ -1652,7 +1653,14 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             if (showSplash) return@LaunchedEffect
             while (isActive) {
                 if (nativeBridgeAvailable) {
-                    val grabbed = runCatching { nativeIsCursorGrabbed() }.getOrNull()
+                    val grabbed = try {
+                        nativeIsCursorGrabbed()
+                    } catch (_: UnsatisfiedLinkError) {
+                        // Older bundled ABIs expose only NativeActivity input.
+                        nativeBridgeAvailable = false
+                        Log.i(TAG, "Using Android input queue for this Horizon build")
+                        null
+                    }
                     if (grabbed != null && grabbed != isEnginePointerCaptured) {
                         isEnginePointerCaptured = grabbed
                         CallbackBridge.setGrabbed(grabbed)
@@ -1709,11 +1717,8 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         val bridgeCursorMode by ZLBridgeStates.cursorMode.collectAsStateWithLifecycle()
         val horizonMouseMode = AllSettings.horizonMouseControlMode.state
         val hideMouseSetting = AllSettings.hideMouse.state && horizonMouseMode == MouseControlMode.CLICK
-        val isVirtualMouseMode = if (hideMouseSetting) {
-            false
-        } else {
-            bridgeCursorMode == CURSOR_ENABLED
-        }
+        // Hiding the pointer in direct-touch mode must not turn taps into camera input.
+        val isVirtualMouseMode = bridgeCursorMode == CURSOR_ENABLED
 
         LaunchedEffect(isEditingControls, isVirtualMouseMode) {
             isEditingControlsActive = isEditingControls
@@ -1838,7 +1843,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                                 LAUNCHER_EVENT_SWITCH_IME -> if (pressed) {
                                     val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                                     @Suppress("DEPRECATION")
-                                    imm?.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+                                    imm?.toggleSoftInput(InputMethodManager.SHOW_IMPLICIT, 0)
                                 }
                                 LAUNCHER_EVENT_SWITCH_MENU -> if (pressed) {
                                     isMenuOpen = !isMenuOpen
@@ -1963,7 +1968,8 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             val screenSize = rememberBoxSize()
             var lastAppliedRenderSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
 
-            // Dynamically apply game resolution scaling to NativeActivity window
+            // Avoid double-scaling: in PERCENTAGE mode Horizon's native engine scales internally via
+            // horizon-graphics.txt (resolutionScale). Only apply SurfaceHolder.setFixedSize for CUSTOM rules.
             LaunchedEffect(
                 AllSettings.resolutionRatio.state,
                 AllSettings.resolutionRule.state,
@@ -1972,76 +1978,35 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 screenSize
             ) {
                 if (screenSize.width > 0 && screenSize.height > 0) {
-                    val renderSize = computeGameRenderSize(screenSize)
-                    if (renderSize.width > 0 && renderSize.height > 0 && renderSize != lastAppliedRenderSize) {
-                        lastAppliedRenderSize = renderSize
-                        applyGameResolution(renderSize.width, renderSize.height)
+                    val rule = AllSettings.resolutionRule.state
+                    if (rule == com.movtery.zalithlauncher.setting.enums.ResolutionRule.PERCENTAGE) {
+                        if (lastAppliedRenderSize != screenSize) {
+                            lastAppliedRenderSize = screenSize
+                            applyGameResolution(-1, -1)
+                        }
+                    } else {
+                        val renderSize = computeGameRenderSize(screenSize)
+                        if (renderSize.width > 0 && renderSize.height > 0 && renderSize != lastAppliedRenderSize) {
+                            lastAppliedRenderSize = renderSize
+                            applyGameResolution(renderSize.width, renderSize.height)
+                        }
                     }
                 }
             }
 
-            var resolutionSyncReady by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) {
-                val storedScale = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val graphicsFile = File(
-                        com.movtery.zalithlauncher.game.horizon.HorizonManager.getHorizonClientDir(this@HorizonActivity),
-                        "horizon-graphics.txt"
-                    )
-                    if (graphicsFile.exists()) {
-                        Regex("""(?m)^resolutionScale:\s*(\d+)""")
-                            .find(graphicsFile.readText())
-                            ?.groupValues
-                            ?.getOrNull(1)
-                            ?.toIntOrNull()
-                    } else null
-                }
-                storedScale?.let { scale ->
-                    val clamped = scale.coerceIn(25, 200)
-                    if (AllSettings.resolutionRatio.state != clamped) {
-                        AllSettings.resolutionRatio.save(clamped)
-                    }
-                }
-                resolutionSyncReady = true
-            }
             LaunchedEffect(
-                resolutionSyncReady,
                 AllSettings.resolutionRatio.state,
                 AllSettings.resolutionRule.state
             ) {
-                if (!resolutionSyncReady ||
-                    AllSettings.resolutionRule.state != com.movtery.zalithlauncher.setting.enums.ResolutionRule.PERCENTAGE
-                ) return@LaunchedEffect
+                if (AllSettings.resolutionRule.state != com.movtery.zalithlauncher.setting.enums.ResolutionRule.PERCENTAGE) {
+                    return@LaunchedEffect
+                }
                 val scale = AllSettings.resolutionRatio.state.coerceIn(25, 200)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     com.movtery.zalithlauncher.game.horizon.HorizonManager.syncResolutionScale(
                         this@HorizonActivity,
                         scale
                     )
-                }
-            }
-            LaunchedEffect(resolutionSyncReady) {
-                if (!resolutionSyncReady) return@LaunchedEffect
-                while (isActive) {
-                    val storedScale = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        val graphicsFile = File(
-                            com.movtery.zalithlauncher.game.horizon.HorizonManager.getHorizonClientDir(this@HorizonActivity),
-                            "horizon-graphics.txt"
-                        )
-                        if (graphicsFile.exists()) {
-                            Regex("""(?m)^resolutionScale:\s*(\d+)""")
-                                .find(graphicsFile.readText())
-                                ?.groupValues
-                                ?.getOrNull(1)
-                                ?.toIntOrNull()
-                        } else null
-                    }
-                    storedScale?.let { scale ->
-                        val clamped = scale.coerceIn(25, 200)
-                        if (AllSettings.resolutionRatio.state != clamped) {
-                            AllSettings.resolutionRatio.save(clamped)
-                        }
-                    }
-                    delay(1000L)
                 }
             }
 
@@ -2059,8 +2024,6 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                         val cy = screenSize.height / 2f
                         lastCursorX = cx
                         lastCursorY = cy
-                        lastRawCursorX = cx
-                        lastRawCursorY = cy
                         CallbackBridge.mouseX = cx
                         CallbackBridge.mouseY = cy
                         activeTouchpadRef?.setMousePositionSilently(cx, cy)
@@ -2159,7 +2122,16 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                             dispatchScroll(scroll.x.toDouble(), scroll.y.toDouble())
                         },
                         onMouseButton = { button, pressed ->
-                            dispatchGlfwMouseButton(button, pressed)
+                            // TouchInput reports Android button masks, unlike the ZL1 router.
+                            val glfw = when (button) {
+                                MotionEvent.BUTTON_PRIMARY -> 0
+                                MotionEvent.BUTTON_SECONDARY -> 1
+                                MotionEvent.BUTTON_TERTIARY -> 2
+                                MotionEvent.BUTTON_BACK -> 3
+                                MotionEvent.BUTTON_FORWARD -> 4
+                                else -> null
+                            }
+                            if (glfw != null) dispatchGlfwMouseButton(glfw, pressed)
                         },
                         isMoveOnlyPointer = { moveOnlyPointers.contains(it) },
                         onOccupiedPointer = { occupiedPointers.add(it) },
@@ -2233,6 +2205,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                                 onDirectClickAt = { x, y -> dispatchDirectClickAt(x, y) }
                                 onRelativeMotion = { dx, dy -> dispatchRelativeMotion(dx, dy) }
                                 onMouseButton = { btn, pressed -> dispatchGlfwMouseButton(btn, pressed) }
+                                onMouseScroll = { dx, dy -> dispatchScroll(dx, dy) }
                             }
 
                             val zl1Layout = net.kdt.pojavlaunch.customcontrols.ControlLayout(ctx).apply {
@@ -2312,8 +2285,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                                         else zl1Layout.refreshControlButtonPositions()
                                     }
                                 }
-                                val hideTouchZl1 = AllSettings.autoHideTouchOnExternalInput.state &&
-                                    com.movtery.zalithlauncher.utils.device.PhysicalMouseChecker.hasAnyExternalInput
+                                val hideTouchZl1 = false
                                 zl1Layout.alpha = if (hideTouchZl1) 0f else controlsOpacity
                                 zl1Layout.onGrabState(isGrabbingNow)
                                 zl1Layout.setControlVisible(!hideTouchZl1)
@@ -2336,7 +2308,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                     }
 
                     // Authentic ZL1 Floating Draggable Gear Icon with FPS and Memory (Centered horizontally at top by default)
-                    if (AllSettings.showMenuBall.state) {
+                    if (AllSettings.showMenuBall.state && zl1LayoutRef?.hasMenuButton() != true) {
                         val rawZl1Pos = AllSettings.zl1GameMenuPos.getValue()
                         var zl1MenuPos by remember(screenSize) {
                             val px = rawZl1Pos.substringBefore(",", "-1").toFloatOrNull() ?: -1f
@@ -2451,8 +2423,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                         }
                     )
                 } else {
-                    val hideTouchForExternalInput = AllSettings.autoHideTouchOnExternalInput.state &&
-                        com.movtery.zalithlauncher.utils.device.PhysicalMouseChecker.hasAnyExternalInput
+                    val hideTouchForExternalInput = false
                     if (parsedLayout != null) {
                         val observable = remember(parsedLayout) { ObservableControlLayout(parsedLayout) }
                         ControlBoxLayout(
@@ -2530,7 +2501,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             // Screen Capture / Recording Tools HUD on the same layer as game controls (below drawers/menus)
             if (AllSettings.hudScreenCaptureTools.state && !isModalOpen && !isEditingControls) {
                 com.movtery.zalithlauncher.ui.screens.game.elements.InGameCaptureHud(
-                    modifier = Modifier.align(Alignment.TopStart),
+                    modifier = Modifier.fillMaxSize(),
                     alpha = controlsOpacity
                 )
             }
@@ -2674,7 +2645,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                         onInputMethod = {
                             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                             @Suppress("DEPRECATION")
-                            imm?.toggleSoftInput(InputMethodManager.SHOW_FORCED, 0)
+                            imm?.toggleSoftInput(InputMethodManager.SHOW_IMPLICIT, 0)
                         },
                         onSendKeycode = {
                             sendKeycodeState = SendKeycodeState.ShowDialog
@@ -2888,6 +2859,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
     }
 
     override fun onDestroy() {
+        com.movtery.zalithlauncher.social.DiscordRpcManager.setInLauncher(this)
         if (isOverlayAttached && overlayContainer != null) {
             try {
                 windowManagerRef?.removeViewImmediate(overlayContainer)
@@ -2897,6 +2869,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         appViewModelStore.clear()
+        pendingTapRelease?.let { mainHandler.removeCallbacks(it) }
         CallbackBridge.setNativeInputListener(null)
         activeTouchpadRef = null
         if (CubiqScreenRecorder.isRecording || CubiqScreenRecorder.isProjectionActive) {
@@ -2955,7 +2928,9 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         permissions: Array<out String>,
         grantResults: IntArray
     ) {
-        val data = Intent().putExtra("androidx.activity.result.contract.extra.PERMISSION_GRANT_RESULTS", grantResults)
+        val data = Intent()
+            .putExtra("androidx.activity.result.contract.extra.PERMISSIONS", permissions)
+            .putExtra("androidx.activity.result.contract.extra.PERMISSION_GRANT_RESULTS", grantResults)
         if (!activityResultRegistryImpl.dispatchResult(requestCode, android.app.Activity.RESULT_OK, data)) {
             super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         }
@@ -2986,6 +2961,11 @@ private class HorizonTouchRouterFrameLayout(context: Context) : FrameLayout(cont
     var onDirectClickAt: (Float, Float) -> Unit = { _, _ -> }
     var onRelativeMotion: (Float, Float) -> Unit = { _, _ -> }
     var onMouseButton: (Int, Boolean) -> Unit = { _, _ -> }
+    var onMouseScroll: (Double, Double) -> Unit = { _, _ -> }
+    private var lastPhysicalMouseButtons = 0
+    private var lastPhysicalMouseX = Float.NaN
+    private var lastPhysicalMouseY = Float.NaN
+    private var lastMouseGameplayMode = false
 
     private data class BgPointerState(
         val downX: Float,
@@ -3067,13 +3047,82 @@ private class HorizonTouchRouterFrameLayout(context: Context) : FrameLayout(cont
         activeBgPointerId = null
     }
 
+    private fun handlePhysicalMouseEvent(ev: MotionEvent): Boolean {
+        val x = ev.x.coerceIn(0f, width.toFloat().coerceAtLeast(1f))
+        val y = ev.y.coerceIn(0f, height.toFloat().coerceAtLeast(1f))
+        val modeChanged = lastMouseGameplayMode != isGameplayMode
+        lastMouseGameplayMode = isGameplayMode
+        val resetOrigin = modeChanged || ev.actionMasked == MotionEvent.ACTION_HOVER_ENTER ||
+            ev.actionMasked == MotionEvent.ACTION_DOWN
+        val hasPrev = !resetOrigin && !lastPhysicalMouseX.isNaN() && !lastPhysicalMouseY.isNaN()
+        val dx = if (hasPrev) x - lastPhysicalMouseX else 0f
+        val dy = if (hasPrev) y - lastPhysicalMouseY else 0f
+        lastPhysicalMouseX = x
+        lastPhysicalMouseY = y
+
+        if (isGameplayMode) {
+            if (ev.source == InputDevice.SOURCE_MOUSE_RELATIVE) {
+                val relX = ev.getAxisValue(MotionEvent.AXIS_RELATIVE_X)
+                val relY = ev.getAxisValue(MotionEvent.AXIS_RELATIVE_Y)
+                if (relX != 0f || relY != 0f) onRelativeMotion(relX * mouseSpeed, relY * mouseSpeed)
+            } else if (dx != 0f || dy != 0f) {
+                onRelativeMotion(dx * mouseSpeed, dy * mouseSpeed)
+            }
+        } else {
+            val pos = Offset(x, y)
+            onVirtualCursorUpdate(pos)
+            onCursorMove(x, y)
+        }
+
+        val buttons = ev.buttonState
+        val changed = buttons xor lastPhysicalMouseButtons
+        if ((changed and MotionEvent.BUTTON_PRIMARY) != 0) {
+            onMouseButton(0, (buttons and MotionEvent.BUTTON_PRIMARY) != 0)
+        }
+        if ((changed and MotionEvent.BUTTON_SECONDARY) != 0) {
+            onMouseButton(1, (buttons and MotionEvent.BUTTON_SECONDARY) != 0)
+        }
+        if ((changed and MotionEvent.BUTTON_TERTIARY) != 0) {
+            onMouseButton(2, (buttons and MotionEvent.BUTTON_TERTIARY) != 0)
+        }
+        lastPhysicalMouseButtons = buttons
+
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> if (changed == 0 && buttons == 0) onMouseButton(0, true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (changed == 0 && buttons == 0) {
+                    onMouseButton(0, false)
+                }
+            }
+            MotionEvent.ACTION_SCROLL -> {
+                onMouseScroll(
+                    ev.getAxisValue(MotionEvent.AXIS_HSCROLL).toDouble(),
+                    ev.getAxisValue(MotionEvent.AXIS_VSCROLL).toDouble()
+                )
+            }
+        }
+        return true
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (!editingMode && ev.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_HOVER_MOVE,
+                MotionEvent.ACTION_HOVER_ENTER,
+                MotionEvent.ACTION_MOVE,
+                MotionEvent.ACTION_SCROLL -> return handlePhysicalMouseEvent(ev)
+            }
+        }
+        return super.dispatchGenericMotionEvent(ev)
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (editingMode) {
             resetAll()
             return super.dispatchTouchEvent(ev)
         }
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN && ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
-            return super.dispatchTouchEvent(ev)
+        if (ev.pointerCount > 0 && ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
+            return handlePhysicalMouseEvent(ev)
         }
 
         val action = ev.actionMasked

@@ -51,7 +51,7 @@ public class ControlLayout extends FrameLayout {
 	private List<ControlInterface> mButtons;
 	private boolean mModifiable = false;
 	private boolean mIsModified;
-	private boolean mControlVisible = false;
+	private boolean mControlVisible = true;
 
 	private EditControlPopup mControlPopup = null;
 	private ControlHandleView mHandleView;
@@ -179,6 +179,7 @@ public class ControlLayout extends FrameLayout {
 		mLayout.scaledAt = AllSettings.getButtonScale().getValue();
 
 		setModified(sanitizedModified);
+		mControlVisible = true;
 		mButtons = null;
 		getButtonChildren(); // Force refresh
 		post(() -> {

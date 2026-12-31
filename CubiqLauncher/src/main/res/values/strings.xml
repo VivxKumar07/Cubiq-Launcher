@@ -422,6 +422,8 @@
     <string name="game_menu_option_switch_log">Log Output</string>
     <string name="game_menu_option_input_method">Switch Input Method</string>
     <string name="game_menu_option_auto_show_ime">Auto-show Input Method (SDL)</string>
+    <string name="game_menu_option_ime_magnifier_auto_show">Show Magnifier by Default While Typing</string>
+    <string name="game_magnifier_show">Show Game Magnifier</string>
     <string name="game_menu_option_switch_fps">FPS Display</string>
     <string name="game_menu_option_switch_memory">Memory Display</string>
     <string name="game_menu_option_menu_ball_opacity">Menu Overlay Opacity</string>

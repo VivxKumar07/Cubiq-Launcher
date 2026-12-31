@@ -14,6 +14,7 @@ import com.movtery.zalithlauncher.game.horizon.HorizonManager
 import com.movtery.zalithlauncher.ui.screens.content.horizon.HorizonInstallationsBanner
 import com.movtery.zalithlauncher.ui.screens.content.horizon.HorizonSetupDialog
 import com.movtery.zalithlauncher.ui.screens.content.horizon.JavaRustEngineSelector
+import com.movtery.zalithlauncher.ui.screens.content.horizon.CubiqEditionInstallationsManager
 import com.movtery.zalithlauncher.ui.screens.content.horizon.RustInstallationCard
 
 
@@ -249,28 +250,22 @@ fun MinecraftInstallationsScreen(
 
             if (selectedEngine == "Rust") {
                 item {
-                    if (isHorizonInstalled) {
-                        RustInstallationCard(
-                            onLaunch = {
-                                HorizonManager.launchHorizon(context)
-                            },
-                            onRecheckFiles = {
-                                HorizonManager.recheckFiles(context)
-                                showHorizonSetup = true
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp)
-                        )
-                    } else {
-                        HorizonInstallationsBanner(
-                            onClick = { showHorizonSetup = true },
-                            isLandscape = isLandscape,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp)
-                        )
-                    }
+                    CubiqEditionInstallationsManager(
+                        onLaunchVersion = { versionId ->
+                            HorizonManager.launchHorizon(context, versionId)
+                        },
+                        onInstallVersion = { versionId ->
+                            HorizonManager.setupHorizon(context, versionId)
+                            showHorizonSetup = true
+                        },
+                        onRecheckVersion = { versionId ->
+                            HorizonManager.recheckFiles(context, versionId)
+                            showHorizonSetup = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                    )
                 }
             } else {
                 item {

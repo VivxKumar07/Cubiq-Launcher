@@ -48,9 +48,13 @@ import android.content.pm.ActivityInfo
 
 import android.content.res.Configuration
 
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
-
 import android.graphics.SurfaceTexture
+import android.os.Handler
+import android.os.Looper
+import com.movtery.zalithlauncher.bridge.ZLNativeInvoker
+import android.view.PixelCopy
 
 import com.movtery.zalithlauncher.game.renderer.renderers.LTWRenderer
 
@@ -118,15 +122,33 @@ import androidx.compose.ui.Alignment
 
 import androidx.compose.ui.Modifier
 
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
-
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
-
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
-
 import androidx.compose.ui.unit.IntSize
-
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.PopupProperties
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.core.graphics.createBitmap
 
 import androidx.core.graphics.drawable.toDrawable
 
@@ -217,7 +239,8 @@ import com.movtery.zalithlauncher.ui.base.ObserveFullScreenSetting
 import com.movtery.zalithlauncher.ui.components.rememberBoxSize
 
 import com.movtery.zalithlauncher.ui.control.input.HidableInputLayout
-
+import com.movtery.zalithlauncher.ui.control.input.InputMagnifier
+import com.movtery.zalithlauncher.ui.control.input.InputMagnifierState
 import com.movtery.zalithlauncher.ui.control.input.TextInputMode
 
 import com.movtery.zalithlauncher.ui.screens.game.elements.OpenFolderLayer
@@ -239,6 +262,7 @@ import com.movtery.zalithlauncher.utils.getDisplayFriendlyRes
 import com.movtery.zalithlauncher.utils.getParcelableSafely
 
 import com.movtery.zalithlauncher.utils.rememberGameRenderSize
+import com.movtery.zalithlauncher.utils.needsGameLetterbox
 
 import com.movtery.zalithlauncher.viewmodel.ErrorViewModel
 
@@ -254,6 +278,7 @@ import kotlinx.coroutines.delay
 
 import kotlinx.coroutines.flow.MutableStateFlow
 
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 
 import kotlinx.coroutines.flow.update
@@ -476,7 +501,7 @@ class VMViewModel : ViewModel() {
 
                     ) { code ->
 
-                        exitListener(code, false)
+                        ZLNativeInvoker.jvmExit(code, false)
 
                     },
 
@@ -536,7 +561,7 @@ class VMViewModel : ViewModel() {
 
                     ) { code ->
 
-                        exitListener(code, false)
+                        ZLNativeInvoker.jvmExit(code, false)
 
                     },
 
@@ -561,6 +586,8 @@ class VMViewModel : ViewModel() {
      */
 
     var textInputMode by mutableStateOf(TextInputMode.DISABLE)
+
+    val inputMagnifierState = InputMagnifierState()
 
 
 
@@ -694,7 +721,26 @@ class VMViewModel : ViewModel() {
 
 
 
-class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolder.Callback {
+class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolder.Callback, com.movtery.zalithlauncher.utils.capture.CubiqScreenRecorder.GameSurfaceProvider {
+
+    override fun getGameSurface(): Surface? {
+        val view = gameSurfaceView
+        if (view is SurfaceView && view.holder.surface?.isValid == true) {
+            return view.holder.surface
+        }
+        return null
+    }
+
+    override fun getGameSurfaceSize(): Pair<Int, Int>? {
+        val view = gameSurfaceView ?: return null
+        val w = view.width
+        val h = view.height
+        return if (w > 0 && h > 0) w to h else null
+    }
+
+    override fun getGameTextureView(): TextureView? {
+        return (gameSurfaceView as? TextureView)?.takeIf { it.isAvailable }
+    }
 
     override fun isFullScreenActivity(): Boolean = true
 
@@ -725,6 +771,58 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
     /** View used to locate the layout hosting SDL's text input bridge. */
 
     private var gameSurfaceView: View? = null
+    private val usesVulkan: Boolean
+        get() = (vmViewModel.session.handler as? GameHandler)?.usesVulkan == true
+    private val surfaceBufferSize = MutableStateFlow(IntSize.Zero)
+
+    private var magnifierBitmap: Bitmap? = null
+    private var magnifierFrame by mutableStateOf<ImageBitmap?>(null)
+    private var magnifierFrameVersion by mutableLongStateOf(0L)
+    private val magnifierHandler = Handler(Looper.getMainLooper())
+    private var magnifierCopyInFlight = false
+
+    private fun captureMagnifierFrame() {
+        if (!vmViewModel.inputMagnifierState.isVisible) return
+        val view = gameSurfaceView ?: return
+        val width = view.width
+        val height = view.height
+        if (width <= 0 || height <= 0) return
+
+        val bitmap = magnifierBitmap
+            ?.takeIf { it.width == width && it.height == height }
+            ?: createBitmap(width, height).also {
+                magnifierBitmap = it
+                magnifierFrame = it.asImageBitmap()
+            }
+
+        if (view is TextureView) {
+            if (!view.isAvailable) return
+            val captured = runCatching { view.getBitmap(bitmap) }.getOrNull() ?: return
+            if (magnifierBitmap !== captured) {
+                magnifierBitmap = captured
+                magnifierFrame = captured.asImageBitmap()
+            }
+            magnifierFrameVersion++
+        } else if (view is SurfaceView && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            if (magnifierCopyInFlight || !view.holder.surface.isValid) return
+            magnifierCopyInFlight = true
+            runCatching {
+                PixelCopy.request(
+                    view,
+                    bitmap,
+                    { result ->
+                        magnifierCopyInFlight = false
+                        if (result == PixelCopy.SUCCESS) {
+                            magnifierFrameVersion++
+                        }
+                    },
+                    magnifierHandler
+                )
+            }.onFailure {
+                magnifierCopyInFlight = false
+            }
+        }
+    }
 
 
 
@@ -841,17 +939,17 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
             exitListener = { exitCode: Int, isSignal: Boolean ->
 
-                stopAllService()
-
+                // The native hook terminates :game when this callback returns.
+                // Hand off synchronously before stopping services.
                 val elapsedMs = System.currentTimeMillis() - launchStartTime
 
                 val logPath = runCatching { withLauncher { getLogFile().absolutePath } }.getOrDefault("")
 
                 val logFile = File(logPath)
 
-                val isPrematureExit = elapsedMs < 6000L
+                val isPrematureExit = elapsedMs < 6000L && !ZLNativeInvoker.userRequestedExit
 
-                val hasCrash = exitCode != 0 || (isPrematureExit && logFile.exists() && logFile.length() > 0)
+                val hasCrash = isSignal || exitCode != 0 || (isPrematureExit && logFile.exists() && logFile.length() > 0)
 
 
 
@@ -879,14 +977,12 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                     }
                     startActivity(mainIntent)
                     finish()
-
                 }
-
+                runCatching { stopAllService() }
             }
-
         )
-
-
+        ZLNativeInvoker.staticLauncher = vmViewModel.session.launcher
+        com.movtery.zalithlauncher.utils.vulkanLandscape = usesVulkan
 
         //设置画面渲染输出回调
 
@@ -894,6 +990,15 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
             withHandler { onGraphicOutput() }
 
+        }
+
+        val gameHandlerForRpc = vmViewModel.session.handler as? GameHandler
+        if (gameHandlerForRpc != null) {
+            com.movtery.zalithlauncher.social.DiscordRpcManager.setPlayingJava(
+                context = this,
+                versionName = vmViewModel.session.activityTitle,
+                accountName = gameHandlerForRpc.getAccountName()
+            )
         }
 
 
@@ -1090,6 +1195,31 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                         )
 
                     }
+
+                    val magnifierVisible = vmViewModel.inputMagnifierState.isVisible
+                    LaunchedEffect(magnifierVisible, vmViewModel.textInputMode) {
+                        if (magnifierVisible) {
+                            while (vmViewModel.inputMagnifierState.isVisible) {
+                                captureMagnifierFrame()
+                                delay(66L.milliseconds)
+                            }
+                        }
+                    }
+
+                    InputMagnifier(
+                        inputEnabled = vmViewModel.textInputMode == TextInputMode.ENABLE,
+                        state = vmViewModel.inputMagnifierState,
+                        frame = { magnifierFrame },
+                        frameVersion = { magnifierFrameVersion },
+                        floatingContent = {
+                            MagnifierFloatingControls(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(all = 4.dp),
+                                onClose = { vmViewModel.inputMagnifierState.close() }
+                            )
+                        }
+                    )
 
 
 
@@ -1335,6 +1465,7 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
         if (screenSize.width <= 0 || screenSize.height <= 0) return
 
+        if (usesVulkan && screenSize.width < screenSize.height && vmViewModel.screenSize != screenSize) return
         pendingRefreshSize = screenSize
 
         refreshSizeJob?.cancel()
@@ -1383,11 +1514,18 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
         }
 
+        // Reapplying setFixedSize from surfaceChanged can trigger another resize.
+        if (usesVulkan && lastWindowSize == newSize && surfaceBufferSize.value == newSize) return newSize
         lastWindowSize = newSize
 
 
 
-        applySizeToSurface?.invoke(newSize.width, newSize.height)
+        val surfaceView = gameSurfaceView as? SurfaceView
+        if (usesVulkan && surfaceView != null) {
+            surfaceView.holder.setFixedSize(newSize.width, newSize.height)
+        } else {
+            applySizeToSurface?.invoke(newSize.width, newSize.height)
+        }
 
         ZLBridgeStates.onWindowChange()
 
@@ -1416,6 +1554,11 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
 
     override fun onDestroy() {
+        com.movtery.zalithlauncher.social.DiscordRpcManager.setInLauncher(this)
+        magnifierHandler.removeCallbacksAndMessages(null)
+        magnifierBitmap?.recycle()
+        magnifierBitmap = null
+        magnifierFrame = null
         stopAllService()
         zl1Controller?.onDestroy()
         zl1Controller = null
@@ -1445,6 +1588,13 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
     }
 
 
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN && SdlBridge.sdlEnabled) {
+            org.libsdl.app.SDLActivity.onGameTouch(event.rawX, event.rawY)
+        }
+        return super.dispatchTouchEvent(event)
+    }
 
     @SuppressLint("RestrictedApi")
 
@@ -1731,12 +1881,13 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
 
     override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
-
+        captureMagnifierFrame()
     }
 
 
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        surfaceBufferSize.value = IntSize(width, height)
 
         if (withHandler { mIsSurfaceDestroyed }) return
 
@@ -1789,6 +1940,19 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
             }
 
+            // Vulkan chooses its swapchain extent at startup. Let Android
+            // acknowledge the requested buffer before starting the JVM, but never
+            // block forever if the surface is destroyed during launch/rotation.
+            if (usesVulkan) {
+                kotlinx.coroutines.withTimeoutOrNull(2000L) {
+                    surfaceBufferSize.first { it == currentSize || !surface.isValid }
+                }
+                if (!surface.isValid) {
+                    vmViewModel.isRunning = false
+                    return@launch
+                }
+            }
+
             withHandler {
 
                 execute(
@@ -1810,6 +1974,8 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        surfaceBufferSize.value = IntSize.Zero
+        lastWindowSize = null
 
         val nativeSurface = holder.surface
 
@@ -1865,11 +2031,16 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
             LaunchedEffect(screenSize, changed) {
                 val isGamePortrait = withHandler { type } == HandlerType.GAME && screenSize.width < screenSize.height
-                if (!isGamePortrait) {
-                    vmViewModel.screenSize = screenSize
-                    vmViewModel.screenSizeBridge.provideData(screenSize)
+                if (screenSize.width <= 0 || screenSize.height <= 0) return@LaunchedEffect
+                if (isGamePortrait) {
+                    if (!usesVulkan) return@LaunchedEffect
+                    // A rotation cancels this effect. In persistent portrait windows,
+                    // fit a landscape buffer instead of waiting forever for rotation.
+                    delay(500L)
                 }
-                if (changed && !isGamePortrait) {
+                vmViewModel.screenSize = screenSize
+                vmViewModel.screenSizeBridge.provideData(screenSize)
+                if (changed || (usesVulkan && vmViewModel.isRunning)) {
                     requestRefreshWindowSize(screenSize = screenSize)
                     vmViewModel.onConfigurationChanged(false)
                 }
@@ -1881,15 +2052,19 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
             val letterboxed = withHandler { type } == HandlerType.GAME &&
 
-                    AllSettings.resolutionRule.state == ResolutionRule.CUSTOM
+                    needsGameLetterbox(screenSize)
 
             val renderSize = rememberGameRenderSize(screenSize)
 
-            val displaySize = if (letterboxed) computeGameDisplayLayout(screenSize, renderSize).displaySize else screenSize
+            val displaySize = if (letterboxed && screenSize.width > 0 && screenSize.height > 0) computeGameDisplayLayout(screenSize, renderSize).displaySize else screenSize
 
 
 
-            val startedWithZl1 = androidx.compose.runtime.remember { isZl1GameMode }
+            val startedWithZl1 = androidx.compose.runtime.remember {
+                isZl1GameMode.also { zl1Active ->
+                    (vmViewModel.session.handler as? GameHandler)?.isZl1HostActive = zl1Active
+                }
+            }
 
             AndroidView(
 
@@ -1940,7 +2115,7 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                             r.getRendererId().contains("mobileglues")
                     }.getOrDefault(false)
 
-                    val shouldUseSurfaceView = AllSettings.useSurfaceView.getValue() || isLtw || isMobileGlues
+                    val shouldUseSurfaceView = usesVulkan || AllSettings.useSurfaceView.getValue() || isLtw || isMobileGlues
 
                     val insetsListener = View.OnApplyWindowInsetsListener { v, insets ->
 
@@ -2197,5 +2372,88 @@ private fun startGameService(context: Context) {
 
     }
 
+}
+
+@Composable
+private fun MagnifierFloatingControls(
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Surface(
+            color = Color.Black.copy(alpha = 0.55f),
+            contentColor = Color.White,
+            shape = MaterialTheme.shapes.small
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    IconButton(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .focusProperties { canFocus = false },
+                        onClick = { menuExpanded = true }
+                    ) {
+                        Icon(
+                            modifier = Modifier.size(18.dp),
+                            painter = painterResource(R.drawable.ic_more_vert),
+                            contentDescription = stringResource(R.string.generic_more)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        shape = MaterialTheme.shapes.large,
+                        properties = PopupProperties(focusable = false)
+                    ) {
+                        DropdownMenuItem(
+                            modifier = Modifier.focusProperties { canFocus = false },
+                            text = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.game_menu_option_ime_magnifier_auto_show)
+                                    )
+                                    Checkbox(
+                                        modifier = Modifier.focusProperties { canFocus = false },
+                                        checked = AllSettings.imeMagnifierAutoShow.state,
+                                        onCheckedChange = {
+                                            AllSettings.imeMagnifierAutoShow.save(
+                                                !AllSettings.imeMagnifierAutoShow.state
+                                            )
+                                        }
+                                    )
+                                }
+                            },
+                            onClick = {
+                                AllSettings.imeMagnifierAutoShow.save(
+                                    !AllSettings.imeMagnifierAutoShow.state
+                                )
+                            }
+                        )
+                    }
+                }
+                IconButton(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .focusProperties { canFocus = false },
+                    onClick = onClose
+                ) {
+                    Icon(
+                        modifier = Modifier.size(18.dp),
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = stringResource(R.string.generic_close)
+                    )
+                }
+            }
+        }
+    }
 }
 

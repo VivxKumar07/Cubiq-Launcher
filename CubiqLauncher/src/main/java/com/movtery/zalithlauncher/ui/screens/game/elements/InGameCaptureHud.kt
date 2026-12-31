@@ -70,6 +70,12 @@ import kotlinx.coroutines.delay
 import org.lwjgl.glfw.CallbackBridge
 import kotlin.math.roundToInt
 
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is android.content.ContextWrapper -> baseContext?.findHostActivity()
+    else -> null
+}
+
 /**
  * Modern floating HUD for instantaneous Screenshot & Screen Recording.
  * Directly accessible without nested expandable popups, with live recording timer and stop control.
@@ -80,7 +86,7 @@ fun InGameCaptureHud(
     alpha: Float = 0.85f
 ) {
     val context = LocalContext.current
-    val activity = context as? Activity
+    val activity = remember(context) { context.findHostActivity() }
     val currentCtrl = AllSettings.controlLayout.getValue()
     val isPocket = currentCtrl.contains("pocket", ignoreCase = true)
     val isZl1 = currentCtrl.contains("zalith_1", ignoreCase = true) ||
@@ -166,6 +172,15 @@ fun InGameCaptureHud(
                     "Recording saved to Movies/Cubiq!",
                     Toast.LENGTH_SHORT
                 ).show()
+            } else {
+                val err = CubiqScreenRecorder.lastError
+                if (!err.isNullOrBlank()) {
+                    Toast.makeText(
+                        context,
+                        "Recording failed: $err",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
         val fpsVal = AllSettings.recordFps.state
@@ -178,7 +193,12 @@ fun InGameCaptureHud(
                     bitrate = bitVal
                 )
                 if (!started) {
-                    Toast.makeText(context, "Game-only capture unavailable; switching to screen capture", Toast.LENGTH_SHORT).show()
+                    val reason = CubiqScreenRecorder.lastError
+                    Toast.makeText(
+                        context,
+                        if (!reason.isNullOrBlank()) "1-click capture unavailable ($reason); requesting screen capture" else "Game-only capture unavailable; switching to screen capture",
+                        Toast.LENGTH_SHORT
+                    ).show()
                     if (CubiqScreenRecorder.hasCachedPermission()) {
                         val screenStarted = CubiqScreenRecorder.startRecordingWithCache(
                             context = context,

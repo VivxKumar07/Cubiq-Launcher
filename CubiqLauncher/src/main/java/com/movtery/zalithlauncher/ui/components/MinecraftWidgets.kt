@@ -340,6 +340,7 @@ fun MinecraftButton(
                 fontFamily = MinecraftFontFamily,
                 letterSpacing = 0.5.sp,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 style = TextStyle(
                     shadow = Shadow(

@@ -39,6 +39,7 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
     }
 
     private boolean mIsDoingInternalChanges = false;
+    private String mReplacedBefore = "";
     private CharacterSenderStrategy mCharacterSender;
 
     /**
@@ -68,11 +69,13 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
      */
     public void switchKeyboardState() {
         if (SdlBridge.getSdlEnabled() && SdlBridge.isSdlRenderActive()) {
-            if (hasFocus()) {
+            // Do not focus this EditText when SDL owns text input; a focused hidden
+            // EditText makes Android re-open the IME on resume or window focus changes.
+            if (SDLActivity.isSDLTextInputActive() || hasFocus()) {
                 SDLActivity.disableSDLEditKeyboard();
                 disable();
             } else {
-                enable();
+                disable();
                 SDLActivity.enableSDLEditKeyboard();
             }
             return;
@@ -114,6 +117,7 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
     /** Regain ability to exist, take focus and have some text being input */
     public void enable() {
         setEnabled(true);
+        setFocusableInTouchMode(true);
         setFocusable(true);
         setVisibility(VISIBLE);
         requestFocus();
@@ -124,6 +128,8 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
         clear();
         setVisibility(GONE);
         clearFocus();
+        setFocusable(false);
+        setFocusableInTouchMode(false);
         setEnabled(false);
     }
 
@@ -142,6 +148,9 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
 
     /** This function deals with anything that has to be executed when the constructor is called */
     private void setup() {
+        setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                | android.text.InputType.TYPE_TEXT_VARIATION_FILTER);
         addTextChangedListener(new InputTextWatcher());
         setOnEditorActionListener((textView, i, keyEvent) -> {
             sendEnter();
@@ -155,21 +164,33 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
 
     private class InputTextWatcher implements android.text.TextWatcher {
         @Override
-        public void beforeTextChanged(CharSequence charSequence, int i, int i1, int i2) {
+        public void beforeTextChanged(CharSequence charSequence, int start, int count, int after) {
+            if (mIsDoingInternalChanges || charSequence == null) {
+                mReplacedBefore = "";
+                return;
+            }
+            int safeStart = Math.max(0, Math.min(start, charSequence.length()));
+            int safeEnd = Math.max(safeStart, Math.min(safeStart + count, charSequence.length()));
+            mReplacedBefore = charSequence.subSequence(safeStart, safeEnd).toString();
         }
 
         @Override
         public void onTextChanged(CharSequence text, int start, int lengthBefore, int lengthAfter) {
             if (mIsDoingInternalChanges) return;
             if (mCharacterSender != null) {
-                for (int i = 0; i < lengthBefore; ++i) {
+                int safeEnd = Math.min(text.length(), start + lengthAfter);
+                int safeStart = Math.min(start, safeEnd);
+                CharSequence afterSlice = text.subSequence(safeStart, safeEnd);
+                com.movtery.zalithlauncher.ui.control.input.TextDiff diff =
+                        com.movtery.zalithlauncher.ui.control.input.TextDiff.compute(mReplacedBefore, afterSlice);
+                for (int i = 0; i < diff.backspaces; ++i) {
                     mCharacterSender.sendBackspace();
                 }
-                for (int i = start, count = 0; count < lengthAfter; ++i) {
-                    mCharacterSender.sendChar(text.charAt(i));
-                    ++count;
+                for (int i = 0; i < diff.textToSend.length(); ++i) {
+                    mCharacterSender.sendChar(diff.textToSend.charAt(i));
                 }
             }
+            mReplacedBefore = "";
         }
 
         @Override

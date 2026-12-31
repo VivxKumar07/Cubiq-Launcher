@@ -71,40 +71,9 @@ open class CubiqScreenRecordService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        try {
-            val notification = buildNotification()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
-            Log.i(TAG, "Service started in foreground successfully via onCreate")
-        } catch (t: Throwable) {
-            Log.e(TAG, "Failed to startForeground in onCreate: ${t.message}", t)
-        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Guarantee foreground state regardless of intent or Android version
-        try {
-            val notification = buildNotification()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                )
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
-        } catch (t: Throwable) {
-            Log.w(TAG, "startForeground in onStartCommand: ${t.message}")
-        }
-
         val action = intent?.action ?: run {
             Log.w(TAG, "onStartCommand received null intent or action")
             stopRecordingSession()
@@ -120,7 +89,15 @@ open class CubiqScreenRecordService : Service() {
             }
             ACTION_RELEASE -> {
                 stopRecordingSession()
-                stopForeground(true)
+                runCatching { mediaProjection?.stop() }
+                mediaProjection = null
+                CubiqScreenRecorder.isProjectionActive = false
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                } else {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                }
                 stopSelf()
             }
         }
@@ -141,7 +118,8 @@ open class CubiqScreenRecordService : Service() {
             manager.createNotificationChannel(channel)
         }
 
-        val stopIntent = Intent(this, CubiqScreenRecordService::class.java).apply {
+        // Target the concrete subclass so :game and :horizon notifications stop their own process.
+        val stopIntent = Intent(this, this::class.java).apply {
             this.action = ACTION_STOP
         }
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -403,14 +381,19 @@ open class CubiqScreenRecordService : Service() {
         }
         currentTempFile = null
 
+        // Remove foreground notification and release MediaProjection cleanly so Android 14+
+        // never throws SecurityException on subsequent recordings.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching { stopForeground(true) }
+        }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        val readyNotification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Cubiq Screen Recorder")
-            .setContentText("Recorder is ready")
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setOngoing(false)
-            .build()
-        nm?.notify(NOTIFICATION_ID, readyNotification)
+        nm?.cancel(NOTIFICATION_ID)
+        runCatching { mediaProjection?.stop() }
+        mediaProjection = null
+        CubiqScreenRecorder.isProjectionActive = false
 
         val finalFile = savedFile
         mainHandler.post {
@@ -424,6 +407,7 @@ open class CubiqScreenRecordService : Service() {
                 Toast.makeText(this, "🎥 Recording stopped", Toast.LENGTH_SHORT).show()
             }
             CubiqScreenRecorder.notifyRecordingFinished(finalFile)
+            stopSelf()
         }
     }
 

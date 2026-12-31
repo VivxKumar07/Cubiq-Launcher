@@ -99,7 +99,7 @@ class GameLauncher(
     }
 
     override fun exit() {
-        offlineServer.stop()
+        offlineServer.stop(exitingProcess = true)
     }
 
     override suspend fun launch(screenSize: IntSize): Int {
@@ -186,6 +186,9 @@ class GameLauncher(
 
     override fun initEnv(screenSize: IntSize): MutableMap<String, String> {
         val envMap = super.initEnv(screenSize)
+        if (version.getGraphicsApi() == com.movtery.zalithlauncher.game.version.installed.GraphicsApi.VULKAN) {
+            envMap["SDL_ORIENTATIONS"] = "LandscapeLeft LandscapeRight"
+        }
 
         envMap["DRIVER_PATH"] = DriverPluginManager.getDriver(version.getDriver()).path
 
@@ -228,6 +231,12 @@ class GameLauncher(
 
     override fun progressFinalUserArgs(args: MutableList<String>, ramAllocation: Int) {
         super.progressFinalUserArgs(args, version.getRamAllocation(activity))
+        val info = version.getVersionInfo()
+        if (info?.loaderInfo?.loader == ModLoader.FABRIC &&
+            ResolutionCompatibility.apply(version.getGameDir(), info.minecraftVersion, args)
+        ) {
+            appendInfo("Skipping Polypheides Resolution Scaler for this launch due to the BetterResolution depth texture conflict. Override with -Dcubiq.allowStackedScalers=true")
+        }
         if (Renderers.isCurrentRendererValid()) {
             val renderer = Renderers.getCurrentRenderer()
             val rendererLib = getRendererLibrary()
@@ -283,10 +292,26 @@ class GameLauncher(
                     false
                 }
                 if (!success) {
-                    throw IllegalStateException("Unable to download Java Runtime ($javaRuntime). Please check your internet connection and try again.")
+                    val desiredMajor = internalJre?.majorVersion
+                        ?: javaRuntime.filter { it.isDigit() }.toIntOrNull()
+                        ?: 17
+                    val fallbackName = RuntimesManager.getRuntimes()
+                        .filter { it.name != javaRuntime && it.versionString != null && it.arch != null && RuntimesManager.isRuntimeValid(File(PathManager.DIR_MULTIRT, it.name)) }
+                        .sortedBy { if (it.javaVersion >= desiredMajor) it.javaVersion - desiredMajor else 1000 + (desiredMajor - it.javaVersion) }
+                        .firstOrNull()?.name
+                    if (fallbackName != null) {
+                        Logger.warning(TAG, "Runtime $javaRuntime unavailable; falling back to installed runtime $fallbackName")
+                        appendInfo("Java Runtime fallback: $javaRuntime -> $fallbackName")
+                        runtime = RuntimesManager.forceReload(fallbackName)
+                    } else {
+                        throw IllegalStateException("Unable to download Java Runtime ($javaRuntime). Please check your internet connection and try again.")
+                    }
+                } else {
+                    runtime = RuntimesManager.forceReload(javaRuntime)
                 }
+            } else {
+                runtime = RuntimesManager.forceReload(javaRuntime)
             }
-            runtime = RuntimesManager.forceReload(javaRuntime)
         }
 
         val gameDirPath = version.getGameDir()
@@ -361,6 +386,12 @@ class GameLauncher(
         appendInfo("Game Path: ${version.getGameDir().absolutePath} (Isolation: ${version.isIsolation()})")
         appendInfo("Custom Java arguments: $javaArguments")
         appendInfo("Java Runtime: $javaRuntime")
+        runCatching {
+            val totalMb = com.movtery.zalithlauncher.utils.platform.getTotalMemory(activity) / (1024L * 1024L)
+            val freeMb = com.movtery.zalithlauncher.utils.platform.getFreeMemory(activity) / (1024L * 1024L)
+            val allocMb = version.getRamAllocation(activity)
+            appendInfo("Memory: Device ${totalMb}MB total (${freeMb}MB free), Allocated to Minecraft: ${allocMb}MB")
+        }
         appendInfo("Account: ${usingAccount.username} (${usingAccount.accountType})")
     }
 
@@ -455,12 +486,8 @@ private fun setRendererEnv(envMap: MutableMap<String, String>) {
         envMap["LIBGL_NOERROR"] = "1"
         envMap["LIBGL_NOINTOVLHACK"] = "1"
         envMap["LIBGL_NORMALIZE"] = "1"
-        envMap["LIBGL_USEVBO"] = "1"
-        envMap["LIBGL_BATCH"] = "1"
-        envMap["LIBGL_DEFAULT_VAO"] = "1"
         envMap["LIBGL_NOTEXRECT"] = "1"
         envMap["LIBGL_NOBANNER"] = "1"
-        envMap["LIBGL_STREAM_MERGE"] = "1"
     }
 
     envMap += renderer.getRendererEnv().value

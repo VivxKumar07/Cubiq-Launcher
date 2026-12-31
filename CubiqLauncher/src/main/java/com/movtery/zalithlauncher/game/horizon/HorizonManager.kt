@@ -19,10 +19,79 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 
+data class CubiqEditionRelease(
+    val id: String,
+    val vanillaVersion: String,
+    val displayName: String,
+    val subtitle: String,
+    val badge: String,
+    val engineSoUrl: String? = null,
+    val pinnedClientSha1: String? = null,
+    val bundledEngineSupported: Boolean = false,
+)
+
 object HorizonManager {
     const val VANILLA_VERSION = "26.3"
     const val PINNED_CLIENT_SHA1 = "e877b6a07acd633fb3bb475002175cec036e7b87"
     const val VERSION_MANIFEST_URL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
+
+    private const val PREFS_NAME = "cubiq_horizon_prefs"
+    private const val KEY_SELECTED_EDITION = "selected_edition_id"
+
+    /**
+     * Registry of supported Cubiq Edition (Horizon Rust rewrite) releases.
+     * Each edition keeps an isolated directory under `.local/horizon-client/<id>` and
+     * an isolated native library under `app_data/lib/<id>/libhorizon_android.so`.
+     */
+    val availableEditions: List<CubiqEditionRelease> = listOf(
+        CubiqEditionRelease(
+            id = "26.3",
+            vanillaVersion = "26.3",
+            displayName = "Minecraft Cubiq Edition (26.3)",
+            subtitle = "Horizon Rust Rewrite · Legacy 26.3",
+            badge = "STABLE",
+            engineSoUrl = null,
+            pinnedClientSha1 = PINNED_CLIENT_SHA1,
+            bundledEngineSupported = true,
+        ),
+        CubiqEditionRelease(
+            id = "26.4",
+            vanillaVersion = "26.4",
+            displayName = "Minecraft Cubiq Edition (26.4)",
+            subtitle = "Horizon Rust Rewrite · Latest 26.4.1",
+            badge = "LATEST",
+            engineSoUrl = null, // Set to hosted arm64 libhorizon_android.so URL when 26.4 Android build is published
+            pinnedClientSha1 = null,
+            bundledEngineSupported = false,
+        ),
+    )
+
+    private val _selectedEditionId = MutableStateFlow(VANILLA_VERSION)
+    val selectedEditionId = _selectedEditionId.asStateFlow()
+
+    private val _activeSetupVersion = MutableStateFlow<String?>(null)
+    val activeSetupVersion = _activeSetupVersion.asStateFlow()
+
+    fun getRelease(versionId: String?): CubiqEditionRelease =
+        availableEditions.find { it.id == versionId } ?: availableEditions.first()
+
+    fun getSelectedEditionId(context: Context): String {
+        val saved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_SELECTED_EDITION, VANILLA_VERSION)
+            .orEmpty()
+        val resolved = availableEditions.find { it.id == saved }?.id ?: VANILLA_VERSION
+        if (_selectedEditionId.value != resolved) _selectedEditionId.value = resolved
+        return resolved
+    }
+
+    fun setSelectedEditionId(context: Context, versionId: String) {
+        val resolved = getRelease(versionId).id
+        _selectedEditionId.value = resolved
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SELECTED_EDITION, resolved)
+            .apply()
+    }
 
     private val WORLDGEN_TABLES = listOf(
         "noises" to "worldgen/noise",
@@ -75,8 +144,39 @@ object HorizonManager {
 
     private var setupJob: Job? = null
 
-    fun getHorizonClientDir(context: Context): File {
-        return File(context.filesDir, ".local/horizon-client/$VANILLA_VERSION")
+    fun getHorizonClientDir(context: Context, versionId: String = getSelectedEditionId(context)): File {
+        return File(context.filesDir, ".local/horizon-client/$versionId")
+    }
+
+    fun getEngineSoFile(context: Context, versionId: String): File {
+        return File(context.filesDir, "app_data/lib/$versionId/libhorizon_android.so")
+    }
+
+    fun hasEngineBinary(context: Context, versionId: String): Boolean {
+        val isolated = getEngineSoFile(context, versionId)
+        if (isolated.isFile && isolated.length() > 1_000_000L) return true
+        val rel = getRelease(versionId)
+        if (rel.bundledEngineSupported) {
+            val sysSo = File(context.applicationInfo.nativeLibraryDir, "libhorizon_android.so")
+            if (sysSo.isFile && sysSo.length() > 1_000_000L) return true
+            val legacySo = File(context.filesDir, "app_data/lib/libhorizon_android.so")
+            if (legacySo.isFile && legacySo.length() > 1_000_000L) return true
+        }
+        return false
+    }
+
+    fun isEngineDownloadableOrLocal(context: Context, versionId: String): Boolean {
+        return hasEngineBinary(context, versionId) || !getRelease(versionId).engineSoUrl.isNullOrBlank()
+    }
+
+    fun deleteInstallation(context: Context, versionId: String): Boolean {
+        return runCatching {
+            val dir = getHorizonClientDir(context, versionId)
+            if (dir.exists()) dir.deleteRecursively()
+            val soFile = getEngineSoFile(context, versionId)
+            if (soFile.exists()) soFile.delete()
+            true
+        }.getOrDefault(false)
     }
 
     private val MIGRATION_MARKER_V122 = ".cubiq_gfx_v122"
@@ -127,8 +227,8 @@ object HorizonManager {
         }
     }
 
-    fun isInstalled(context: Context): Boolean {
-        val root = getHorizonClientDir(context)
+    fun isInstalled(context: Context, versionId: String = getSelectedEditionId(context)): Boolean {
+        val root = getHorizonClientDir(context, versionId)
         val hasResources = File(root, "horizon-resources.json").isFile
         val hasManifest = File(root, "android-downloads-v2.json").isFile
         val hasTextures = File(root, "assets/minecraft/textures").isDirectory
@@ -165,11 +265,13 @@ object HorizonManager {
         _installState.value = InstallState.Idle
     }
 
-    fun findLocalClientJar(context: Context): File? {
+    fun findLocalClientJar(context: Context, versionId: String = getSelectedEditionId(context)): File? {
         val candidates = mutableListOf<File>()
 
-        candidates.add(File(getHorizonClientDir(context), "client.jar"))
-        candidates.add(File(context.filesDir, "client.jar"))
+        candidates.add(File(getHorizonClientDir(context, versionId), "client.jar"))
+        if (versionId == VANILLA_VERSION) {
+            candidates.add(File(context.filesDir, "client.jar"))
+        }
 
         val searchDirs = mutableListOf<File>()
         searchDirs.add(File(context.getExternalFilesDir(null), ".minecraft/versions"))
@@ -178,11 +280,11 @@ object HorizonManager {
 
         for (versionsDir in searchDirs) {
             if (versionsDir.exists() && versionsDir.isDirectory) {
-                candidates.add(File(versionsDir, "$VANILLA_VERSION/$VANILLA_VERSION.jar"))
-                candidates.add(File(versionsDir, "$VANILLA_VERSION/client.jar"))
+                candidates.add(File(versionsDir, "$versionId/$versionId.jar"))
+                candidates.add(File(versionsDir, "$versionId/client.jar"))
 
                 versionsDir.listFiles()?.forEach { dir ->
-                    if (dir.isDirectory) {
+                    if (dir.isDirectory && (dir.name == versionId || dir.name.startsWith("$versionId."))) {
                         dir.listFiles()?.forEach { file ->
                             if (file.isFile && file.name.endsWith(".jar") && file.length() > 5_000_000L) {
                                 candidates.add(file)
@@ -345,51 +447,56 @@ object HorizonManager {
         }
     }
 
-    fun recheckFiles(context: Context) {
-        setupHorizon(context)
+    fun recheckFiles(context: Context, versionId: String = getSelectedEditionId(context)) {
+        setupHorizon(context, versionId)
     }
 
-    fun setupHorizon(context: Context) {
+    fun setupHorizon(context: Context, versionId: String = getSelectedEditionId(context)) {
         if (setupJob?.isActive == true) return
+        val release = getRelease(versionId)
+        setSelectedEditionId(context, release.id)
+        _activeSetupVersion.value = release.id
 
         setupJob = CoroutineScope(Dispatchers.IO).launch {
             try {
                 _installState.value = InstallState.Preparing
                 prepareEngineData(context)
 
-                // 1. Ensure Rust Engine Native Binary (libhorizon_android.so) is downloaded on-demand
+                // 1. Ensure Rust Engine Native Binary (libhorizon_android.so) exists for this edition
                 val nativeLibDir = File(context.filesDir, "app_data/lib")
                 nativeLibDir.mkdirs()
-                val horizonSoFile = File(nativeLibDir, "libhorizon_android.so")
+                val isolatedSoFile = getEngineSoFile(context, release.id)
+                isolatedSoFile.parentFile?.mkdirs()
 
-                if (!horizonSoFile.exists() || horizonSoFile.length() < 1_000_000L) {
+                if (!isolatedSoFile.exists() || isolatedSoFile.length() < 1_000_000L) {
                     val sysSo = File(context.applicationInfo.nativeLibraryDir, "libhorizon_android.so")
-                    if (sysSo.exists() && sysSo.length() > 1_000_000L) {
-                        sysSo.copyTo(horizonSoFile, overwrite = true)
-                        Logger.info("HorizonManager", "Copied libhorizon_android.so from nativeLibraryDir (${sysSo.length()} bytes)")
-                    } else {
+                    val legacySo = File(nativeLibDir, "libhorizon_android.so")
+                    if (release.bundledEngineSupported && sysSo.exists() && sysSo.length() > 1_000_000L) {
+                        sysSo.copyTo(isolatedSoFile, overwrite = true)
+                        Logger.info("HorizonManager", "Copied bundled libhorizon_android.so for ${release.id} (${sysSo.length()} bytes)")
+                    } else if (release.bundledEngineSupported && legacySo.exists() && legacySo.length() > 1_000_000L) {
+                        legacySo.copyTo(isolatedSoFile, overwrite = true)
+                    } else if (!release.engineSoUrl.isNullOrBlank()) {
                         _installState.value = InstallState.Downloading(
                             currentBytes = 0,
                             totalBytes = 35_000_000L,
-                            currentItem = "Downloading Cubiq Edition Engine (Rust)...",
+                            currentItem = "Downloading ${release.displayName} Engine...",
                             percent = 0.05f
                         )
-
-                        val engineUrl = "https://raw.githubusercontent.com/GoyDevv/Horizon-Android/main/libhorizon_android_arm64.so"
-                        val tempSo = File(nativeLibDir, "libhorizon_android.so.tmp")
+                        val tempSo = File(isolatedSoFile.parentFile, "libhorizon_android.so.tmp")
                         runCatching {
                             var dlBytes = 0L
-                            downloadFileWithProgress(engineUrl, tempSo) { chunk ->
+                            downloadFileWithProgress(release.engineSoUrl, tempSo) { chunk ->
                                 dlBytes += chunk
                                 _installState.value = InstallState.Downloading(
                                     currentBytes = dlBytes,
                                     totalBytes = 35_000_000L,
-                                    currentItem = "Cubiq Edition Engine (Rust)",
+                                    currentItem = "${release.displayName} Engine",
                                     percent = (dlBytes.toFloat() / 35_000_000f).coerceIn(0f, 1f)
                                 )
                             }
                             if (tempSo.exists() && tempSo.length() > 1_000_000L) {
-                                tempSo.renameTo(horizonSoFile)
+                                tempSo.renameTo(isolatedSoFile)
                             }
                         }.onFailure {
                             tempSo.delete()
@@ -397,22 +504,22 @@ object HorizonManager {
                     }
                 }
 
-                val targetDir = getHorizonClientDir(context)
-                val stage = File(context.filesDir, ".local/horizon-client/stage-$VANILLA_VERSION")
+                val targetDir = getHorizonClientDir(context, release.id)
+                val stage = File(context.filesDir, ".local/horizon-client/stage-${release.id}")
                 if (stage.exists()) stage.deleteRecursively()
                 stage.mkdirs()
 
-                // Check if local client jar already exists
-                val localJar = findLocalClientJar(context)
+                // Check if local client jar already exists for this edition
+                val localJar = findLocalClientJar(context, release.id)
                 val clientJar = if (localJar != null && localJar.exists()) {
-                    Logger.info("HorizonManager", "Found local client jar at ${localJar.absolutePath}, skipping download")
+                    Logger.info("HorizonManager", "Found local client jar for ${release.id} at ${localJar.absolutePath}, skipping download")
                     localJar
                 } else {
-                    // Download official Minecraft 26.3 client jar
+                    // Download official Minecraft client jar for this edition
                     _installState.value = InstallState.Downloading(
                         currentBytes = 0,
                         totalBytes = 35_000_000L,
-                        currentItem = "Resolving Minecraft $VANILLA_VERSION...",
+                        currentItem = "Resolving Minecraft ${release.vanillaVersion}...",
                         percent = 0.05f
                     )
 
@@ -421,9 +528,10 @@ object HorizonManager {
                     var versionMetaUrl: String? = null
                     for (i in 0 until versions.length()) {
                         val v = versions.getJSONObject(i)
-                        if (v.getString("id") == VANILLA_VERSION) {
+                        val id = v.getString("id")
+                        if (id == release.vanillaVersion || id.startsWith("${release.vanillaVersion}.")) {
                             versionMetaUrl = v.getString("url")
-                            break
+                            if (id == release.vanillaVersion) break
                         }
                     }
                     if (versionMetaUrl == null) {
@@ -436,7 +544,7 @@ object HorizonManager {
                         }
                     }
                     if (versionMetaUrl == null) {
-                        throw IllegalStateException("Failed to resolve official Minecraft 26.3 metadata URL")
+                        throw IllegalStateException("Failed to resolve official Minecraft ${release.vanillaVersion} metadata URL")
                     }
 
                     val versionMetaJson = JSONObject(fetchString(versionMetaUrl))
@@ -455,7 +563,7 @@ object HorizonManager {
                         _installState.value = InstallState.Downloading(
                             currentBytes = safeBytes,
                             totalBytes = clientSize,
-                            currentItem = "Minecraft $VANILLA_VERSION client.jar",
+                            currentItem = "Minecraft ${release.vanillaVersion} client.jar",
                             percent = pct
                         )
                     }
@@ -463,7 +571,7 @@ object HorizonManager {
                 }
 
                 // Configuring / Preparing resources
-                _installState.value = InstallState.Configuring("Extracting textures and models...", 0.05f)
+                _installState.value = InstallState.Configuring("Extracting textures and models (${release.id})...", 0.05f)
                 prepareResourcesFromJar(context, clientJar, stage) { step, pct ->
                     _installState.value = InstallState.Configuring(
                         currentStep = step,
@@ -476,12 +584,14 @@ object HorizonManager {
                 if (targetDir.exists()) targetDir.deleteRecursively()
                 stage.renameTo(targetDir)
 
-                Logger.info("HorizonManager", "Setup completed successfully at ${targetDir.absolutePath}")
+                Logger.info("HorizonManager", "Setup for ${release.id} completed at ${targetDir.absolutePath}")
                 _installState.value = InstallState.Success
 
             } catch (e: Exception) {
-                Logger.error("HorizonManager", "Setup failed: ${e.message}", e)
+                Logger.error("HorizonManager", "Setup failed for ${release.id}: ${e.message}", e)
                 _installState.value = InstallState.Failed(e.message ?: "Unknown setup error")
+            } finally {
+                _activeSetupVersion.value = null
             }
         }
     }
@@ -889,8 +999,10 @@ discordPresence:true
     private val _launchInProgress = MutableStateFlow(false)
     val launchInProgress = _launchInProgress.asStateFlow()
 
-    fun launchHorizon(context: Context) {
+    fun launchHorizon(context: Context, versionId: String = getSelectedEditionId(context)) {
         if (launchingHorizon) return
+        val release = getRelease(versionId)
+        setSelectedEditionId(context, release.id)
         val appContext = context.applicationContext
         val isMainThread = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
         if (isMainThread) {
@@ -898,9 +1010,9 @@ discordPresence:true
             _launchInProgress.value = true
             CoroutineScope(Dispatchers.IO).launch {
                 try {
-                    prepareLaunchFilesSync(appContext)
+                    prepareLaunchFilesSync(appContext, release.id)
                     kotlinx.coroutines.withContext(Dispatchers.Main) {
-                        startHorizonActivity(appContext)
+                        startHorizonActivity(appContext, release.id)
                     }
                 } finally {
                     launchingHorizon = false
@@ -911,8 +1023,8 @@ discordPresence:true
             launchingHorizon = true
             _launchInProgress.value = true
             try {
-                prepareLaunchFilesSync(appContext)
-                startHorizonActivity(appContext)
+                prepareLaunchFilesSync(appContext, release.id)
+                startHorizonActivity(appContext, release.id)
             } finally {
                 launchingHorizon = false
                 _launchInProgress.value = false
@@ -920,20 +1032,33 @@ discordPresence:true
         }
     }
 
-    private fun prepareLaunchFilesSync(context: Context) {
+    private fun prepareLaunchFilesSync(context: Context, versionId: String = getSelectedEditionId(context)) {
         prepareEngineData(context)
 
-        val targetDir = getHorizonClientDir(context)
+        val targetDir = getHorizonClientDir(context, versionId)
         if (targetDir.exists()) {
             unpackEngineData(context, targetDir)
         }
         // If not completely installed, but local jar is available, auto-prepare immediately!
-        if (!isInstalled(context)) {
-            val localJar = findLocalClientJar(context)
+        if (!isInstalled(context, versionId)) {
+            val localJar = findLocalClientJar(context, versionId)
             if (localJar != null) {
-                Logger.info("HorizonManager", "Auto-preparing Horizon resources from ${localJar.absolutePath}")
+                Logger.info("HorizonManager", "Auto-preparing Horizon $versionId resources from ${localJar.absolutePath}")
                 prepareResourcesFromJar(context, localJar, targetDir) { step, _ ->
-                    Logger.info("HorizonManager", "Preparation: $step")
+                    Logger.info("HorizonManager", "Preparation ($versionId): $step")
+                }
+            }
+        }
+
+        // NativeActivity and JNI must resolve the same library and share one input queue.
+        val bundledSo = File(context.applicationInfo.nativeLibraryDir, "libhorizon_android.so")
+        if (!getRelease(versionId).bundledEngineSupported || !bundledSo.isFile) runCatching {
+            val isolatedSo = getEngineSoFile(context, versionId)
+            if (isolatedSo.isFile && isolatedSo.length() > 1_000_000L) {
+                val activeSo = File(context.filesDir, "app_data/lib/libhorizon_android.so")
+                activeSo.parentFile?.mkdirs()
+                if (!activeSo.exists() || activeSo.length() != isolatedSo.length()) {
+                    isolatedSo.copyTo(activeSo, overwrite = true)
                 }
             }
         }
@@ -972,7 +1097,10 @@ discordPresence:true
             }
             json.put("name", playerName)
             if (!json.has("profile")) json.put("profile", 0)
-            if (!json.has("renderer")) json.put("renderer", "vulkan")
+            if (!json.has("renderer")) {
+                val configuredApi = readConfiguredGraphicsApi(context)
+                json.put("renderer", if (configuredApi == "vulkan") "vulkan" else "open-gl")
+            }
             if (!json.has("orientation")) json.put("orientation", "landscape")
             if (!json.has("input_host")) json.put("input_host", "auto")
             if (!json.has("keypad_controls")) json.put("keypad_controls", false)
@@ -986,7 +1114,7 @@ discordPresence:true
             json.put("worker_limit", workers)
             json.put("cache_budget_mib", cacheBudgetMib)
             if (account != null && !account.accessToken.isNullOrBlank() && account.accessToken != "0" && !account.xUid.isNullOrBlank()) {
-                val sessionsDir = File(context.filesDir, ".local/horizon-client/26.3/sessions")
+                val sessionsDir = File(targetDir, "sessions")
                 sessionsDir.mkdirs()
                 val sessionFile = File(sessionsDir, "session-${System.currentTimeMillis()}.json")
                 val sessionObj = JSONObject().apply {
@@ -1143,7 +1271,7 @@ screenshotQuality:1
 hdr:false
 batteryMode:false
 shadowCache:true
-graphicsApi:vulkan
+graphicsApi:gl
 pickedShaderPack:
             """.trimIndent()
 
@@ -1164,11 +1292,9 @@ pickedShaderPack:
 
             val angleEgl = File(sysLibDir, "libEGL_angle.so")
             val angleGles = File(sysLibDir, "libGLESv2_angle.so")
-            val horizonSo = File(sysLibDir, "libhorizon_android.so")
 
             val targetEgl = File(nativeLibDir, "libEGL.so")
             val targetGles = File(nativeLibDir, "libGLESv2.so")
-            val targetHorizon = File(nativeLibDir, "libhorizon_android.so")
 
             if (angleEgl.exists() && (!targetEgl.exists() || targetEgl.length() != angleEgl.length())) {
                 angleEgl.copyTo(targetEgl, overwrite = true)
@@ -1176,8 +1302,12 @@ pickedShaderPack:
             if (angleGles.exists() && (!targetGles.exists() || targetGles.length() != angleGles.length())) {
                 angleGles.copyTo(targetGles, overwrite = true)
             }
-            if (horizonSo.exists() && (!targetHorizon.exists() || targetHorizon.length() != horizonSo.length())) {
-                horizonSo.copyTo(targetHorizon, overwrite = true)
+            // Do not copy libhorizon_android.so into app_data/lib: loading it from a different path than
+            // applicationInfo.nativeLibraryDir causes Android's linker to load two instances with separate
+            // static input queues (breaking all touch, cursor, mouse, and keyboard input).
+            val staleHorizon = File(nativeLibDir, "libhorizon_android.so")
+            if (staleHorizon.exists() && File(sysLibDir, "libhorizon_android.so").exists()) {
+                runCatching { staleHorizon.delete() }
             }
             Logger.info("HorizonManager", "Configured ANGLE EGL/GLES native libraries in ${nativeLibDir.absolutePath}")
         }.onFailure { e ->
@@ -1314,8 +1444,9 @@ pickedShaderPack:
                 Regex("""(?m)^graphicsApi:\s*(\S+)""").find(gfx.readText())?.groupValues?.getOrNull(1)
             }.getOrNull()
             if (api == "gl" || api == "gles") return "gl"
+            if (api == "vulkan") return "vulkan"
         }
-        return "vulkan"
+        return "gl"
     }
 
     private fun applyLaunchPerformanceSettings(context: Context, root: File) {
@@ -1380,9 +1511,9 @@ pickedShaderPack:
         }
     }
 
-    private fun startHorizonActivity(context: Context) {
-        if (!isInstalled(context)) {
-            setupHorizon(context)
+    private fun startHorizonActivity(context: Context, versionId: String = getSelectedEditionId(context)) {
+        if (!isInstalled(context, versionId)) {
+            setupHorizon(context, versionId)
             return
         }
 
@@ -1393,12 +1524,14 @@ pickedShaderPack:
         val intent = Intent(context, HorizonActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("EXTRA_DIRECT_LAUNCH", true)
+            putExtra("EXTRA_HORIZON_VERSION", versionId)
+            putExtra("EXTRA_HORIZON_CLIENT_DIR", getHorizonClientDir(context, versionId).absolutePath)
             putExtra("EXTRA_CONTROL_LAYOUT_PATH", layoutFile.absolutePath)
             putExtra("EXTRA_CONTROL_LAYOUT_NAME", controlName)
             putExtra("EXTRA_CONTROLS_ALPHA", alpha)
         }
         context.startActivity(intent)
-        Logger.info("HorizonManager", "Launched HorizonActivity (:horizon process) with layout ${layoutFile.name}")
+        Logger.info("HorizonManager", "Launched HorizonActivity ($versionId) with layout ${layoutFile.name}")
     }
 
     private fun errorFileCandidates(context: Context): List<File> {

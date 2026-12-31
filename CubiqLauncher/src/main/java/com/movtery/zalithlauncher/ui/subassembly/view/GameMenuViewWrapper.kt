@@ -133,12 +133,25 @@ class GameMenuViewWrapper(
         thinkForVisibility()
     }
 
+    // Button visibility is independent of stats. Switching controllers disables both.
+    private var controllerActive = true
+
+    fun setControllerActive(active: Boolean) {
+        controllerActive = active
+        thinkForVisibility()
+    }
+
     private fun thinkForVisibility() {
+        if (!controllerActive) {
+            release()
+            return
+        }
         val v1 = visible || showMemory || showFPS
         if (v1) {
             val current = scopeFx
             if (current != null) {
                 current.getView()?.let { view ->
+                    view.findViewById<View>(R.id.settings_button)?.visibility = if (visible) View.VISIBLE else View.GONE
                     view.findViewById<TextView>(R.id.memory_text)?.visibility = if (showMemory && showInfo) View.VISIBLE else View.GONE
                     view.findViewById<TextView>(R.id.fps_text)?.visibility = if (showFPS && showInfo) View.VISIBLE else View.GONE
                     updateInfoText(view)
@@ -171,6 +184,7 @@ class GameMenuViewWrapper(
 
         val memoryTextView: TextView = view.findViewById(R.id.memory_text)
         val fpsTextView: TextView = view.findViewById(R.id.fps_text)
+        view.findViewById<View>(R.id.settings_button)?.visibility = if (visible) View.VISIBLE else View.GONE
 
         val scaleFactor = com.movtery.zalithlauncher.game.launch.MCOptions.getGuiScaleFactor()
         val scaledSp = 12f * scaleFactor

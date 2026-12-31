@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.SoundPool
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -226,11 +227,9 @@ class LobbyAudioEngine(
             fadeOutAndPause()
             return
         }
-        if (audioManager?.isMusicActive == true && player == null) {
-            isPlayingState = false
-            nowPlayingTitle = "Paused (External Audio)"
-            return
-        }
+        // NOTE: Do NOT gate on audioManager.isMusicActive here — WallpaperVideoLayer's muted
+        // MediaPlayer and the opening intro AudioTrack both make isMusicActive return true on
+        // Android, which previously blocked LobbyAudioEngine from ever starting playback.
         if (stationChanged) {
             stationSubTrack = 0
             trackCursor = 0
@@ -360,7 +359,7 @@ class LobbyAudioEngine(
         runCatching {
             created.setAudioAttributes(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                     .build(),
             )
@@ -369,7 +368,7 @@ class LobbyAudioEngine(
             created.setOnPreparedListener { mp ->
                 if (player === mp && musicOn && resumed) {
                     applyVolume(mp, 0)
-                    mp.start()
+                    runCatching { mp.start() }
                     isPlayingState = true
                     nowPlayingTitle = title
                     fadeIn(mp)
@@ -386,21 +385,29 @@ class LobbyAudioEngine(
                     }
                 }
             }
-            created.setOnErrorListener { _, _, _ ->
+            created.setOnErrorListener { _, what, extra ->
+                Log.w("LobbyAudioEngine", "MediaPlayer file error what=$what extra=$extra key=$key")
                 release()
+                if (musicOn && resumed) {
+                    playRaw(R.raw.lobby_ambient, "Evening Chill", loop = true)
+                }
                 true
             }
             player = created
             currentKey = key
             created.prepareAsync()
-        }.onFailure { runCatching { created.release() } }
+        }.onFailure { err ->
+            Log.w("LobbyAudioEngine", "Failed to start file track $key", err)
+            runCatching { created.release() }
+        }
     }
 
     private fun playRaw(resId: Int, title: String, loop: Boolean) {
         val key = "raw:$resId"
         val existing = player
         if (existing != null && currentKey == key) {
-            if (!existing.isPlaying) {
+            val playing = runCatching { existing.isPlaying }.getOrDefault(false)
+            if (!playing) {
                 applyVolume(existing, 0)
                 runCatching { existing.start() }
                 isPlayingState = true
@@ -412,13 +419,44 @@ class LobbyAudioEngine(
             return
         }
         release()
-        val created = runCatching { MediaPlayer.create(app, resId) }.getOrNull() ?: return
-        created.isLooping = loop
-        created.setOnErrorListener { _, _, _ -> release(); true }
+        val created = MediaPlayer()
+        val ok = runCatching {
+            created.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build(),
+            )
+            app.resources.openRawResourceFd(resId).use { afd ->
+                created.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            }
+            created.isLooping = loop
+            created.setOnErrorListener { _, what, extra ->
+                Log.w("LobbyAudioEngine", "MediaPlayer raw error what=$what extra=$extra resId=$resId")
+                release()
+                if (resId != R.raw.lobby_ambient && musicOn && resumed) {
+                    playRaw(R.raw.lobby_ambient, "Evening Chill", loop = true)
+                }
+                true
+            }
+            created.prepare()
+            true
+        }.getOrElse { err ->
+            Log.w("LobbyAudioEngine", "Failed to prepare raw track $title (resId=$resId)", err)
+            runCatching { created.release() }
+            false
+        }
+        if (!ok) {
+            if (resId != R.raw.lobby_ambient && musicOn && resumed) {
+                playRaw(R.raw.lobby_ambient, "Evening Chill", loop = true)
+            }
+            return
+        }
         player = created
         currentKey = key
         applyVolume(created, 0)
         runCatching { created.start() }
+            .onFailure { err -> Log.w("LobbyAudioEngine", "Failed to start raw track $title", err) }
         isPlayingState = true
         nowPlayingTitle = title
         fadeIn(created)

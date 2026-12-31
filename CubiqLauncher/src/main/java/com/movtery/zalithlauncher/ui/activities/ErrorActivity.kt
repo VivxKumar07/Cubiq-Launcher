@@ -36,25 +36,35 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.jakewharton.processphoenix.ProcessPhoenix
 import com.movtery.zalithlauncher.R
 import com.movtery.zalithlauncher.context.COPY_LABEL_LINK
 import com.movtery.zalithlauncher.crashlogs.CrashDoctor
+import com.movtery.zalithlauncher.crashlogs.CrashLogSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.movtery.zalithlauncher.path.PathManager
 import com.movtery.zalithlauncher.ui.base.BaseAppCompatActivity
 import com.movtery.zalithlauncher.ui.screens.main.ErrorScreen
@@ -271,6 +281,101 @@ class ErrorActivity : BaseAppCompatActivity() {
                                                 }
                                             ) {
                                                 Text("Copy Diagnosis")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (logExists) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            var showLogViewer by remember { mutableStateOf(false) }
+                            var logSource by remember(logFile) { mutableStateOf<CrashLogSource?>(null) }
+                            var isLoadingLog by remember(logFile) { mutableStateOf(false) }
+                            var logError by remember(logFile) { mutableStateOf<String?>(null) }
+
+                            DisposableEffect(logSource) {
+                                val src = logSource
+                                onDispose { src?.close() }
+                            }
+
+                            LaunchedEffect(showLogViewer, logFile) {
+                                if (showLogViewer && logSource == null && !isLoadingLog) {
+                                    isLoadingLog = true
+                                    logError = null
+                                    val opened = withContext(Dispatchers.IO) {
+                                        runCatching { CrashLogSource.open(logFile) }
+                                    }
+                                    isLoadingLog = false
+                                    opened.onSuccess { logSource = it }
+                                        .onFailure { logError = it.message ?: "Failed to read log file" }
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { showLogViewer = !showLogViewer }) {
+                                    Text(if (showLogViewer) "Hide Log Viewer" else "View Crash Log")
+                                }
+                                logSource?.let { src ->
+                                    Text(
+                                        text = "${src.lineCount} lines",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(top = 12.dp)
+                                    )
+                                }
+                            }
+
+                            if (showLogViewer) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(260.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerLowest
+                                ) {
+                                    when {
+                                        isLoadingLog -> {
+                                            Row(
+                                                modifier = Modifier.padding(12.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                CircularProgressIndicator(modifier = Modifier.height(18.dp))
+                                                Text("Indexing log file...", style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                        logError != null -> {
+                                            Text(
+                                                text = logError.orEmpty(),
+                                                modifier = Modifier.padding(12.dp),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                        logSource != null -> {
+                                            val src = logSource!!
+                                            val listState = rememberLazyListState()
+                                            LaunchedEffect(src) {
+                                                if (src.lineCount > 0) {
+                                                    listState.scrollToItem((src.lineCount - 1).coerceAtLeast(0))
+                                                }
+                                            }
+                                            LazyColumn(
+                                                state = listState,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(8.dp)
+                                            ) {
+                                                items(src.lineCount) { idx ->
+                                                    val line = remember(src, idx) { src.readLine(idx) }
+                                                    Text(
+                                                        text = line,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        fontSize = 10.sp,
+                                                        lineHeight = 13.sp,
+                                                        softWrap = true
+                                                    )
+                                                }
                                             }
                                         }
                                     }

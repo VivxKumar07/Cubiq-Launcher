@@ -457,7 +457,7 @@ fun SearchAssetsScreen(
                                 ),
                                 cursorBrush = SolidColor(searchAccent),
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardOptions = KeyboardOptions(showKeyboardOnFocus = false, imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { viewModel.resetSearch() }),
                                 modifier = Modifier.weight(1f),
                                 decorationBox = { innerTextField ->

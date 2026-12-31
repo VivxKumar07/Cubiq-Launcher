@@ -49,7 +49,20 @@ final class SdlImeController {
     // 参考 Fold Craft Launcher（https://github.com/FCL-Team/FoldCraftLauncher/blob/cacd666292d9646ceb622c39b82123d8671e5b41/FCL/src/main/java/org/libsdl/app/SdlImeController.java）
     private static boolean mForcedByLauncher;
 
+    private static final FieldTapGate taps = new FieldTapGate();
+    private static int fieldX, fieldY, fieldWidth, fieldHeight, fieldType;
+
     private SdlImeController() {
+    }
+
+    static void onGameTouch(float rawX, float rawY) {
+        if (SDLActivity.mLayout == null || !SdlBridge.getSdlImeAutoShowEnabled()) return;
+        int[] origin = new int[2];
+        SDLActivity.mLayout.getLocationOnScreen(origin);
+        taps.record(rawX - origin[0], rawY - origin[1], android.os.SystemClock.uptimeMillis());
+        if (mTextInputActive && !mKeyboardShown && fieldWidth > 0) {
+            doShow(Source.GAME, fieldType, fieldX, fieldY, fieldWidth, fieldHeight);
+        }
     }
 
     static boolean isTextInputActive() {
@@ -70,6 +83,8 @@ final class SdlImeController {
     }
 
     static void reset() {
+        taps.clear();
+        fieldWidth = 0;
         if (mEdit != null) {
             ViewParent parent = mEdit.getParent();
             if (parent instanceof ViewGroup) {
@@ -141,6 +156,14 @@ final class SdlImeController {
         }
 
         if (source == Source.GAME) {
+            if (!mTextInputActive) return;
+            fieldX = x;
+            fieldY = y;
+            fieldWidth = w;
+            fieldHeight = h;
+            fieldType = inputType;
+            if (!SdlBridge.getSdlImeAutoShowEnabled() ||
+                    !taps.consume(x, y, w, h, android.os.SystemClock.uptimeMillis())) return;
             TouchCharInput.disableActiveInput();
         } else if (!mTextInputActive && !mForcedByLauncher) {
             // 游戏侧文本输入通道关闭（如模组自绘输入界面会主动关闭通道）时，
@@ -151,13 +174,6 @@ final class SdlImeController {
             }
             mForcedByLauncher = true;
             Log.i(TAG, "IME: native text input force-activated by " + source);
-        }
-
-        // 自动弹出被关闭时直接抑制软键盘，避免焦点落在编辑器上触发系统软键盘自动弹出
-        boolean autoShow = source != Source.GAME || SdlBridge.getSdlImeAutoShowEnabled();
-        if (!autoShow) {
-            Log.i(TAG, "IME: auto show suppressed by launcher setting");
-            return;
         }
 
         if (mEdit == null) {
@@ -179,10 +195,6 @@ final class SdlImeController {
 
         if (mKeyboardShown) {
             Log.i(TAG, "IME: already visible, show by " + source + " ignored");
-            return;
-        }
-        if (!autoShow) {
-            Log.i(TAG, "IME: auto show suppressed by launcher setting");
             return;
         }
 
@@ -212,6 +224,8 @@ final class SdlImeController {
     }
 
     private static void doHide(Source source) {
+        taps.clear();
+        if (source == Source.GAME) fieldWidth = 0;
         if (mForcedByLauncher && source != Source.GAME) {
             // 还原启动器代开的 native 通道（游戏自行关闭时已无需重复操作）
             SdlBridge.setNativeTextInputActive(false);
