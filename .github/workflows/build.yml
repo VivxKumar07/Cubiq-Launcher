@@ -79,14 +79,14 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 53169398089
+          run-id: 53171309378
           name: experimental-26.4.1-arm64-v8a
           path: preview-engine
 
       - name: Verify and package the independent 26.4.1 library
         if: github.ref == 'refs/heads/port/horizon-26.4.1' && inputs.variant == 'Debug' && matrix.arch == 'arm64'
         run: |
-          echo "c1a10054fb5ece0d294dd65b5d98ca950d594220dbf7583acdb03850d8b0bb3a  preview-engine/libhorizon_android.so" | sha256sum -c -
+          echo "fff28746e7cc573e46c2767e74d2e059bf3e9b0e041363f4bee1161be22a4762  preview-engine/libhorizon_android.so" | sha256sum -c -
           install -Dm644 preview-engine/libhorizon_android.so CubiqLauncher/src/debug/jniLibs/arm64-v8a/libhorizon_2641.so
 
       - name: Build APK for ${{ matrix.arch }}
