@@ -50,3 +50,38 @@ glue.write_text(data)
 data = manifest.read_text()
 assert data.count("[patch.crates-io]") == 1
 manifest.write_text(data.replace("[patch.crates-io]", '[patch.crates-io]\nandroid-activity = { path = "third_party/android-activity-0.6.1" }'))
+
+# Bionic provides pthread_getattr_np, but Horizon only queries it on desktop.
+# Keep the reservation check for both the server and client worker threads.
+stack = root / "crates/horizon-guest-stack/src/lib.rs"
+data = stack.read_text()
+anchor = "fn inspect(frame: usize) -> Measured {"
+assert data.count(anchor) == 1
+data = data.replace(anchor, r'''
+#[cfg(target_os = "android")]
+fn inspect(frame: usize) -> Measured {
+    let mut attrs = std::mem::MaybeUninit::<libc::pthread_attr_t>::uninit();
+    let mut base = std::ptr::null_mut();
+    let mut size = 0;
+    // SAFETY: the calling thread is live. The attribute object is initialized
+    // on success, read exactly once, then destroyed before returning.
+    unsafe {
+        if libc::pthread_getattr_np(libc::pthread_self(), attrs.as_mut_ptr()) != 0 {
+            return Err((usize::MAX, "GuestStackUnavailable: pthread_getattr_np failed"));
+        }
+        let status = libc::pthread_attr_getstack(attrs.as_ptr(), &mut base, &mut size);
+        libc::pthread_attr_destroy(attrs.as_mut_ptr());
+        if status != 0 || base.is_null() {
+            return Err((usize::MAX, "GuestStackUnavailable: pthread_attr_getstack failed"));
+        }
+    }
+    let low = base as usize;
+    if size < REQUIRED || !(low..low.saturating_add(size)).contains(&frame) {
+        return Err((usize::MAX, "GuestStackUnavailable: insufficient Android stack"));
+    }
+    Ok(0)
+}
+
+#[cfg(not(target_os = "android"))]
+fn inspect(frame: usize) -> Measured {''')
+stack.write_text(data)
