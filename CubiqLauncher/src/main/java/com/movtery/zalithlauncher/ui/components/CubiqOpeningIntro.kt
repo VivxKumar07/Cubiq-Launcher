@@ -278,6 +278,7 @@ fun CubiqOpeningIntroOverlay(
         val isPortrait = maxHeight > maxWidth
         val balloonPixelDp = if (isPortrait) 5.5.dp else 7.dp
         val balloonStringDp = 18.dp
+        val densityPx = androidx.compose.ui.platform.LocalDensity.current.density
         val logoBoxSize = if (isPortrait) 62.dp else 70.dp
         val logoImgSize = if (isPortrait) 46.dp else 52.dp
         val titleSize = if (isPortrait) 19.sp else 23.sp
@@ -425,8 +426,8 @@ fun CubiqOpeningIntroOverlay(
                         .size(totalW, digitH)
                         .onGloballyPositioned { coords ->
                             val pos = coords.positionInRoot()
-                            val px = balloonPixelDp.value * density
-                            val strPx = balloonStringDp.value * density
+                            val px = balloonPixelDp.value * densityPx
+                            val strPx = balloonStringDp.value * densityPx
                             val bodyCenterY = pos.y + (coords.size.height - strPx) / 2f + px * 0.4f
                             balloonSlotCenter = Offset(pos.x + coords.size.width / 2f, bodyCenterY)
                         },
