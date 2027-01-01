@@ -95,8 +95,8 @@ fun MinecraftButton(
     val isPressed by interactionSource.collectIsPressedAsState()
     val actuallyPressed = isPressed && enabled && !isLoading
     val customState = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state
-    val isNewYear = customState.isNewYearThemeActive
-    val isSanta = customState.isSantaThemeActive && !isNewYear
+    val isNewYear = customState.useNewYearDefaultAccent
+    val isSanta = customState.isSantaThemeActive && !customState.isNewYearThemeActive
     val customColors = customState.resolveColors()
 
     // Colors matching official Minecraft UI button textures + New Year 2027 / Santa / active theme harmony
@@ -178,7 +178,8 @@ fun MinecraftButton(
                     Color(0xFFFFFBF4),
                     Color(0xFF3E0606)
                 )
-            } else if (customState.accentId != "emerald" && customState.themePackId != "cubiq_classic") {
+            } else if (customState.newYearAccentOverride && customState.isNewYearThemeActive ||
+                (customState.accentId != "emerald" && customState.themePackId != "cubiq_classic")) {
                 val base = customColors.accent
                 val hi = com.movtery.zalithlauncher.ui.theme.blendSrgb(base, Color.White, 0.72f)
                 val dark = com.movtery.zalithlauncher.ui.theme.blendSrgb(base, Color.Black, 0.65f)

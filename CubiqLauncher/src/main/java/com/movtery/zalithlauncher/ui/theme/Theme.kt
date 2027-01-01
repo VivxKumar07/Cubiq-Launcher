@@ -624,8 +624,9 @@ fun ZalithLauncherTheme(
     val cubiqState = CubiqCustomizationManager.state
     val cubiqColors = remember(
         cubiqState.themePackId,
-        cubiqState.accentId,
-        cubiqState.customAccentHex
+        cubiqState.isNewYearThemeActive,
+        cubiqState.visibleAccentId,
+        cubiqState.visibleCustomAccentHex
     ) {
         cubiqState.resolveColors()
     }

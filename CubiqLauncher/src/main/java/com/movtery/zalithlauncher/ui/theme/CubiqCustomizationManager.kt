@@ -453,6 +453,7 @@ data class CubiqCustomizationState(
     val themePackId: String = "new_year_2027",
     val accentId: String = "new_year_gold",
     val customAccentHex: String = "",
+    val newYearAccentOverride: Boolean = false,
     val backdrop: StageBackdrop = StageBackdrop.FIREPLACE_VIDEO,
     val customWallpaperUri: String = "",
     val wallpaperMotionOn: Boolean = true,
@@ -488,18 +489,28 @@ data class CubiqCustomizationState(
     val isNewYearThemeActive: Boolean
         get() = themePackId == "new_year_2027" || festiveScene == FestiveScene.NEW_YEAR
 
+    val useNewYearDefaultAccent: Boolean
+        get() = isNewYearThemeActive && !newYearAccentOverride
+
+    val visibleAccentId: String
+        get() = if (useNewYearDefaultAccent) "new_year_gold" else accentId
+
+    val visibleCustomAccentHex: String
+        get() = if (useNewYearDefaultAccent) "" else customAccentHex
+
     val isSantaThemeActive: Boolean
         get() = themePackId == "christmas_eve" || (festiveScene == FestiveScene.WINTER && accentId == "christmas_red")
     fun resolveColors(): CubiqColors {
-        val pack = CubiqThemePacks.firstOrNull { it.id == themePackId } ?: CubiqThemePacks.first()
-        val parsedCustom = customAccentHex.trim().takeIf { it.isNotEmpty() }?.let { hex ->
+        val activePack = if (isNewYearThemeActive) "new_year_2027" else themePackId
+        val pack = CubiqThemePacks.firstOrNull { it.id == activePack } ?: CubiqThemePacks.first()
+        val parsedCustom = visibleCustomAccentHex.trim().takeIf { it.isNotEmpty() }?.let { hex ->
             runCatching {
                 val clean = hex.removePrefix("#")
                 if (clean.length == 6) Color(0xFF000000 or clean.toLong(16)) else null
             }.getOrNull()
         }
         val accentColor = parsedCustom
-            ?: CubiqAccents.firstOrNull { it.id == accentId }?.color
+            ?: CubiqAccents.firstOrNull { it.id == visibleAccentId }?.color
             ?: pack.baseColors.accent
         val onAccent = if (accentColor.luminance() > 0.42f) Color(0xFF06200E) else Color.White
         val accentText = if (pack.baseColors.dark) accentColor else blendSrgb(accentColor, Color.Black, 0.72f)
@@ -573,6 +584,7 @@ object CubiqCustomizationManager {
             themePackId = finalThemePack,
             accentId = finalAccentId,
             customAccentHex = p.getString("custom_accent_hex", "") ?: "",
+            newYearAccentOverride = p.getBoolean("new_year_accent_override", false),
             backdrop = StageBackdrop.fromId(p.getString("backdrop", StageBackdrop.FIREPLACE_VIDEO.id) ?: StageBackdrop.FIREPLACE_VIDEO.id),
             customWallpaperUri = p.getString("custom_wallpaper_uri", "") ?: "",
             wallpaperMotionOn = p.getBoolean("wallpaper_motion", true),
@@ -627,6 +639,7 @@ object CubiqCustomizationManager {
                     themePackId = "cubiq_classic",
                     accentId = "emerald",
                     customAccentHex = "",
+                    newYearAccentOverride = false,
                     festiveScene = FestiveScene.OFF,
                     festiveSnowEnabled = false,
                     backdrop = if (cur.backdrop == StageBackdrop.FIREPLACE_VIDEO) StageBackdrop.NONE else cur.backdrop,
@@ -644,6 +657,7 @@ object CubiqCustomizationManager {
                     themePackId = "new_year_2027",
                     accentId = "new_year_gold",
                     customAccentHex = "",
+                    newYearAccentOverride = false,
                     festiveScene = FestiveScene.NEW_YEAR,
                     festiveSnowEnabled = true,
                     musicStation = MusicStation.NEW_YEAR,
@@ -661,6 +675,7 @@ object CubiqCustomizationManager {
                     themePackId = "obsidian_cobalt",
                     accentId = "cyan",
                     customAccentHex = "",
+                    newYearAccentOverride = false,
                     festiveScene = FestiveScene.OFF,
                     festiveSnowEnabled = false,
                     sidebarCollapsed = true,
@@ -680,8 +695,7 @@ object CubiqCustomizationManager {
         update { cur ->
             cur.copy(
                 themePackId = "new_year_2027",
-                accentId = "new_year_gold",
-                customAccentHex = "",
+                newYearAccentOverride = false,
                 backdrop = StageBackdrop.FIREPLACE_VIDEO,
                 festiveScene = FestiveScene.NEW_YEAR,
                 festiveSnowEnabled = true,
@@ -697,6 +711,7 @@ object CubiqCustomizationManager {
                 themePackId = "christmas_eve",
                 accentId = "christmas_red",
                 customAccentHex = "",
+                newYearAccentOverride = false,
                 backdrop = StageBackdrop.FIREPLACE_VIDEO,
                 festiveScene = FestiveScene.WINTER,
                 festiveSnowEnabled = true,
@@ -714,7 +729,7 @@ object CubiqCustomizationManager {
                 cur.copy(
                     themePackId = if (cur.themePackId == "new_year_2027" || cur.themePackId == "christmas_eve") "cubiq_classic" else cur.themePackId,
                     accentId = if (cur.accentId in setOf("new_year_gold", "new_year_cyan", "christmas_red", "christmas_gold")) "emerald" else cur.accentId,
-                    customAccentHex = "",
+                    newYearAccentOverride = false,
                     backdrop = if (cur.backdrop == StageBackdrop.FIREPLACE_VIDEO) StageBackdrop.NONE else cur.backdrop,
                     festiveScene = FestiveScene.OFF,
                     festiveSnowEnabled = false,
@@ -754,6 +769,7 @@ object CubiqCustomizationManager {
             putString("theme_pack", s.themePackId)
             putString("accent_id", s.accentId)
             putString("custom_accent_hex", s.customAccentHex)
+            putBoolean("new_year_accent_override", s.newYearAccentOverride)
             putString("backdrop", s.backdrop.id)
             putString("custom_wallpaper_uri", s.customWallpaperUri)
             putBoolean("wallpaper_motion", s.wallpaperMotionOn)
@@ -794,6 +810,7 @@ object CubiqCustomizationManager {
             put("theme_pack", s.themePackId)
             put("accent_id", s.accentId)
             put("custom_accent_hex", s.customAccentHex)
+            put("new_year_accent_override", s.newYearAccentOverride)
             put("backdrop", s.backdrop.id)
             put("wallpaper_motion", s.wallpaperMotionOn)
             put("wallpaper_dim", s.wallpaperDimPct)
@@ -831,6 +848,7 @@ object CubiqCustomizationManager {
             themePackId = j.optString("theme_pack", state.themePackId),
             accentId = j.optString("accent_id", state.accentId),
             customAccentHex = j.optString("custom_accent_hex", state.customAccentHex),
+            newYearAccentOverride = j.optBoolean("new_year_accent_override", false),
             backdrop = StageBackdrop.fromId(j.optString("backdrop", state.backdrop.id)),
             wallpaperMotionOn = j.optBoolean("wallpaper_motion", state.wallpaperMotionOn),
             wallpaperDimPct = j.optInt("wallpaper_dim", state.wallpaperDimPct),

@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -1762,40 +1764,14 @@ fun LandscapePlayScreen(
             }
         }
 
-        // Top Bar: New Year 2027 Countdown & Firework Trigger (left) + Actions (right)
-        Row(
+        LandscapeTopRightActions(
+            onOpenFiles = onOpenFiles,
+            onOpenMultiplayer = onOpenMultiplayer,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .padding(top = 8.dp, start = 14.dp, end = 16.dp),
-            horizontalArrangement = if (customState.isNewYearThemeActive) Arrangement.SpaceBetween else Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (customState.isNewYearThemeActive) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    com.movtery.zalithlauncher.ui.components.NewYear2027CountdownPill(compact = true)
-                    MinecraftButton(
-                        onClick = {
-                            com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-                            com.movtery.zalithlauncher.ui.components.NewYearFireworkSalute.launch()
-                        },
-                        style = MinecraftButtonStyle.GREEN,
-                        text = "FIREWORKS",
-                        fontSize = 9.5.sp,
-                        modifier = Modifier
-                            .height(30.dp)
-                            .widthIn(min = 84.dp),
-                    )
-                }
-            }
-            LandscapeTopRightActions(
-                onOpenFiles = onOpenFiles,
-                onOpenMultiplayer = onOpenMultiplayer,
-            )
-        }
+        )
 
         if (customState.showQuickPlayDock) {
         // Floating Bottom Dock (Selected Version on Left + Inline Download Bar in Middle + PLAY Button on Right)
@@ -2015,58 +1991,27 @@ fun LandscapePlayScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LandscapeTopRightActions(
-
-
-
+private fun LandscapeTopRightActions(
     onOpenFiles: () -> Unit,
-
-
-
     onOpenMultiplayer: () -> Unit,
-
-
-
-    modifier: Modifier = Modifier
-
-
-
+    modifier: Modifier = Modifier,
 ) {
-
-
-
     val context = LocalContext.current
-
-
-
     val activity = context as? android.app.Activity
+    val customStateTop = CubiqCustomizationManager.state
+    val featuredButton = Modifier.heightIn(min = 36.dp).widthIn(min = 120.dp)
 
-
-
-
-
-
-
-    Row(
-
-
-
+    FlowRow(
         modifier = modifier,
-
-
-
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-
-
-
-        verticalAlignment = Alignment.CenterVertically
-
-
-
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-
-
+        if (customStateTop.isNewYearThemeActive) {
+            com.movtery.zalithlauncher.ui.components.NewYear2027CountdownPill(compact = true)
+        }
 
         // AUTO SCROLL Toggle Button (Left of FILES)
         val autoScroll = AllSettings.heroCardAutoScroll.state
@@ -2079,7 +2024,7 @@ fun LandscapeTopRightActions(
             text = if (autoScroll) "AUTO: ON" else "AUTO: OFF",
             fontSize = 11.sp,
             modifier = Modifier
-                .height(32.dp)
+                .heightIn(min = 36.dp)
                 .widthIn(min = 72.dp)
         )
 
@@ -2125,7 +2070,7 @@ fun LandscapeTopRightActions(
 
 
 
-                .height(32.dp)
+                .heightIn(min = 36.dp)
 
 
 
@@ -2141,8 +2086,6 @@ fun LandscapeTopRightActions(
 
 
 
-        val customStateTop = CubiqCustomizationManager.state
-
         // Sidebar compress toggle right on Landscape Home screen
         MinecraftButton(
             onClick = {
@@ -2153,29 +2096,32 @@ fun LandscapeTopRightActions(
             text = if (customStateTop.sidebarCollapsed) "3D AVATAR: ON" else "COMPRESS BAR",
             fontSize = 10.sp,
             modifier = Modifier
-                .height(32.dp)
+                .heightIn(min = 36.dp)
                 .widthIn(min = 84.dp)
         )
 
-        // FRIENDS & PARTY Button
-        MinecraftButton(
-            onClick = {
-                com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-                onOpenMultiplayer()
-            },
-            style = MinecraftButtonStyle.GREEN,
-            text = "FRIENDS & PARTY",
-            fontSize = 11.sp,
-            modifier = Modifier
-                .height(32.dp)
-                .widthIn(min = 108.dp)
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MinecraftButton(
+                onClick = onOpenMultiplayer,
+                style = MinecraftButtonStyle.GREEN,
+                text = "FRIENDS & PARTY",
+                fontSize = 11.sp,
+                modifier = featuredButton,
+            )
 
-
-
-
-
-
+            if (customStateTop.isNewYearThemeActive) {
+                MinecraftButton(
+                    onClick = { com.movtery.zalithlauncher.ui.components.NewYearFireworkSalute.launch() },
+                    style = MinecraftButtonStyle.GREEN,
+                    text = "FIREWORKS",
+                    fontSize = 11.sp,
+                    modifier = featuredButton,
+                )
+            }
+        }
 
         // Orientation Toggle Button (placed at far right edge)
 
@@ -2237,7 +2183,7 @@ fun LandscapeTopRightActions(
 
 
 
-                .height(32.dp)
+                .heightIn(min = 36.dp)
 
 
 

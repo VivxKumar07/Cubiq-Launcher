@@ -129,7 +129,7 @@ fun CustomizationSettingsColumn(
         customState.resolveColors()
     }
     val accent = resolvedColors.accent
-    var customHexInput by remember(customState.customAccentHex) { mutableStateOf(customState.customAccentHex) }
+    var customHexInput by remember(customState.visibleCustomAccentHex) { mutableStateOf(customState.visibleCustomAccentHex) }
     var isFullScreen by remember { mutableStateOf(AllSettings.launcherFullScreen.state) }
 
     val customWallpaperPicker = rememberLauncherForActivityResult(
@@ -483,6 +483,7 @@ fun CustomizationSettingsColumn(
                                                 themePackId = pack.id,
                                                 accentId = pack.defaultAccentId,
                                                 customAccentHex = "",
+                                                newYearAccentOverride = it.isNewYearThemeActive && pack.id != "new_year_2027",
                                             )
                                         }
                                     }
@@ -543,7 +544,7 @@ fun CustomizationSettingsColumn(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         rowAccents.forEach { swatch ->
-                            val active = customState.customAccentHex.isBlank() && customState.accentId == swatch.id
+                            val active = customState.visibleCustomAccentHex.isBlank() && customState.visibleAccentId == swatch.id
                             Box(
                                 modifier = Modifier
                                     .size(32.dp)
@@ -558,7 +559,11 @@ fun CustomizationSettingsColumn(
                                         MinecraftSoundHelper.playClickSound()
                                         customHexInput = ""
                                         CubiqCustomizationManager.update {
-                                            it.copy(accentId = swatch.id, customAccentHex = "")
+                                            it.copy(
+                                                accentId = swatch.id,
+                                                customAccentHex = "",
+                                                newYearAccentOverride = it.isNewYearThemeActive,
+                                            )
                                         }
                                     }
                             )
@@ -591,7 +596,12 @@ fun CustomizationSettingsColumn(
                             customHexInput = raw.take(9)
                             val trimmed = raw.trim()
                             if (trimmed.isEmpty() || trimmed.matches(Regex("^#?[0-9A-Fa-f]{6}$"))) {
-                                CubiqCustomizationManager.update { it.copy(customAccentHex = trimmed) }
+                                CubiqCustomizationManager.update {
+                                    it.copy(
+                                        customAccentHex = trimmed,
+                                        newYearAccentOverride = trimmed.isNotEmpty() && it.isNewYearThemeActive,
+                                    )
+                                }
                             }
                         },
                         singleLine = true,
@@ -619,7 +629,7 @@ fun CustomizationSettingsColumn(
                     MinecraftButton(
                         onClick = {
                             customHexInput = ""
-                            CubiqCustomizationManager.update { it.copy(customAccentHex = "") }
+                            CubiqCustomizationManager.update { it.copy(customAccentHex = "", newYearAccentOverride = false) }
                         },
                         style = MinecraftButtonStyle.STONE,
                         text = "CLEAR",

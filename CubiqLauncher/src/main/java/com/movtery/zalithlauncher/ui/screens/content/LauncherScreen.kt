@@ -2899,8 +2899,7 @@ private fun TopAccountHeader(
                     style = MinecraftButtonStyle.GREEN,
                     text = "FRIENDS & PARTY",
                     fontSize = 10.sp,
-                    modifier = Modifier
-                        .height(34.dp)
+                    modifier = Modifier.heightIn(min = 34.dp)
                 )
             }
 
