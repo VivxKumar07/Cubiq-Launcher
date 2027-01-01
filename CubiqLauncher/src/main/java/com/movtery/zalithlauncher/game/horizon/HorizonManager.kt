@@ -3,6 +3,8 @@ package com.movtery.zalithlauncher.game.horizon
 import android.content.Context
 import android.content.Intent
 import com.movtery.zalithlauncher.game.account.AccountsManager
+import com.movtery.zalithlauncher.game.account.isAuthServerAccount
+import com.movtery.zalithlauncher.game.account.isMicrosoftAccount
 import com.movtery.zalithlauncher.utils.logging.Logger
 import dev.horizon.android.HorizonActivity
 import kotlinx.coroutines.CoroutineScope
