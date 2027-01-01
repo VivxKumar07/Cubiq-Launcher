@@ -60,3 +60,9 @@ jobs:
             libhorizon_android.so
             exports.txt
             SHA256SUMS
+      - name: Package isolated NativeActivity smoke test
+        run: bash native/probe.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-probe
+          path: probe.apk
