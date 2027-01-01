@@ -635,6 +635,9 @@ fun NewYear2027CountdownPill(
             fontWeight = FontWeight.Bold,
             fontSize = if (compact) 9.5.sp else 10.5.sp,
             letterSpacing = 0.8.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             style = TextStyle(
                 shadow = Shadow(
                     color = Color(0xFF3E2600),

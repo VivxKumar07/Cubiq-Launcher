@@ -1768,9 +1768,9 @@ fun LandscapePlayScreen(
             onOpenFiles = onOpenFiles,
             onOpenMultiplayer = onOpenMultiplayer,
             modifier = Modifier
-                .align(Alignment.TopCenter)
+                .align(Alignment.TopEnd)
                 .fillMaxWidth()
-                .padding(top = 8.dp, start = 14.dp, end = 16.dp),
+                .padding(top = 6.dp, start = 14.dp, end = 14.dp),
         )
 
         if (customState.showQuickPlayDock) {
@@ -1941,9 +1941,16 @@ fun LandscapePlayScreen(
                         }
                     }
 
-                    // Middle: Inline Background Download Progress Bar (both Hero Card & Lobby mode)
+                    // Middle: Happy New Year 2027 pill or inline Background Download Progress Bar
                     if (!dockHasActiveDownload) {
-                        Spacer(modifier = Modifier.weight(1f))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (customState.isNewYearThemeActive) {
+                                com.movtery.zalithlauncher.ui.components.NewYear2027CountdownPill(compact = true)
+                            }
+                        }
                     }
                     androidx.compose.animation.AnimatedVisibility(
                         visible = dockHasActiveDownload,
@@ -1991,7 +1998,6 @@ fun LandscapePlayScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LandscapeTopRightActions(
     onOpenFiles: () -> Unit,
@@ -2001,18 +2007,13 @@ private fun LandscapeTopRightActions(
     val context = LocalContext.current
     val activity = context as? android.app.Activity
     val customStateTop = CubiqCustomizationManager.state
-    val featuredButton = Modifier.heightIn(min = 36.dp).widthIn(min = 120.dp)
+    val btnHeight = 32.dp
 
-    FlowRow(
+    Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (customStateTop.isNewYearThemeActive) {
-            com.movtery.zalithlauncher.ui.components.NewYear2027CountdownPill(compact = true)
-        }
-
         // AUTO SCROLL Toggle Button (Left of FILES)
         val autoScroll = AllSettings.heroCardAutoScroll.state
         MinecraftButton(
@@ -2022,69 +2023,25 @@ private fun LandscapeTopRightActions(
             },
             style = if (autoScroll) MinecraftButtonStyle.GREEN else MinecraftButtonStyle.STONE,
             text = if (autoScroll) "AUTO: ON" else "AUTO: OFF",
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             modifier = Modifier
-                .heightIn(min = 36.dp)
-                .widthIn(min = 72.dp)
+                .height(btnHeight)
+                .widthIn(min = 66.dp)
         )
-
-
 
         // FILES Button
-
-
-
         MinecraftButton(
-
-
-
             onClick = {
-
-
-
                 com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-
-
-
                 onOpenFiles()
-
-
-
             },
-
-
-
             style = MinecraftButtonStyle.STONE,
-
-
-
             text = "FILES",
-
-
-
-            fontSize = 11.sp,
-
-
-
+            fontSize = 10.sp,
             modifier = Modifier
-
-
-
-                .heightIn(min = 36.dp)
-
-
-
-                .widthIn(min = 64.dp)
-
-
-
+                .height(btnHeight)
+                .widthIn(min = 52.dp)
         )
-
-
-
-
-
-
 
         // Sidebar compress toggle right on Landscape Home screen
         MinecraftButton(
@@ -2094,142 +2051,59 @@ private fun LandscapeTopRightActions(
             },
             style = if (customStateTop.sidebarCollapsed) MinecraftButtonStyle.GREEN else MinecraftButtonStyle.STONE,
             text = if (customStateTop.sidebarCollapsed) "3D AVATAR: ON" else "COMPRESS BAR",
-            fontSize = 10.sp,
+            fontSize = 9.5.sp,
             modifier = Modifier
-                .heightIn(min = 36.dp)
-                .widthIn(min = 84.dp)
+                .height(btnHeight)
+                .widthIn(min = 82.dp)
         )
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            MinecraftButton(
-                onClick = onOpenMultiplayer,
-                style = MinecraftButtonStyle.GREEN,
-                text = "FRIENDS & PARTY",
-                fontSize = 11.sp,
-                modifier = featuredButton,
-            )
+        MinecraftButton(
+            onClick = onOpenMultiplayer,
+            style = MinecraftButtonStyle.GREEN,
+            text = "FRIENDS & PARTY",
+            fontSize = 10.sp,
+            modifier = Modifier
+                .height(btnHeight)
+                .widthIn(min = 104.dp),
+        )
 
-            if (customStateTop.isNewYearThemeActive) {
-                MinecraftButton(
-                    onClick = { com.movtery.zalithlauncher.ui.components.NewYearFireworkSalute.launch() },
-                    style = MinecraftButtonStyle.GREEN,
-                    text = "FIREWORKS",
-                    fontSize = 11.sp,
-                    modifier = featuredButton,
-                )
-            }
+        if (customStateTop.isNewYearThemeActive) {
+            MinecraftButton(
+                onClick = { com.movtery.zalithlauncher.ui.components.NewYearFireworkSalute.launch() },
+                style = MinecraftButtonStyle.GREEN,
+                text = "FIREWORKS",
+                fontSize = 10.sp,
+                modifier = Modifier
+                    .height(btnHeight)
+                    .widthIn(min = 78.dp),
+            )
         }
 
         // Orientation Toggle Button (placed at far right edge)
-
-
-
         MinecraftButton(
-
-
-
             onClick = {
-
-
-
                 com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper.playClickSound()
-
-
-
                 val currentOrientation = activity?.resources?.configuration?.orientation
-
-
-
                 if (currentOrientation == android.content.res.Configuration.ORIENTATION_PORTRAIT) {
-
-
-
                     activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-
-
-
                     com.movtery.zalithlauncher.setting.AllSettings.launcherOrientationLock.save("landscape")
-
-
-
                 } else {
-
-
-
                     activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-
-
-
                     com.movtery.zalithlauncher.setting.AllSettings.launcherOrientationLock.save("portrait")
-
-
-
                 }
-
-
-
             },
-
-
-
             style = MinecraftButtonStyle.STONE,
-
-
-
             modifier = Modifier
-
-
-
-                .heightIn(min = 36.dp)
-
-
-
-                .width(36.dp)
-
-
-
+                .size(btnHeight)
         ) {
-
-
-
             Icon(
-
-
-
                 painter = painterResource(R.drawable.ic_screen_rotation),
-
-
-
                 contentDescription = "Rotate Screen",
-
-
-
                 tint = Color.White,
-
-
-
                 modifier = Modifier.size(16.dp)
-
-
-
             )
-
-
-
         }
-
-
-
     }
-
-
-
-
-
-
 }
 
 
