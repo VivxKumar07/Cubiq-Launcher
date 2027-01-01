@@ -585,17 +585,19 @@ private fun ControlOverview(
                 contentColor = contentColor,
             )
         }
-        //自动唤起输入法（SDL）
-        item {
-            MenuSwitchButton(
-                modifier = Modifier.fillMaxWidth(),
-                text = stringResource(R.string.game_menu_option_auto_show_ime),
-                switch = AllSettings.sdlAutoShowIme.state,
-                onSwitch = { AllSettings.sdlAutoShowIme.save(it) },
-                enabled = sdlEnabled,
-                color = color,
-                contentColor = contentColor,
-            )
+        //自动唤起输入法（SDL） - only show when SDL bridge is active
+        if (sdlEnabled) {
+            item {
+                MenuSwitchButton(
+                    modifier = Modifier.fillMaxWidth(),
+                    text = stringResource(R.string.game_menu_option_auto_show_ime),
+                    switch = AllSettings.sdlAutoShowIme.state,
+                    onSwitch = { AllSettings.sdlAutoShowIme.save(it) },
+                    enabled = true,
+                    color = color,
+                    contentColor = contentColor,
+                )
+            }
         }
         //输入时默认弹出放大镜
         item {

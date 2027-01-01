@@ -76,13 +76,14 @@ import com.movtery.zalithlauncher.ui.screens.content.elements.DisabledAlpha
 import kotlin.math.roundToInt
 
 private const val MinMagnifierZoom = 1.0f
-private const val MaxMagnifierZoom = 4.0f
+private const val DefaultMagnifierZoom = 2.0f
+private const val MaxMagnifierZoom = 4.5f
 
 class InputMagnifierState {
     var isVisible by mutableStateOf(false)
     var dismissedForInput by mutableStateOf(false)
         private set
-    var zoom by mutableFloatStateOf(MinMagnifierZoom)
+    var zoom by mutableFloatStateOf(DefaultMagnifierZoom)
         private set
     var sourceCenter by mutableStateOf(Offset(0.5f, 0.48f))
         private set
@@ -172,17 +173,7 @@ fun InputMagnifier(
             if (inputOccludesGame) {
                 if (state.isVisible) {
                     MagnifierWindow(
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .onGloballyPositioned { coords ->
-                                val b = coords.boundsInWindow()
-                                state.contentBoundsInWindow = Rect(
-                                    b.left.toInt(),
-                                    b.top.toInt(),
-                                    b.right.toInt(),
-                                    b.bottom.toInt()
-                                )
-                            },
+                        modifier = Modifier.align(Alignment.Center),
                         state = state,
                         frame = frame,
                         frameVersion = frameVersion,
@@ -240,17 +231,31 @@ private fun MagnifierWindow(
         }
     }
 
-    Surface(
+    androidx.compose.foundation.layout.Row(
         modifier = modifier
-            .padding(vertical = 12.dp)
-            .fillMaxWidth(0.6f)
-            .fillMaxHeight(),
-        shape = MaterialTheme.shapes.medium,
-        color = Color.Black,
-        border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
-        shadowElevation = 6.dp
+            .padding(vertical = 10.dp)
+            .fillMaxHeight()
+            .onGloballyPositioned { coords ->
+                val b = coords.boundsInWindow()
+                state.contentBoundsInWindow = Rect(
+                    b.left.toInt(),
+                    b.top.toInt(),
+                    b.right.toInt(),
+                    b.bottom.toInt()
+                )
+            },
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.6f)
+                .fillMaxHeight(),
+            shape = MaterialTheme.shapes.medium,
+            color = Color.Black,
+            border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+            shadowElevation = 6.dp
+        ) {
             MagnifierViewport(
                 frame = frame,
                 frameVersion = frameVersion,
@@ -266,8 +271,9 @@ private fun MagnifierWindow(
                     state.saveViewport(newZoom, newCenter)
                 }
             )
-
-            floatingContent?.invoke(this@Box)
+        }
+        if (floatingContent != null) {
+            Box { floatingContent() }
         }
     }
 }
@@ -323,6 +329,11 @@ private fun MagnifierViewport(
                                 viewportSize = size,
                                 zoom = oldZoom
                             )
+                            val newSourceSize = sourceSize(
+                                frame = bitmap,
+                                viewportSize = size,
+                                zoom = newZoom
+                            )
                             val oldCenter = clampedSourceCenter(
                                 normalizedCenter = gestureCenter,
                                 frame = bitmap,
@@ -330,10 +341,11 @@ private fun MagnifierViewport(
                             )
                             val centroid = event.calculateCentroid()
                             val focusOffset = centroid - Offset(size.width / 2f, size.height / 2f)
+                            val oldScale = oldSourceSize.width.toFloat() / size.width.toFloat()
+                            val newScale = newSourceSize.width.toFloat() / size.width.toFloat()
                             val newCenter = oldCenter +
-                                    focusOffset / oldZoom -
-                                    focusOffset / newZoom -
-                                    event.calculatePan() / newZoom
+                                    focusOffset * (oldScale - newScale) -
+                                    event.calculatePan() * newScale
                             gestureZoom = newZoom
                             gestureCenter = Offset(
                                 x = (newCenter.x / bitmap.width).coerceIn(0f, 1f),
@@ -402,16 +414,20 @@ private fun sourceSize(
         return IntSize(frame.width.coerceAtLeast(1), frame.height.coerceAtLeast(1))
     }
     val viewportAspect = viewportSize.width.toFloat() / viewportSize.height.toFloat()
-    val baseHeight = (frame.height / (zoom * 1.4f)).coerceIn(1f, frame.height.toFloat())
-    var srcW = baseHeight * viewportAspect
-    var srcH = baseHeight
-    if (srcW > frame.width.toFloat()) {
-        srcW = frame.width.toFloat()
-        srcH = (srcW / viewportAspect).coerceIn(1f, frame.height.toFloat())
+    val frameAspect = frame.width.toFloat() / frame.height.toFloat()
+    val maxW: Float
+    val maxH: Float
+    if (frameAspect > viewportAspect) {
+        maxH = frame.height.toFloat()
+        maxW = maxH * viewportAspect
+    } else {
+        maxW = frame.width.toFloat()
+        maxH = maxW / viewportAspect
     }
+    val z = zoom.coerceIn(MinMagnifierZoom, MaxMagnifierZoom)
     return IntSize(
-        width = srcW.roundToInt().coerceIn(1, frame.width),
-        height = srcH.roundToInt().coerceIn(1, frame.height)
+        width = (maxW / z).roundToInt().coerceIn(1, frame.width),
+        height = (maxH / z).roundToInt().coerceIn(1, frame.height)
     )
 }
 

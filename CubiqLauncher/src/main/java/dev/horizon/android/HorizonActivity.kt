@@ -1082,19 +1082,8 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
     }
 
     private fun sanitizeGameEditor(editor: EditText) {
-        val type = editor.inputType
-        val variation = type and InputType.TYPE_MASK_VARIATION
-        val isPassword = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
-            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
-            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-        if (!isPassword && (type and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT) {
-            val desiredType = InputType.TYPE_CLASS_TEXT or
-                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
-                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-            if (desiredType != type) {
-                editor.inputType = desiredType
-            }
-        }
+        // Do NOT mutate editor.inputType on Horizon's own native_ime EditText:
+        // calling setInputType() replaces KeyListener/InputConnection and can drop keystrokes.
         val desiredImeOptions = editor.imeOptions or
             EditorInfo.IME_FLAG_NO_EXTRACT_UI or
             EditorInfo.IME_FLAG_NO_FULLSCREEN or

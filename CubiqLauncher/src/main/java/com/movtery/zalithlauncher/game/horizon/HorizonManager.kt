@@ -180,6 +180,7 @@ object HorizonManager {
     }
 
     private val MIGRATION_MARKER_V122 = ".cubiq_gfx_v122"
+    private val MIGRATION_MARKER_V131 = ".cubiq_gfx_v131"
     private val ENGINE_UNPACK_MARKER = ".engine_data_unpacked_v2"
 
     fun unpackEngineData(context: Context, targetDir: File, force: Boolean = false): Boolean {
@@ -770,6 +771,8 @@ object HorizonManager {
         val optimalWorkers = (cpuCores / 2).coerceIn(2, 4)
         val migrationMarker = File(root, MIGRATION_MARKER_V122)
         val needsV122Migration = !migrationMarker.exists()
+        val migrationMarkerV131 = File(root, MIGRATION_MARKER_V131)
+        val needsV131Migration = !migrationMarkerV131.exists()
 
         val optionsFiles = listOf(File(context.filesDir, "options.txt"), File(root, "options.txt"))
         for (optFile in optionsFiles) {
@@ -822,8 +825,8 @@ lodDistance:0
 farDetail:none
 caveCulling:true
 entityCulling:true
-chunkUpdates:1
-uploadBudgetKiB:2048
+chunkUpdates:4
+uploadBudgetKiB:4096
 textureBudgetMiB:192
 sky:true
 fog:true
@@ -860,8 +863,12 @@ pickedShaderPack:
                         updated = updated
                             .replace(Regex("""(?m)^ditherCutoutMips:\s*true\b"""), "ditherCutoutMips:false")
                             .replace(Regex("""(?m)^presentMode:\s*auto\b"""), "presentMode:fifo")
-                            .replace(Regex("""(?m)^chunkUpdates:\s*[2-9]\b"""), "chunkUpdates:1")
                             .replace(Regex("""(?m)^resolutionScale:\s*100\b"""), "resolutionScale:75")
+                    }
+                    if (needsV131Migration) {
+                        updated = updated
+                            .replace(Regex("""(?m)^chunkUpdates:\s*1\b"""), "chunkUpdates:4")
+                            .replace(Regex("""(?m)^uploadBudgetKiB:\s*2048\b"""), "uploadBudgetKiB:4096")
                     }
                     if (updated != text) {
                         gf.writeText(updated, Charsets.UTF_8)
@@ -871,6 +878,9 @@ pickedShaderPack:
         }
         if (needsV122Migration) {
             runCatching { migrationMarker.writeText("1", Charsets.UTF_8) }
+        }
+        if (needsV131Migration) {
+            runCatching { migrationMarkerV131.writeText("1", Charsets.UTF_8) }
         }
 
         val extrasFiles = listOf(File(context.filesDir, "horizon-extras.txt"), File(root, "horizon-extras.txt"))
@@ -1286,8 +1296,8 @@ lodDistance:0
 farDetail:none
 caveCulling:true
 entityCulling:true
-chunkUpdates:1
-uploadBudgetKiB:2048
+chunkUpdates:4
+uploadBudgetKiB:4096
 textureBudgetMiB:192
 sky:true
 fog:true

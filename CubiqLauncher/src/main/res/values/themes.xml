@@ -2,19 +2,20 @@
 <resources>
     <style name="AppTheme.CubiqLauncher" parent="Theme.Material3.Light.NoActionBar">
         <item name="android:windowFullscreen">false</item>
-        <item name="android:statusBarColor">#141414</item>
+        <item name="android:windowBackground">#140F05</item>
+        <item name="android:statusBarColor">#140F05</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowContentOverlay">@null</item>
     </style>
     <style name="AppTheme.SplashScreen" parent="@style/Theme.SplashScreen">
         <item name="postSplashScreenTheme">@style/AppTheme.CubiqLauncher</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/splash_transparent</item>
-        <item name="windowSplashScreenBackground">#0A0B0E</item>
+        <item name="windowSplashScreenBackground">#140F05</item>
         <item name="windowSplashScreenAnimationDuration">0</item>
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:windowFullscreen">false</item>
-        <item name="android:statusBarColor">#141414</item>
+        <item name="android:statusBarColor">#140F05</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowContentOverlay">@null</item>
     </style>
