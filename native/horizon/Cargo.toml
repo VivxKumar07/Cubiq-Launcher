@@ -12,3 +12,4 @@ crate-type = ["cdylib"]
 horizon-client = { path = "../horizon-client", default-features = false }
 horizon-mod-host = { path = "../horizon-mod-host", default-features = false }
 winit = { version = "0.30.13", features = ["android-native-activity"] }
+jni = "0.21.1"

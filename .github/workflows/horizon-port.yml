@@ -11,7 +11,10 @@ jobs:
     timeout-minutes: 120
     env:
       RUSTC_BOOTSTRAP: "1"
-      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "64"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "2"
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "3"
       CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-lc++_shared"
@@ -64,15 +67,16 @@ jobs:
       - name: Build game library
         working-directory: engine
         run: |
-          cargo rustc -Zbuild-std=std,panic_unwind --target aarch64-linux-android -p cubiq-horizon-android --lib -- -C link-arg="$RUNNER_TEMP/emutls.o" -C link-arg="$CUBIQ_BUILTINS" -C link-arg=-Wl,-z,defs
+          cargo rustc --release -Zbuild-std=std,panic_unwind --target aarch64-linux-android -p cubiq-horizon-android --lib -- -C link-arg="$RUNNER_TEMP/emutls.o" -C link-arg="$CUBIQ_BUILTINS" -C link-arg=-Wl,-z,defs
       - name: Verify ARM64 NativeActivity exports
         run: |
-          cp engine/target/aarch64-linux-android/debug/libhorizon_android.so .
+          cp engine/target/aarch64-linux-android/release/libhorizon_android.so .
           llvm-readelf -h libhorizon_android.so | grep AArch64
           llvm-nm -D --defined-only libhorizon_android.so > exports.txt
           grep ' ANativeActivity_onCreate$' exports.txt
           llvm-readelf --dyn-syms --wide libhorizon_android.so | awk '$7=="UND" {print $8}' | tee unresolved.txt
           if grep -x __emutls_get_address unresolved.txt; then echo "Emulated TLS missing"; exit 1; fi
+          test "$(grep -c Java_dev_horizon_android_HorizonActivity_native exports.txt)" = 7
           sha256sum libhorizon_android.so > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:

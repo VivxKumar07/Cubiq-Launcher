@@ -85,3 +85,43 @@ fn inspect(frame: usize) -> Measured {
 #[cfg(not(target_os = "android"))]
 fn inspect(frame: usize) -> Measured {''')
 stack.write_text(data)
+
+# Feed Cubiq's existing GLFW layout events to winit on the Android looper.
+winit = root / "third_party/winit-0.30.13"
+archive = urllib.request.urlopen("https://static.crates.io/crates/winit/winit-0.30.13.crate", timeout=60).read()
+assert hashlib.sha256(archive).hexdigest() == "a6755fa58a9f8350bd1e472d4c3fcc25f824ec358933bba33306d0b63df5978d"
+with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+    tar.extractall(winit.parent, filter="data")
+manifest.write_text(manifest.read_text().replace("[patch.crates-io]", '[patch.crates-io]\nwinit = { path = "third_party/winit-0.30.13" }'))
+shutil.copy("native/cubiq.rs",winit/"src/cubiq.rs")
+with (winit/"src/lib.rs").open("a") as out:
+    out.write('\n#[cfg(target_os="android")]\n#[allow(missing_docs)] pub mod cubiq;\n')
+keys = {32:"Space",39:"Quote",44:"Comma",45:"Minus",46:"Period",47:"Slash",59:"Semicolon",61:"Equal",91:"BracketLeft",92:"Backslash",93:"BracketRight",96:"Backquote"}
+for start, names in [
+    (48,["Digit"+str(i) for i in range(10)]),
+    (65,["Key"+chr(i) for i in range(65,91)]),
+    (256,"Escape Enter Tab Backspace Insert Delete ArrowRight ArrowLeft ArrowDown ArrowUp PageUp PageDown Home End".split()),
+    (280,"CapsLock ScrollLock NumLock PrintScreen Pause".split()),
+    (290,["F"+str(i) for i in range(1,26)]),
+    (320,["Numpad"+str(i) for i in range(10)]),
+    (330,"NumpadDecimal NumpadDivide NumpadMultiply NumpadSubtract NumpadAdd NumpadEnter NumpadEqual".split()),
+    (340,"ShiftLeft ControlLeft AltLeft SuperLeft ShiftRight ControlRight AltRight SuperRight ContextMenu".split())
+]:
+    keys.update(enumerate(names,start))
+events = Path("native/events.inc").read_text().replace("CUBIQ_KEYS","\n".join(f"{i} => KeyCode::{k}," for i,k in keys.items()))
+backend = winit/"src/platform_impl/android/mod.rs"
+data=backend.read_text()
+anchor="            pending_redraw |= self.redraw_flag.get_and_reset();"
+assert data.count(anchor)==1
+data=data.replace(anchor,events+"\n"+anchor)
+anchor="pub fn set_cursor_grab(&self, _: CursorGrabMode) -> Result<(), error::ExternalError> {"
+assert data.count(anchor)==1
+backend.write_text(data.replace(anchor,anchor.replace("_: CursorGrabMode","mode: CursorGrabMode")+"""
+        if crate::cubiq::active() {
+            crate::cubiq::GRAB.store(!matches!(mode, CursorGrabMode::None), std::sync::atomic::Ordering::Relaxed);
+            return Ok(());
+        }"""))
+touch=client/"game/interface/android_touch.rs"
+anchor="fn touch_seen(&mut self) {"
+assert touch.read_text().count(anchor)==1
+touch.write_text(touch.read_text().replace(anchor,anchor+"\n        if winit::cubiq::active() { return; }"))
