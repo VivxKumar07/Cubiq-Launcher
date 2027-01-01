@@ -793,13 +793,12 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
             ?.takeIf { it.width == width && it.height == height }
             ?: createBitmap(width, height).also {
                 magnifierBitmap = it
-                magnifierFrame = it.asImageBitmap()
             }
 
         if (view is TextureView) {
             if (!view.isAvailable) return
             val captured = runCatching { view.getBitmap(bitmap) }.getOrNull() ?: return
-            if (magnifierBitmap !== captured) {
+            if (magnifierBitmap !== captured || magnifierFrame == null) {
                 magnifierBitmap = captured
                 magnifierFrame = captured.asImageBitmap()
             }
@@ -814,6 +813,9 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                     { result ->
                         magnifierCopyInFlight = false
                         if (result == PixelCopy.SUCCESS) {
+                            if (magnifierFrame == null || magnifierBitmap === bitmap) {
+                                magnifierFrame = bitmap.asImageBitmap()
+                            }
                             magnifierFrameVersion++
                         }
                     },
@@ -1188,7 +1190,8 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                     }
 
                     val magnifierVisible = vmViewModel.inputMagnifierState.isVisible
-                    LaunchedEffect(magnifierVisible, vmViewModel.textInputMode) {
+                    val zl1Typing = isZl1GameMode && com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.isKeyboardActiveState
+                    LaunchedEffect(magnifierVisible, vmViewModel.textInputMode, zl1Typing) {
                         if (magnifierVisible) {
                             while (vmViewModel.inputMagnifierState.isVisible) {
                                 captureMagnifierFrame()
@@ -1201,7 +1204,7 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                     val sdlTyping = sdlEnabled && WindowInsets.isImeVisible
                     InputMagnifier(
-                        inputEnabled = vmViewModel.textInputMode == TextInputMode.ENABLE || sdlTyping,
+                        inputEnabled = vmViewModel.textInputMode == TextInputMode.ENABLE || sdlTyping || zl1Typing,
                         state = vmViewModel.inputMagnifierState,
                         frame = { magnifierFrame },
                         frameVersion = { magnifierFrameVersion },

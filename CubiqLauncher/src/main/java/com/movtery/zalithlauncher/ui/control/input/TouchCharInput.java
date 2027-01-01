@@ -56,8 +56,14 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
             org.lwjgl.glfw.CallbackBridge.sendKeyPress(net.kdt.pojavlaunch.LwjglGlfwKeycode.GLFW_KEY_RIGHT_ALT, 0, false);
         } catch (Throwable ignored) {}
         SdlBridge.requestComposeFocus();
-        imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT);
         clear();
+        if (imm != null && !imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)) {
+            post(() -> {
+                if (sActiveInput == this && hasFocus()) {
+                    imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT);
+                }
+            });
+        }
     }
 
     public static void disableActiveInput() {
@@ -143,13 +149,18 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
                 | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 | android.text.InputType.TYPE_TEXT_VARIATION_FILTER);
         setOnEditorActionListener((textView, i, keyEvent) -> {
+            if (keyEvent != null && keyEvent.getAction() != KeyEvent.ACTION_DOWN) {
+                return true;
+            }
             InputMethodManager imm = (InputMethodManager) getContext().getSystemService(INPUT_METHOD_SERVICE);
-            imm.hideSoftInputFromWindow(getWindowToken(), 0);
+            if (imm != null) {
+                imm.hideSoftInputFromWindow(getWindowToken(), 0);
+            }
             if (mListener != null) {
                 mListener.onEnter();
             }
             clear();
-            return false;
+            return true;
         });
         clear();
         disableKeyboard();

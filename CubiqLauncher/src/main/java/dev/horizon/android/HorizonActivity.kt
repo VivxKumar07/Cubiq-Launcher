@@ -12,8 +12,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
+import android.text.InputType
 import android.util.Log
 import android.view.*
+import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -57,6 +59,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
@@ -576,6 +579,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
     private var magnifierOverlayContent: ComposeView? = null
     private var overlayLayoutParams: WindowManager.LayoutParams? = null
     private var overlayNeedsFocus = false
+    private val inputMagnifierState = InputMagnifierState()
     private var gameImeVisible by mutableStateOf(false)
     private var gameImeBottom by mutableIntStateOf(0)
     private var resumeNeedsRedraw = false
@@ -592,10 +596,13 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
     }
 
     private fun updateGameImeVisibility(insets: WindowInsetsCompat) {
-        val editor = window.currentFocus as? EditText
-        val visible = insets.isVisible(WindowInsetsCompat.Type.ime()) &&
-            (gameImeVisible || editor?.hasWindowFocus() == true)
-        gameImeBottom = if (visible) insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
+        val imeBottom = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+        val editor = (window.currentFocus as? EditText) ?: findGameEditText(window.decorView)
+        val visible = !overlayNeedsFocus &&
+            insets.isVisible(WindowInsetsCompat.Type.ime()) &&
+            imeBottom > 0 &&
+            (gameImeVisible || editor != null)
+        gameImeBottom = if (visible) imeBottom else 0
         if (gameImeVisible == visible) return
         gameImeVisible = visible
         gameOverlayContent?.visibility = if (visible) View.INVISIBLE else View.VISIBLE
@@ -1022,13 +1029,62 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         }
     }
 
+    private fun findGameEditText(view: View?): EditText? {
+        if (view == null) return null
+        if (view is EditText) return view
+        if (view is ViewGroup) {
+            for (i in view.childCount - 1 downTo 0) {
+                findGameEditText(view.getChildAt(i))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun sanitizeGameEditor(editor: EditText) {
+        val type = editor.inputType
+        val variation = type and InputType.TYPE_MASK_VARIATION
+        val isPassword = variation == InputType.TYPE_TEXT_VARIATION_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
+            variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        if (!isPassword && (type and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT) {
+            var desiredType = type or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            if (variation == InputType.TYPE_TEXT_VARIATION_NORMAL) {
+                desiredType = desiredType or InputType.TYPE_TEXT_VARIATION_FILTER
+            }
+            if (desiredType != type) {
+                editor.inputType = desiredType
+            }
+        }
+        val desiredImeOptions = editor.imeOptions or
+            EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+            EditorInfo.IME_FLAG_NO_FULLSCREEN or
+            EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        if (desiredImeOptions != editor.imeOptions) {
+            editor.imeOptions = desiredImeOptions
+        }
+    }
+
     private fun showGameKeyboard(editor: EditText) {
-        val imm = getSystemService(InputMethodManager::class.java)
-        imm?.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
+        sanitizeGameEditor(editor)
+        if (!editor.isFocusable) editor.isFocusable = true
+        if (!editor.isFocusableInTouchMode) editor.isFocusableInTouchMode = true
+        if (!editor.hasFocus()) editor.requestFocus()
+        val imm = getSystemService(InputMethodManager::class.java) ?: return
+        if (!imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)) {
+            editor.post {
+                if (editor.hasFocus() && !isFinishing && !isDestroyed) {
+                    imm.showSoftInput(editor, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        }
     }
 
     private fun toggleGameKeyboard() {
-        val editor = window.currentFocus as? EditText ?: return
+        val editor = (window.currentFocus as? EditText) ?: findGameEditText(window.decorView)
+        if (editor == null) {
+            Toast.makeText(this, "Tap a text box in-game first to open the keyboard", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (gameImeVisible) {
             getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(editor.windowToken, 0)
         } else {
@@ -1307,7 +1363,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
 
             val magnifier = ComposeView(this).apply {
                 setContent {
-                    if (gameImeVisible) ZalithLauncherTheme { HorizonInputMagnifier() }
+                    ZalithLauncherTheme { HorizonInputMagnifier() }
                 }
             }
             container.addView(
@@ -1359,12 +1415,13 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
 
     @Composable
     private fun HorizonInputMagnifier() {
-        val state = remember { InputMagnifierState() }
+        val state = inputMagnifierState
         var frame by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
         var frameVersion by remember { mutableLongStateOf(0L) }
+        var menuExpanded by remember { mutableStateOf(false) }
 
-        LaunchedEffect(state.isVisible) {
-            if (!state.isVisible) return@LaunchedEffect
+        LaunchedEffect(gameImeVisible, state.isVisible) {
+            if (!gameImeVisible || !state.isVisible) return@LaunchedEffect
             val (width, height) = getGameSurfaceSize() ?: (960 to 540)
             val scale = minOf(1f, 960f / maxOf(width, height))
             val bitmap = Bitmap.createBitmap(
@@ -1372,6 +1429,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 (height * scale).toInt().coerceAtLeast(1),
                 Bitmap.Config.ARGB_8888
             )
+            var frameAssigned = false
             var copying = false
             while (isActive) {
                 val surface = getGameSurface()
@@ -1381,7 +1439,10 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                         PixelCopy.request(surface, bitmap, { result ->
                             copying = false
                             if (result == PixelCopy.SUCCESS && isActive) {
-                                frame = bitmap.asImageBitmap()
+                                if (!frameAssigned) {
+                                    frame = bitmap.asImageBitmap()
+                                    frameAssigned = true
+                                }
                                 frameVersion++
                             }
                         }, mainHandler)
@@ -1392,11 +1453,83 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         }
 
         InputMagnifier(
-            inputEnabled = true,
+            inputEnabled = gameImeVisible,
             state = state,
             frame = { frame },
             frameVersion = { frameVersion },
-            imeOcclusionPx = gameImeBottom
+            imeOcclusionPx = gameImeBottom,
+            floatingContent = {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(all = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.55f),
+                        contentColor = Color.White,
+                        shape = MaterialTheme.shapes.small
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box {
+                                IconButton(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .focusProperties { canFocus = false },
+                                    onClick = { menuExpanded = true }
+                                ) {
+                                    Icon(
+                                        modifier = Modifier.size(18.dp),
+                                        painter = painterResource(R.drawable.ic_more_vert),
+                                        contentDescription = stringResource(R.string.generic_more)
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                    shape = MaterialTheme.shapes.large,
+                                    properties = androidx.compose.ui.window.PopupProperties(focusable = false)
+                                ) {
+                                    DropdownMenuItem(
+                                        modifier = Modifier.focusProperties { canFocus = false },
+                                        text = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(text = stringResource(R.string.game_menu_option_ime_magnifier_auto_show))
+                                                Checkbox(
+                                                    modifier = Modifier.focusProperties { canFocus = false },
+                                                    checked = AllSettings.imeMagnifierAutoShow.state,
+                                                    onCheckedChange = {
+                                                        AllSettings.imeMagnifierAutoShow.save(!AllSettings.imeMagnifierAutoShow.state)
+                                                    }
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            AllSettings.imeMagnifierAutoShow.save(!AllSettings.imeMagnifierAutoShow.state)
+                                        }
+                                    )
+                                }
+                            }
+                            IconButton(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .focusProperties { canFocus = false },
+                                onClick = { state.close() }
+                            ) {
+                                Icon(
+                                    modifier = Modifier.size(18.dp),
+                                    painter = painterResource(R.drawable.ic_close),
+                                    contentDescription = stringResource(R.string.generic_close)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         )
     }
 

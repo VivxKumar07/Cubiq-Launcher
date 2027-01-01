@@ -76,9 +76,16 @@ public class SDLDummyEdit extends View implements View.OnKeyListener
         boolean isPassword = variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
                 || variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
                 || variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
-        outAttrs.inputType = isPassword
-                ? input_type
-                : (input_type | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        if (isPassword) {
+            outAttrs.inputType = input_type;
+        } else {
+            int adjusted = input_type | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+            if ((input_type & android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_CLASS_TEXT
+                    && variation == android.text.InputType.TYPE_TEXT_VARIATION_NORMAL) {
+                adjusted |= android.text.InputType.TYPE_TEXT_VARIATION_FILTER;
+            }
+            outAttrs.inputType = adjusted;
+        }
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI |
                               EditorInfo.IME_FLAG_NO_FULLSCREEN |
                               EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING /* API 11 */;

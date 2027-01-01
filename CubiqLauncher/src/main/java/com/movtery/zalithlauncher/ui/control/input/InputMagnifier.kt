@@ -44,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -113,11 +114,19 @@ fun InputMagnifier(
 ) {
     val density = LocalDensity.current
     val imeVisible = WindowInsets.isImeVisible
-    val imeHeight = imeOcclusionPx ?: WindowInsets.ime.getBottom(density)
     val rootView = LocalView.current.rootView
     val visibleFrame = Rect().also { rootView.getWindowVisibleDisplayFrame(it) }
+    val insetImeHeight = WindowInsets.ime.getBottom(density)
+    val frameImeHeight = if (rootView.height > 0 && visibleFrame.bottom in 1 until rootView.height) {
+        (rootView.height - visibleFrame.bottom).coerceAtLeast(0)
+    } else {
+        0
+    }
+    val imeHeight = imeOcclusionPx ?: maxOf(insetImeHeight, frameImeHeight)
     val inputOccludesGame = inputEnabled && (imeOcclusionPx?.let { it > 0 }
-        ?: (imeVisible && rootView.height > 0 && rootView.height * 2 / 3 > visibleFrame.bottom))
+        ?: (imeVisible && rootView.height > 0 && (
+            imeHeight > rootView.height / 4 || rootView.height * 2 / 3 > visibleFrame.bottom
+        )))
 
     LaunchedEffect(inputEnabled) {
         if (!inputEnabled) state.resetInputSession()
@@ -225,7 +234,20 @@ private fun MagnifierViewport(
     onViewportChange: (zoom: Float, sourceCenter: Offset) -> Unit,
     onGestureEnd: (zoom: Float, sourceCenter: Offset) -> Unit,
 ) {
-    val frame0 = frame() ?: return
+    val frame0 = frame()
+    if (frame0 == null) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "Preview unavailable",
+                color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        return
+    }
     val currentFrame by rememberUpdatedState(frame0)
     val currentZoom by rememberUpdatedState(zoom)
     val currentSourceCenter by rememberUpdatedState(sourceCenter)

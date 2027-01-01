@@ -162,8 +162,21 @@ final class SdlImeController {
             fieldWidth = w;
             fieldHeight = h;
             fieldType = inputType;
+            int tapX = x, tapY = y, tapW = w, tapH = h;
+            int layoutW = SDLActivity.mLayout.getWidth();
+            int layoutH = SDLActivity.mLayout.getHeight();
+            int winW = org.lwjgl.glfw.CallbackBridge.windowWidth;
+            int winH = org.lwjgl.glfw.CallbackBridge.windowHeight;
+            if (winW > 0 && winH > 0 && layoutW > 0 && layoutH > 0 && (winW != layoutW || winH != layoutH)) {
+                float sx = layoutW / (float) winW;
+                float sy = layoutH / (float) winH;
+                tapX = Math.round(x * sx);
+                tapY = Math.round(y * sy);
+                tapW = Math.round(w * sx);
+                tapH = Math.round(h * sy);
+            }
             if (!SdlBridge.getSdlImeAutoShowEnabled() ||
-                    !taps.consume(x, y, w, h, android.os.SystemClock.uptimeMillis())) return;
+                    !taps.consume(tapX, tapY, tapW, tapH, android.os.SystemClock.uptimeMillis())) return;
             TouchCharInput.disableActiveInput();
         } else if (!mTextInputActive && !mForcedByLauncher) {
             // 游戏侧文本输入通道关闭（如模组自绘输入界面会主动关闭通道）时，
@@ -199,11 +212,24 @@ final class SdlImeController {
         }
 
         InputMethodManager imm = (InputMethodManager) SDLActivity.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
-        imm.showSoftInput(mEdit, 0);
-        if (imm.isAcceptingText()) {
+        if (imm == null) return;
+        boolean shown = imm.showSoftInput(mEdit, InputMethodManager.SHOW_IMPLICIT);
+        if (shown) {
             mKeyboardShown = true;
             Log.i(TAG, "IME: shown by " + source);
             SDLActivity.onNativeScreenKeyboardShown();
+        } else {
+            final SDLDummyEdit target = mEdit;
+            final Source reqSource = source;
+            target.post(() -> {
+                if (mEdit != target || mKeyboardShown || !isInputAccepted()) return;
+                if (!target.hasFocus()) target.requestFocus();
+                if (imm.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)) {
+                    mKeyboardShown = true;
+                    Log.i(TAG, "IME: shown (deferred) by " + reqSource);
+                    SDLActivity.onNativeScreenKeyboardShown();
+                }
+            });
         }
     }
 

@@ -49,7 +49,9 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
     @Override
     public void onWindowFocusChanged(boolean hasWindowFocus) {
         super.onWindowFocusChanged(hasWindowFocus);
-        disable();
+        if (!hasWindowFocus) {
+            disable();
+        }
     }
 
     /**
@@ -95,8 +97,13 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
                 CallbackBridge.sendKeyPress(LwjglGlfwKeycode.GLFW_KEY_LEFT_ALT, 0, false);
                 CallbackBridge.sendKeyPress(LwjglGlfwKeycode.GLFW_KEY_RIGHT_ALT, 0, false);
             } catch (Throwable ignored) {}
-            if (imm != null) {
-                imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT);
+            clear();
+            if (imm != null && !imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)) {
+                post(() -> {
+                    if (hasFocus() && getVisibility() == VISIBLE) {
+                        imm.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT);
+                    }
+                });
             }
         }
     }
@@ -153,10 +160,13 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
                 | android.text.InputType.TYPE_TEXT_VARIATION_FILTER);
         addTextChangedListener(new InputTextWatcher());
         setOnEditorActionListener((textView, i, keyEvent) -> {
+            if (keyEvent != null && keyEvent.getAction() != KeyEvent.ACTION_DOWN) {
+                return true;
+            }
             sendEnter();
             clear();
             disable();
-            return false;
+            return true;
         });
         clear();
         disable();

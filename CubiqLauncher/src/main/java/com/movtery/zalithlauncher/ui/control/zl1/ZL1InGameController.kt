@@ -85,6 +85,9 @@ class ZL1InGameController(
         var isActiveState by androidx.compose.runtime.mutableStateOf(false)
             private set
 
+        var isKeyboardActiveState by androidx.compose.runtime.mutableStateOf(false)
+            private set
+
         @JvmStatic
         fun toggleKeyboard(): Boolean {
             val controller = activeController?.get() ?: return false
@@ -130,6 +133,10 @@ class ZL1InGameController(
         val keypadHeight = screenHeight - visibleBounds.bottom
         val touchInput = rootBinding.mainTouchCharInput
         val previewLayout = rootBinding.inputPreviewLayout
+        val keyboardVisible = touchInput.hasFocus() && keypadHeight > screenHeight * 0.15f
+        if (isKeyboardActiveState != keyboardVisible) {
+            isKeyboardActiveState = keyboardVisible
+        }
 
         if (touchInput.hasFocus()) {
             if (keypadHeight > screenHeight * 0.15f) {
@@ -366,6 +373,7 @@ class ZL1InGameController(
         if (activeController?.get() === this) {
             activeController = null
             isActiveState = false
+            isKeyboardActiveState = false
         }
         gyroControl.disable()
         gameMenuWrapper.release()
