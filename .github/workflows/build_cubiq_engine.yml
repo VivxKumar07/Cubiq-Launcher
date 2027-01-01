@@ -47,7 +47,7 @@ jobs:
 
       - name: Install Android NDK r28c
         run: |
-          set -euo pipefail
+          set -e
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             "build-tools;35.0.0" "platforms;android-36" "ndk;28.2.13676358" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
