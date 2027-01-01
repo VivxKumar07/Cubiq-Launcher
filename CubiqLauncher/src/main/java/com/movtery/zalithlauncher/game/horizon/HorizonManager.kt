@@ -181,6 +181,42 @@ object HorizonManager {
 
     private val MIGRATION_MARKER_V122 = ".cubiq_gfx_v122"
     private val MIGRATION_MARKER_V131 = ".cubiq_gfx_v131"
+    private val RESET_MARKER_V132 = ".cubiq_engine_reset_v132"
+
+    /**
+     * Resets launcher-overridden Horizon engine configs back to Horizon's clean upstream defaults
+     * without touching saved worlds, resource packs, shader packs, mods, or appearance files.
+     */
+    fun resetEngineConfig(context: Context, root: File = getHorizonClientDir(context)) {
+        val dirs = listOf(context.filesDir, root).distinct()
+        val filesToClear = listOf(
+            "horizon-graphics.txt",
+            "horizon-extras.txt",
+            "android-launcher.json",
+            MIGRATION_MARKER_V122,
+            MIGRATION_MARKER_V131,
+        )
+        for (dir in dirs) {
+            for (name in filesToClear) {
+                runCatching {
+                    val f = File(dir, name)
+                    if (f.exists()) f.delete()
+                }
+            }
+        }
+        runCatching {
+            root.mkdirs()
+            File(root, RESET_MARKER_V132).writeText("1", Charsets.UTF_8)
+        }
+        Logger.info("HorizonManager", "Reset Horizon engine config to clean native defaults (worlds preserved)")
+    }
+
+    fun syncFpsOverlay(context: Context, enabled: Boolean) {
+        val root = getHorizonClientDir(context)
+        listOf(File(context.filesDir, "horizon-extras.txt"), File(root, "horizon-extras.txt")).forEach { ef ->
+            upsertTextSetting(ef, "fps", enabled.toString())
+        }
+    }
     private val ENGINE_UNPACK_MARKER = ".engine_data_unpacked_v2"
 
     fun unpackEngineData(context: Context, targetDir: File, force: Boolean = false): Boolean {
@@ -767,31 +803,18 @@ object HorizonManager {
     }
 
     fun ensureOptimizedGraphicsSettings(context: Context, root: File) {
-        val cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
-        val optimalWorkers = (cpuCores / 2).coerceIn(2, 4)
-        val migrationMarker = File(root, MIGRATION_MARKER_V122)
-        val needsV122Migration = !migrationMarker.exists()
-        val migrationMarkerV131 = File(root, MIGRATION_MARKER_V131)
-        val needsV131Migration = !migrationMarkerV131.exists()
+        if (!File(root, RESET_MARKER_V132).exists()) {
+            resetEngineConfig(context, root)
+        }
 
+        // Only fill missing essential options.txt keys; never clamp/downgrade Horizon's own fast defaults.
         val optionsFiles = listOf(File(context.filesDir, "options.txt"), File(root, "options.txt"))
         for (optFile in optionsFiles) {
             runCatching {
                 var content = if (optFile.exists()) optFile.readText() else ""
                 val defaults = mapOf(
                     "guiScale:" to "guiScale:3",
-                    "renderDistance:" to "renderDistance:6",
-                    "simulationDistance:" to "simulationDistance:5",
-                    "mipmapLevels:" to "mipmapLevels:2",
-                    "biomeBlendRadius:" to "biomeBlendRadius:1",
-                    "cutoutLeaves:" to "cutoutLeaves:true",
-                    "ao:" to "ao:true",
-                    "entityShadows:" to "entityShadows:true",
-                    "renderClouds:" to "renderClouds:\"fast\"",
-                    "textureFiltering:" to "textureFiltering:1",
                     "maxFps:" to "maxFps:${defaultFrameRate(context)}",
-                    "menuBackgroundBlurriness:" to "menuBackgroundBlurriness:0",
-                    "graphicsPreset:" to "graphicsPreset:\"fast\""
                 )
                 var changed = !optFile.exists()
                 for ((prefix, fullLine) in defaults) {
@@ -800,17 +823,6 @@ object HorizonManager {
                         changed = true
                     }
                 }
-                var upgraded = content
-                    .replace(Regex("""(?m)^menuBackgroundBlurriness:\s*\d+\b"""), "menuBackgroundBlurriness:0")
-                if (needsV122Migration) {
-                    upgraded = upgraded
-                        .replace(Regex("""(?m)^mipmapLevels:\s*[04]\b"""), "mipmapLevels:2")
-                        .replace(Regex("""(?m)^textureFiltering:\s*0\b"""), "textureFiltering:1")
-                }
-                if (upgraded != content) {
-                    content = upgraded
-                    changed = true
-                }
                 if (changed) {
                     optFile.parentFile?.mkdirs()
                     optFile.writeText(content.trim() + "\n", Charsets.UTF_8)
@@ -818,70 +830,8 @@ object HorizonManager {
             }
         }
 
-        val gfxFiles = listOf(File(context.filesDir, "horizon-graphics.txt"), File(root, "horizon-graphics.txt"))
-        val gfxContent = """
-preset:fast
-lodDistance:0
-farDetail:none
-caveCulling:true
-entityCulling:true
-chunkUpdates:4
-uploadBudgetKiB:4096
-textureBudgetMiB:192
-sky:true
-fog:true
-weather:true
-animatedTextures:true
-ditherCutoutMips:false
-presentMode:immediate
-framePacing:efficient
-workers:$optimalWorkers
-overlay:off
-resolutionScale:75
-fxaa:false
-taa:false
-upscaling:native
-screenshotQuality:1
-hdr:false
-batteryMode:false
-shadowCache:false
-graphicsApi:gl
-pickedShaderPack:
-        """.trimIndent()
-        for (gf in gfxFiles) {
-            runCatching {
-                if (!gf.exists()) {
-                    gf.parentFile?.mkdirs()
-                    gf.writeText(gfxContent, Charsets.UTF_8)
-                } else {
-                    // Clamp overly aggressive memory/worker budgets and migrate flicker-inducing settings
-                    var text = gf.readText(Charsets.UTF_8)
-                    var updated = text
-                        .replace(Regex("textureBudgetMiB:\\s*(51[3-9]|5[2-9]\\d|[6-9]\\d{2}|\\d{4,})"), "textureBudgetMiB:192")
-                        .replace(Regex("workers:\\s*([5-9]|\\d{2,})"), "workers:$optimalWorkers")
-                    if (needsV122Migration) {
-                        updated = updated
-                            .replace(Regex("""(?m)^ditherCutoutMips:\s*true\b"""), "ditherCutoutMips:false")
-                            .replace(Regex("""(?m)^presentMode:\s*auto\b"""), "presentMode:fifo")
-                            .replace(Regex("""(?m)^resolutionScale:\s*100\b"""), "resolutionScale:75")
-                    }
-                    if (needsV131Migration) {
-                        updated = updated
-                            .replace(Regex("""(?m)^chunkUpdates:\s*1\b"""), "chunkUpdates:4")
-                            .replace(Regex("""(?m)^uploadBudgetKiB:\s*2048\b"""), "uploadBudgetKiB:4096")
-                    }
-                    if (updated != text) {
-                        gf.writeText(updated, Charsets.UTF_8)
-                    }
-                }
-            }
-        }
-        if (needsV122Migration) {
-            runCatching { migrationMarker.writeText("1", Charsets.UTF_8) }
-        }
-        if (needsV131Migration) {
-            runCatching { migrationMarkerV131.writeText("1", Charsets.UTF_8) }
-        }
+        // Let libhorizon_android.so generate horizon-graphics.txt with its own fast upstream defaults
+        // (native Vulkan first, proper chunk update & upload budgets, no forced ANGLE/GL downgrade).
 
         val extrasFiles = listOf(File(context.filesDir, "horizon-extras.txt"), File(root, "horizon-extras.txt"))
         val extrasContent = """
@@ -1209,13 +1159,16 @@ discordPresence:true
         syncLaunchConfigFiles(context)
         ensureSoundAssets(context, targetDir)
         applyLaunchPerformanceSettings(context, targetDir)
-        syncResolutionScale(
+        syncFpsOverlay(
             context,
-            com.movtery.zalithlauncher.setting.AllSettings.resolutionRatio.state
+            com.movtery.zalithlauncher.setting.AllSettings.showFPS.state
         )
 
-        // Deploy ANGLE EGL/GLES native libraries for EGL surface compatibility
-        setupAngleNativeLibs(context)
+        val selectedRenderer = readConfiguredGraphicsApi(context)
+        // Deploy ANGLE only when explicitly using OpenGL ES fallback; native Vulkan needs no ANGLE shim.
+        if (selectedRenderer == "gl") {
+            setupAngleNativeLibs(context)
+        }
 
         // Clear any stale android-error.txt before launch
         clearErrorFiles(context)
@@ -1227,13 +1180,20 @@ discordPresence:true
             val nativeLibDir = File(context.filesDir, "app_data/lib")
             val existingLd = android.system.Os.getenv("LD_LIBRARY_PATH") ?: ""
             android.system.Os.setenv("LD_LIBRARY_PATH", "${nativeLibDir.absolutePath}:$existingLd", true)
-            val selectedRenderer = readConfiguredGraphicsApi(context)
-            if (selectedRenderer == "vulkan" || selectedRenderer == "gl") {
-                android.system.Os.setenv("WGPU_BACKEND", selectedRenderer, true)
-            } else {
-                android.system.Os.unsetenv("WGPU_BACKEND")
+            when (selectedRenderer) {
+                "vulkan" -> {
+                    android.system.Os.setenv("WGPU_BACKEND", "vulkan", true)
+                    android.system.Os.unsetenv("WGPU_GL_FENCE_BEHAVIOR")
+                }
+                "gl" -> {
+                    android.system.Os.setenv("WGPU_BACKEND", "gl", true)
+                    android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
+                }
+                else -> {
+                    android.system.Os.unsetenv("WGPU_BACKEND")
+                    android.system.Os.unsetenv("WGPU_GL_FENCE_BEHAVIOR")
+                }
             }
-            android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
         } catch (_: Throwable) {}
     }
 
@@ -1242,23 +1202,16 @@ discordPresence:true
         runCatching {
             val root = getHorizonClientDir(context)
             root.mkdirs()
+            if (!File(root, RESET_MARKER_V132).exists()) {
+                resetEngineConfig(context, root)
+            }
             val filesDir = context.filesDir
 
             val optFiles = listOf(File(filesDir, "options.txt"), File(root, "options.txt"))
             val defaultFps = defaultFrameRate(context)
             val soundDefaults = mapOf(
                 "guiScale:" to "guiScale:3",
-                "renderDistance:" to "renderDistance:6",
-                "simulationDistance:" to "simulationDistance:6",
-                "mipmapLevels:" to "mipmapLevels:2",
-                "biomeBlendRadius:" to "biomeBlendRadius:2",
-                "cutoutLeaves:" to "cutoutLeaves:true",
-                "ao:" to "ao:true",
-                "entityShadows:" to "entityShadows:true",
-                "renderClouds:" to "renderClouds:\"fancy\"",
-                "textureFiltering:" to "textureFiltering:1",
                 "maxFps:" to "maxFps:$defaultFps",
-                "graphicsPreset:" to "graphicsPreset:\"fancy\"",
                 "soundCategory_master:" to "soundCategory_master:1.0",
                 "soundCategory_music:" to "soundCategory_music:0.8",
                 "soundCategory_record:" to "soundCategory_record:1.0",
@@ -1285,47 +1238,7 @@ discordPresence:true
                     optFile.writeText(text.trim() + "\n", Charsets.UTF_8)
                 }
             }
-
-            val cpuCores = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
-            val optimalWorkers = (cpuCores / 2).coerceIn(2, 4)
-            val gfxFiles = listOf(File(filesDir, "horizon-graphics.txt"), File(root, "horizon-graphics.txt"))
-
-            val gfxContent = """
-preset:fast
-lodDistance:0
-farDetail:none
-caveCulling:true
-entityCulling:true
-chunkUpdates:4
-uploadBudgetKiB:4096
-textureBudgetMiB:192
-sky:true
-fog:true
-weather:true
-animatedTextures:true
-ditherCutoutMips:false
-presentMode:fifo
-framePacing:efficient
-workers:$optimalWorkers
-overlay:off
-resolutionScale:75
-fxaa:false
-taa:false
-upscaling:native
-screenshotQuality:1
-hdr:false
-batteryMode:false
-shadowCache:true
-graphicsApi:gl
-pickedShaderPack:
-            """.trimIndent()
-
-            for (gf in gfxFiles) {
-                if (!gf.exists()) {
-                    gf.parentFile?.mkdirs()
-                    gf.writeText(gfxContent, Charsets.UTF_8)
-                }
-            }
+            // Do not pre-write a throttled horizon-graphics.txt: let Horizon generate its native fast defaults.
         }
     }
 
@@ -1483,15 +1396,20 @@ pickedShaderPack:
     }
 
     private fun readConfiguredGraphicsApi(context: Context): String {
-        val gfx = File(getHorizonClientDir(context), "horizon-graphics.txt")
-        if (gfx.exists()) {
-            val api = runCatching {
-                Regex("""(?m)^graphicsApi:\s*(\S+)""").find(gfx.readText())?.groupValues?.getOrNull(1)
-            }.getOrNull()
-            if (api == "gl" || api == "gles") return "gl"
-            if (api == "vulkan") return "vulkan"
+        val gfxCandidates = listOf(
+            File(getHorizonClientDir(context), "horizon-graphics.txt"),
+            File(context.filesDir, "horizon-graphics.txt"),
+        )
+        for (gfx in gfxCandidates) {
+            if (gfx.exists()) {
+                val api = runCatching {
+                    Regex("""(?m)^graphicsApi:\s*(\S+)""").find(gfx.readText())?.groupValues?.getOrNull(1)
+                }.getOrNull()
+                if (api == "gl" || api == "gles") return "gl"
+                if (api == "vulkan") return "vulkan"
+            }
         }
-        return "gl"
+        return "auto"
     }
 
     private fun defaultFrameRate(context: Context): Int {
@@ -1528,10 +1446,12 @@ pickedShaderPack:
             listOf(File(context.filesDir, "options.txt"), File(root, "options.txt")).forEach {
                 upsertTextSetting(it, "maxFps", maxFps.toString())
             }
-        }
-        listOf(File(context.filesDir, "horizon-graphics.txt"), File(root, "horizon-graphics.txt")).forEach {
-            upsertTextSetting(it, "presentMode", presentMode)
-            upsertTextSetting(it, "batteryMode", batteryMode.toString())
+            listOf(File(context.filesDir, "horizon-graphics.txt"), File(root, "horizon-graphics.txt")).forEach {
+                if (it.exists()) {
+                    upsertTextSetting(it, "presentMode", presentMode)
+                    upsertTextSetting(it, "batteryMode", batteryMode.toString())
+                }
+            }
         }
     }
 
@@ -1539,7 +1459,9 @@ pickedShaderPack:
         val scale = resolutionPct.coerceIn(25, 200)
         val root = getHorizonClientDir(context)
         listOf(File(context.filesDir, "horizon-graphics.txt"), File(root, "horizon-graphics.txt")).forEach {
-            upsertTextSetting(it, "resolutionScale", scale.toString())
+            if (it.exists()) {
+                upsertTextSetting(it, "resolutionScale", scale.toString())
+            }
         }
         listOf(File(context.filesDir, "android-launcher.json"), File(root, "android-launcher.json")).forEach { file ->
             runCatching {

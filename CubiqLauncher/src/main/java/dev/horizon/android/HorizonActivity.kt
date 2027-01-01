@@ -414,12 +414,6 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         init {
             unsealHiddenApis()
             try {
-                val nativeLibDir = com.movtery.zalithlauncher.path.PathManager.DIR_NATIVE_LIB
-                val angleGles = File(nativeLibDir, "libGLESv2_angle.so")
-                val angleEgl = File(nativeLibDir, "libEGL_angle.so")
-                if (angleGles.exists()) runCatching { System.load(angleGles.absolutePath) }
-                if (angleEgl.exists()) runCatching { System.load(angleEgl.absolutePath) }
-
                 var filesDir = File("/data/user/0/com.cubiq.app/files")
                 if (!filesDir.exists()) {
                     filesDir = File("/data/data/com.cubiq.app/files")
@@ -430,13 +424,20 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                     Regex("""(?m)^graphicsApi:\s*(\S+)""").find(gfx.readText())?.groupValues?.getOrNull(1)
                 } else null
                 if (api == "gl" || api == "gles") {
+                    val nativeLibDir = com.movtery.zalithlauncher.path.PathManager.DIR_NATIVE_LIB
+                    val angleGles = File(nativeLibDir, "libGLESv2_angle.so")
+                    val angleEgl = File(nativeLibDir, "libEGL_angle.so")
+                    if (angleGles.exists()) runCatching { System.load(angleGles.absolutePath) }
+                    if (angleEgl.exists()) runCatching { System.load(angleEgl.absolutePath) }
                     android.system.Os.setenv("WGPU_BACKEND", "gl", true)
+                    android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
                 } else if (api == "vulkan") {
                     android.system.Os.setenv("WGPU_BACKEND", "vulkan", true)
+                    android.system.Os.unsetenv("WGPU_GL_FENCE_BEHAVIOR")
                 } else {
                     android.system.Os.unsetenv("WGPU_BACKEND")
+                    android.system.Os.unsetenv("WGPU_GL_FENCE_BEHAVIOR")
                 }
-                android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
             } catch (_: Throwable) {}
             try {
                 var filesDir = File("/data/user/0/com.cubiq.app/files")
@@ -1247,26 +1248,26 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             val existingLd = android.system.Os.getenv("LD_LIBRARY_PATH") ?: ""
             android.system.Os.setenv("LD_LIBRARY_PATH", "${nativeLibDir.absolutePath}:$existingLd", true)
 
-            val angleGles = File(nativeLibDir, "libGLESv2.so")
-            val angleEgl = File(nativeLibDir, "libEGL.so")
-            if (angleGles.exists()) runCatching { System.load(angleGles.absolutePath) }
-            if (angleEgl.exists()) runCatching { System.load(angleEgl.absolutePath) }
-        } catch (_: Throwable) {}
-
-        try {
             val clientDir = com.movtery.zalithlauncher.game.horizon.HorizonManager.getHorizonClientDir(this)
-            val gfx = File(clientDir, "horizon-graphics.txt")
+            val gfx = File(clientDir, "horizon-graphics.txt").takeIf { it.exists() }
+                ?: File(filesDir, "horizon-graphics.txt")
             val api = if (gfx.exists()) {
                 Regex("""(?m)^graphicsApi:\s*(\S+)""").find(gfx.readText())?.groupValues?.getOrNull(1)
             } else null
             if (api == "gl" || api == "gles") {
+                val angleGles = File(nativeLibDir, "libGLESv2.so")
+                val angleEgl = File(nativeLibDir, "libEGL.so")
+                if (angleGles.exists()) runCatching { System.load(angleGles.absolutePath) }
+                if (angleEgl.exists()) runCatching { System.load(angleEgl.absolutePath) }
                 android.system.Os.setenv("WGPU_BACKEND", "gl", true)
+                android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
             } else if (api == "vulkan") {
                 android.system.Os.setenv("WGPU_BACKEND", "vulkan", true)
+                android.system.Os.unsetenv("WGPU_GL_FENCE_BEHAVIOR")
             } else {
                 android.system.Os.unsetenv("WGPU_BACKEND")
+                android.system.Os.unsetenv("WGPU_GL_FENCE_BEHAVIOR")
             }
-            android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
         } catch (_: Throwable) {}
 
         unsealHiddenApis()
@@ -2053,44 +2054,18 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             isVirtualMouseActive = isVirtualMouseMode
         }
 
-        // Real-time frame rate meter (continuous VSYNC Choreographer sampling)
+        // Use Horizon's own real native FPS overlay (horizon-extras.txt -> fps:true/false)
+        // instead of Choreographer VSYNC callbacks, which only measure the 120Hz display refresh rate.
         val showFpsSetting = AllSettings.showFPS.state
-        var liveFps by remember { mutableStateOf<Int?>(null) }
-        DisposableEffect(showFpsSetting, showSplash) {
-            if (!showFpsSetting || showSplash) {
-                liveFps = null
-                onDispose {}
-            } else {
-                var frameCount = 0
-                var lastSampleNs = 0L
-                var isRunning = true
-                val choreographer = Choreographer.getInstance()
-                val callback = object : Choreographer.FrameCallback {
-                    override fun doFrame(frameTimeNanos: Long) {
-                        if (!isRunning) return
-                        if (lastSampleNs == 0L) {
-                            lastSampleNs = frameTimeNanos
-                        } else {
-                            frameCount++
-                            val elapsedNs = frameTimeNanos - lastSampleNs
-                            if (elapsedNs >= 500_000_000L) {
-                                val fps = ((frameCount * 1_000_000_000.0) / elapsedNs).roundToInt().coerceAtLeast(1)
-                                liveFps = fps
-                                frameCount = 0
-                                lastSampleNs = frameTimeNanos
-                            }
-                        }
-                        choreographer.postFrameCallback(this)
-                    }
-                }
-                choreographer.postFrameCallback(callback)
-                onDispose {
-                    isRunning = false
-                    choreographer.removeFrameCallback(callback)
-                }
+        LaunchedEffect(showFpsSetting) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.movtery.zalithlauncher.game.horizon.HorizonManager.syncFpsOverlay(
+                    this@HorizonActivity,
+                    showFpsSetting
+                )
             }
         }
-        val gameFps: Int? = if (showFpsSetting) liveFps else null
+        val gameFps: Int? = null
 
         val showThermalHud = AllSettings.showThermalHud.state
         var thermalSnapshot by remember { mutableStateOf<com.movtery.zalithlauncher.utils.device.ThermalSnapshot?>(null) }
@@ -2673,15 +2648,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                                     contentDescription = "Game Menu",
                                     modifier = Modifier.size(22.dp)
                                 )
-                                if (showFpsSetting) {
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "FPS: ${liveFps ?: 60}",
-                                        color = Color.White,
-                                        fontSize = 11.sp,
-                                        fontFamily = MinecraftFontFamily
-                                    )
-                                }
+                                // Real FPS is rendered natively by Horizon via horizon-extras.txt (fps:true).
                                 if (AllSettings.showMemory.state) {
                                     Spacer(modifier = Modifier.width(6.dp))
                                     val usedMem = android.text.format.Formatter.formatShortFileSize(this@HorizonActivity, com.movtery.zalithlauncher.utils.platform.getUsedMemory(this@HorizonActivity))
@@ -2790,7 +2757,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                             onSavePos = {
                                 ballPosSetting.save()
                             },
-                            gameFps = if (showFpsSetting) (liveFps ?: 60) else null,
+                            gameFps = null,
                             showMemory = AllSettings.showMemory.state,
                             thermalSnapshot = thermalSnapshot,
                             opened = isMenuOpen,
