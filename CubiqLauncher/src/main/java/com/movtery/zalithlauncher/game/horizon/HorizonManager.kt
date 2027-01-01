@@ -1011,13 +1011,17 @@ discordPresence:true
         setSelectedEditionId(context, release.id)
         val appContext = context.applicationContext
 
-        // Clean Starling v0.9.4 engine test for 26.3: launch Starling directly with zero Cubiq overlays/configs.
+        // Clean Starling v0.9.4 engine test for 26.3: launch straight into the game (skip Starling's launcher UI).
         if (release.id == VANILLA_VERSION) {
+            runCatching {
+                File(appContext.filesDir, "launcher-open").delete()
+                File(appContext.filesDir, "launcher-play").writeText("")
+            }
             val starlingIntent = Intent(appContext, io.github.juanluci.starling.GameActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             appContext.startActivity(starlingIntent)
-            Logger.info("HorizonManager", "Launched clean Starling GameActivity (26.3)")
+            Logger.info("HorizonManager", "Launched clean Starling GameActivity directly into game (26.3)")
             return
         }
 
