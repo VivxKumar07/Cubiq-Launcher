@@ -60,7 +60,7 @@ import kotlin.random.Random
 /**
  * Pixel art foil balloon color palette for a single voxel digit.
  */
-private data class BalloonPalette(
+internal data class BalloonPalette(
     val face: Color,
     val faceLight: Color,
     val highlight: Color,
@@ -70,7 +70,7 @@ private data class BalloonPalette(
     val knot: Color,
 )
 
-private val NewYear2027Palettes = listOf(
+internal val NewYear2027Palettes = listOf(
     // '2' - Champagne Gold
     BalloonPalette(
         face = Color(0xFFFFCA28),
@@ -113,7 +113,50 @@ private val NewYear2027Palettes = listOf(
     ),
 )
 
-// 7x9 chunky voxel pixel bitmaps for balloon digits '2', '0', '7'
+internal val NewYear2026Palettes = listOf(
+    // '2' - Weathered Antique Gold
+    BalloonPalette(
+        face = Color(0xFFC29B48),
+        faceLight = Color(0xFFE0C078),
+        highlight = Color(0xFFF5E6C0),
+        depthSide = Color(0xFF6B501B),
+        outline = Color(0xFF2B1E08),
+        glow = Color(0x33C8A44E),
+        knot = Color(0xFF7D5F22),
+    ),
+    // '0' - Smoked Bronze
+    BalloonPalette(
+        face = Color(0xFFA68646),
+        faceLight = Color(0xFFCBA966),
+        highlight = Color(0xFFECE0BE),
+        depthSide = Color(0xFF5A4519),
+        outline = Color(0xFF261C09),
+        glow = Color(0x2EBB994E),
+        knot = Color(0xFF6E5320),
+    ),
+    // '2' - Vintage Champagne
+    BalloonPalette(
+        face = Color(0xFFBFA058),
+        faceLight = Color(0xFFDEC480),
+        highlight = Color(0xFFF6E9C8),
+        depthSide = Color(0xFF6D5422),
+        outline = Color(0xFF2B1F0A),
+        glow = Color(0x30CAA854),
+        knot = Color(0xFF7E6128),
+    ),
+    // '6' - Aged Copper-Gold
+    BalloonPalette(
+        face = Color(0xFFA87D3E),
+        faceLight = Color(0xFFCFA460),
+        highlight = Color(0xFFEFDFB8),
+        depthSide = Color(0xFF5B3F17),
+        outline = Color(0xFF261907),
+        glow = Color(0x2EBC8E45),
+        knot = Color(0xFF6D4C1D),
+    ),
+)
+
+// 7x9 chunky voxel pixel bitmaps for balloon digits '2', '0', '6', '7'
 private val DIGIT_2 = arrayOf(
     "0111110",
     "1111111",
@@ -138,6 +181,18 @@ private val DIGIT_0 = arrayOf(
     "0111110",
 )
 
+private val DIGIT_6 = arrayOf(
+    "0111110",
+    "1111111",
+    "1100000",
+    "1111110",
+    "1111111",
+    "1100011",
+    "1100011",
+    "1111111",
+    "0111110",
+)
+
 private val DIGIT_7 = arrayOf(
     "1111111",
     "1111111",
@@ -150,7 +205,8 @@ private val DIGIT_7 = arrayOf(
     "0011000",
 )
 
-private val DIGITS_2027 = listOf(DIGIT_2, DIGIT_0, DIGIT_2, DIGIT_7)
+internal val DIGITS_2026 = listOf(DIGIT_2, DIGIT_0, DIGIT_2, DIGIT_6)
+internal val DIGITS_2027 = listOf(DIGIT_2, DIGIT_0, DIGIT_2, DIGIT_7)
 
 private data class BalloonPopParticle(
     val x: Float,
@@ -378,7 +434,7 @@ fun Minecraft2027Balloons(
     }
 }
 
-private fun DrawScope.drawVoxelBalloonDigit(
+internal fun DrawScope.drawVoxelBalloonDigit(
     grid: Array<String>,
     origin: Offset,
     px: Float,

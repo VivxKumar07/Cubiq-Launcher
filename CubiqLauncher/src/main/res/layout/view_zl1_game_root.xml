@@ -61,7 +61,7 @@
                 android:background="@android:color/darker_gray"
                 android:ems="10"
                 android:imeOptions="flagNoFullscreen|flagNoExtractUi|flagNoPersonalizedLearning|actionDone"
-                android:inputType="text|textNoSuggestions|textFilter"
+                android:inputType="textVisiblePassword|textNoSuggestions"
                 tools:ignore="TouchTargetSizeCheck" />
 
         </net.kdt.pojavlaunch.customcontrols.ControlLayout>

@@ -51,6 +51,8 @@ final class SdlImeController {
 
     private static final FieldTapGate taps = new FieldTapGate();
     private static int fieldX, fieldY, fieldWidth, fieldHeight, fieldType;
+    private static long lastGameTapAt = -1L;
+    private static float lastGameTapX, lastGameTapY;
 
     private SdlImeController() {
     }
@@ -59,7 +61,13 @@ final class SdlImeController {
         if (SDLActivity.mLayout == null || !SdlBridge.getSdlImeAutoShowEnabled()) return;
         int[] origin = new int[2];
         SDLActivity.mLayout.getLocationOnScreen(origin);
-        taps.record(rawX - origin[0], rawY - origin[1], android.os.SystemClock.uptimeMillis());
+        float lx = rawX - origin[0];
+        float ly = rawY - origin[1];
+        long now = android.os.SystemClock.uptimeMillis();
+        lastGameTapAt = now;
+        lastGameTapX = lx;
+        lastGameTapY = ly;
+        taps.record(lx, ly, now);
         if (mTextInputActive && !mKeyboardShown && fieldWidth > 0) {
             doShow(Source.GAME, fieldType, fieldX, fieldY, fieldWidth, fieldHeight);
         }
@@ -84,6 +92,7 @@ final class SdlImeController {
 
     static void reset() {
         taps.clear();
+        lastGameTapAt = -1L;
         fieldWidth = 0;
         if (mEdit != null) {
             ViewParent parent = mEdit.getParent();
@@ -95,6 +104,7 @@ final class SdlImeController {
         mTextInputActive = false;
         mKeyboardShown = false;
         mForcedByLauncher = false;
+        SdlBridge.notifyImeVisible(false);
     }
 
     static void requestShow(Source source) {
@@ -133,6 +143,7 @@ final class SdlImeController {
             return;
         }
         mKeyboardShown = visible;
+        SdlBridge.notifyImeVisible(visible);
         Log.i(TAG, "IME: visibility changed to " + (visible ? "shown" : "hidden"));
         if (visible) {
             SDLActivity.onNativeScreenKeyboardShown();
@@ -175,8 +186,22 @@ final class SdlImeController {
                 tapW = Math.round(w * sx);
                 tapH = Math.round(h * sy);
             }
-            if (!SdlBridge.getSdlImeAutoShowEnabled() ||
-                    !taps.consume(tapX, tapY, tapW, tapH, android.os.SystemClock.uptimeMillis())) return;
+            if (layoutW > 0 && layoutH > 0 && tapW > 1 && tapH > 1) {
+                float cx = (tapX + tapW / 2f) / layoutW;
+                float cy = (tapY + tapH / 2f) / layoutH;
+                SdlBridge.updateImeFieldCenter(cx, cy);
+            }
+            if (!SdlBridge.getSdlImeAutoShowEnabled()) return;
+            long now = android.os.SystemClock.uptimeMillis();
+            boolean insideStrict = taps.consume(tapX, tapY, tapW, tapH, now);
+            boolean recentTap = lastGameTapAt >= 0 && now >= lastGameTapAt && (now - lastGameTapAt) <= 1500L;
+            boolean insideScaled = recentTap && tapW > 1 && tapH > 1
+                    && lastGameTapX >= tapX - 24f && lastGameTapX <= tapX + tapW + 24f
+                    && lastGameTapY >= tapY - 24f && lastGameTapY <= tapY + tapH + 24f;
+            boolean placeholderTap = recentTap && (now - lastGameTapAt) <= 1000L && (tapW <= 1 || tapH <= 1);
+            if (!insideStrict && !insideScaled && !placeholderTap) return;
+            lastGameTapAt = -1L;
+            taps.clear();
             TouchCharInput.disableActiveInput();
         } else if (!mTextInputActive && !mForcedByLauncher) {
             // 游戏侧文本输入通道关闭（如模组自绘输入界面会主动关闭通道）时，
@@ -216,6 +241,7 @@ final class SdlImeController {
         boolean shown = imm.showSoftInput(mEdit, InputMethodManager.SHOW_IMPLICIT);
         if (shown) {
             mKeyboardShown = true;
+            SdlBridge.notifyImeVisible(true);
             Log.i(TAG, "IME: shown by " + source);
             SDLActivity.onNativeScreenKeyboardShown();
         } else {
@@ -226,6 +252,7 @@ final class SdlImeController {
                 if (!target.hasFocus()) target.requestFocus();
                 if (imm.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)) {
                     mKeyboardShown = true;
+                    SdlBridge.notifyImeVisible(true);
                     Log.i(TAG, "IME: shown (deferred) by " + reqSource);
                     SDLActivity.onNativeScreenKeyboardShown();
                 }
@@ -251,7 +278,11 @@ final class SdlImeController {
 
     private static void doHide(Source source) {
         taps.clear();
-        if (source == Source.GAME) fieldWidth = 0;
+        lastGameTapAt = -1L;
+        if (source == Source.GAME) {
+            fieldWidth = 0;
+            SdlBridge.updateImeFieldCenter(-1f, -1f);
+        }
         if (mForcedByLauncher && source != Source.GAME) {
             // 还原启动器代开的 native 通道（游戏自行关闭时已无需重复操作）
             SdlBridge.setNativeTextInputActive(false);
@@ -260,12 +291,17 @@ final class SdlImeController {
 
         if (mEdit == null) {
             Log.i(TAG, "IME: no text edit available, hide ignored");
+            if (mKeyboardShown) {
+                mKeyboardShown = false;
+                SdlBridge.notifyImeVisible(false);
+            }
             SdlBridge.requestComposeFocus();
             return;
         }
         forceHideIme();
         if (mKeyboardShown) {
             mKeyboardShown = false;
+            SdlBridge.notifyImeVisible(false);
             Log.i(TAG, "IME: hidden");
             SDLActivity.onNativeScreenKeyboardHidden();
         }

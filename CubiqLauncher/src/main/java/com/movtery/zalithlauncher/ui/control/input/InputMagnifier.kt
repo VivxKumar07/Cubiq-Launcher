@@ -61,6 +61,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -82,22 +84,36 @@ class InputMagnifierState {
         private set
     var zoom by mutableFloatStateOf(MinMagnifierZoom)
         private set
-    var sourceCenter by mutableStateOf(Offset(0f, 1f))
+    var sourceCenter by mutableStateOf(Offset(0.5f, 0.48f))
         private set
+    var userAdjustedViewport by mutableStateOf(false)
+        private set
+    var contentBoundsInWindow by mutableStateOf<Rect?>(null)
 
     fun close() {
         isVisible = false
         dismissedForInput = true
+        contentBoundsInWindow = null
     }
 
     fun resetInputSession() {
         isVisible = false
         dismissedForInput = false
+        userAdjustedViewport = false
+        contentBoundsInWindow = null
+    }
+
+    fun focusOn(center: Offset) {
+        sourceCenter = Offset(
+            x = center.x.coerceIn(0f, 1f),
+            y = center.y.coerceIn(0f, 1f)
+        )
     }
 
     fun saveViewport(zoom: Float, sourceCenter: Offset) {
         this.zoom = zoom.coerceIn(MinMagnifierZoom, MaxMagnifierZoom)
         this.sourceCenter = sourceCenter
+        this.userAdjustedViewport = true
     }
 }
 
@@ -110,6 +126,7 @@ fun InputMagnifier(
     frameVersion: () -> Long,
     modifier: Modifier = Modifier,
     imeOcclusionPx: Int? = null,
+    focusCenter: Offset? = null,
     floatingContent: (@Composable BoxScope.() -> Unit)? = null
 ) {
     val density = LocalDensity.current
@@ -134,8 +151,14 @@ fun InputMagnifier(
     LaunchedEffect(inputOccludesGame) {
         if (!inputOccludesGame) {
             state.isVisible = false
+            state.contentBoundsInWindow = null
         } else if (!state.dismissedForInput && AllSettings.imeMagnifierAutoShow.state) {
             state.isVisible = true
+        }
+    }
+    LaunchedEffect(inputOccludesGame, focusCenter) {
+        if (inputOccludesGame && focusCenter != null && !state.userAdjustedViewport) {
+            state.focusOn(focusCenter)
         }
     }
 
@@ -149,7 +172,17 @@ fun InputMagnifier(
             if (inputOccludesGame) {
                 if (state.isVisible) {
                     MagnifierWindow(
-                        modifier = Modifier.align(Alignment.Center),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .onGloballyPositioned { coords ->
+                                val b = coords.boundsInWindow()
+                                state.contentBoundsInWindow = Rect(
+                                    b.left.toInt(),
+                                    b.top.toInt(),
+                                    b.right.toInt(),
+                                    b.bottom.toInt()
+                                )
+                            },
                         state = state,
                         frame = frame,
                         frameVersion = frameVersion,
@@ -161,7 +194,16 @@ fun InputMagnifier(
                             .align(Alignment.BottomEnd)
                             .padding(all = 16.dp)
                             .size(40.dp)
-                            .focusProperties { canFocus = false },
+                            .focusProperties { canFocus = false }
+                            .onGloballyPositioned { coords ->
+                                val b = coords.boundsInWindow()
+                                state.contentBoundsInWindow = Rect(
+                                    b.left.toInt(),
+                                    b.top.toInt(),
+                                    b.right.toInt(),
+                                    b.bottom.toInt()
+                                )
+                            },
                         colors = IconButtonDefaults.iconButtonColors(
                             containerColor = Color.Black.copy(alpha = 0.55f),
                             contentColor = Color.White,
@@ -192,6 +234,11 @@ private fun MagnifierWindow(
 ) {
     var zoom by remember { mutableFloatStateOf(state.zoom) }
     var sourceCenter by remember { mutableStateOf(state.sourceCenter) }
+    LaunchedEffect(state.sourceCenter, state.userAdjustedViewport) {
+        if (!state.userAdjustedViewport) {
+            sourceCenter = state.sourceCenter
+        }
+    }
 
     Surface(
         modifier = modifier

@@ -223,6 +223,12 @@ public class MinecraftGLSurface extends View implements GrabListener {
             CallbackBridge.sendCursorPos(e.getX(i) * AllStaticSettings.scaleFactor, e.getY(i) * AllStaticSettings.scaleFactor);
             return true;
         }
+        if (mTouchCharInput != null && mTouchCharInput.hasFocus()
+                && e.getActionMasked() == MotionEvent.ACTION_UP) {
+            if (com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.hideKeyboard()) {
+                return true;
+            }
+        }
         if (mIngameProcessor == null || mInGUIProcessor == null) return true;
         updateGrabState(CallbackBridge.isGrabbing());
         return mCurrentTouchProcessor.processTouchEvent(e);

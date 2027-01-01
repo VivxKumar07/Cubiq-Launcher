@@ -909,10 +909,15 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
 
         private var forwardingTouch = false
         private var forwardingEditorTouch = false
+        private var imeDismissDownX = 0f
+        private var imeDismissDownY = 0f
+        private var imeDismissCandidate = false
+        private val imeTouchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
                 forwardingTouch = false
+                imeDismissCandidate = false
                 val editor = window.currentFocus as? EditText
                 val bounds = Rect()
                 forwardingEditorTouch = editor != null && editor.getGlobalVisibleRect(bounds) &&
@@ -920,8 +925,37 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 if (forwardingEditorTouch && editor != null) showGameKeyboard(editor)
             }
             if (forwardingEditorTouch) return window.superDispatchTouchEvent(ev)
-            if (!forwardingTouch && super.dispatchTouchEvent(ev)) return true
-            if (gameImeVisible) return true
+            if (!forwardingTouch && super.dispatchTouchEvent(ev)) {
+                imeDismissCandidate = false
+                return true
+            }
+            if (gameImeVisible) {
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        val magBounds = inputMagnifierState.contentBoundsInWindow
+                        val insideMag = magBounds != null && magBounds.contains(ev.x.toInt(), ev.y.toInt())
+                        if (!insideMag) {
+                            imeDismissCandidate = true
+                            imeDismissDownX = ev.x
+                            imeDismissDownY = ev.y
+                        }
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        if (imeDismissCandidate) {
+                            val dist = kotlin.math.hypot((ev.x - imeDismissDownX).toDouble(), (ev.y - imeDismissDownY).toDouble()).toFloat()
+                            if (dist > imeTouchSlop) imeDismissCandidate = false
+                        }
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        if (imeDismissCandidate) {
+                            imeDismissCandidate = false
+                            hideGameKeyboard()
+                        }
+                    }
+                    MotionEvent.ACTION_CANCEL -> imeDismissCandidate = false
+                }
+                return true
+            }
             if (isModalState || isEditingControlsActive || isEnginePointerCaptured) {
                 if (forwardingTouch) dispatchGlfwMouseButton(0, false)
                 forwardingTouch = false
@@ -1047,10 +1081,9 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD ||
             variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         if (!isPassword && (type and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT) {
-            var desiredType = type or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            if (variation == InputType.TYPE_TEXT_VARIATION_NORMAL) {
-                desiredType = desiredType or InputType.TYPE_TEXT_VARIATION_FILTER
-            }
+            val desiredType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             if (desiredType != type) {
                 editor.inputType = desiredType
             }
@@ -1079,6 +1112,13 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         }
     }
 
+    private fun hideGameKeyboard() {
+        val editor = (window.currentFocus as? EditText) ?: findGameEditText(window.decorView)
+        val imm = getSystemService(InputMethodManager::class.java)
+        val token = editor?.windowToken ?: window.decorView.windowToken
+        imm?.hideSoftInputFromWindow(token, 0)
+    }
+
     private fun toggleGameKeyboard() {
         val editor = (window.currentFocus as? EditText) ?: findGameEditText(window.decorView)
         if (editor == null) {
@@ -1086,7 +1126,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             return
         }
         if (gameImeVisible) {
-            getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(editor.windowToken, 0)
+            hideGameKeyboard()
         } else {
             showGameKeyboard(editor)
         }
@@ -1452,12 +1492,32 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             }
         }
 
+        val editorFocusCenter = remember(gameImeVisible) {
+            val editor = (window.currentFocus as? EditText) ?: findGameEditText(window.decorView)
+            val bounds = Rect()
+            val winW = window.decorView.width
+            val winH = window.decorView.height
+            if (editor != null && winW > 0 && winH > 0 && editor.getGlobalVisibleRect(bounds) &&
+                bounds.width() > 4 && bounds.height() > 4
+            ) {
+                Offset(
+                    x = (bounds.exactCenterX() / winW).coerceIn(0f, 1f),
+                    y = (bounds.exactCenterY() / winH).coerceIn(0f, 1f)
+                )
+            } else if (isEnginePointerCaptured) {
+                Offset(0.5f, 0.96f)
+            } else {
+                Offset(0.5f, 0.45f)
+            }
+        }
+
         InputMagnifier(
             inputEnabled = gameImeVisible,
             state = state,
             frame = { frame },
             frameVersion = { frameVersion },
             imeOcclusionPx = gameImeBottom,
+            focusCenter = editorFocusCenter,
             floatingContent = {
                 Row(
                     modifier = Modifier

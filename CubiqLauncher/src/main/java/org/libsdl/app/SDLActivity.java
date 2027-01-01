@@ -391,6 +391,10 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         return SdlImeController.isTextInputActive();
     }
 
+    public static boolean isSDLKeyboardShown(){
+        return SdlImeController.isKeyboardShown();
+    }
+
     public static void enableSDLEditKeyboard(){
         SdlImeController.requestShow(SdlImeController.Source.LAUNCHER);
     }
@@ -1498,6 +1502,11 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
     public static boolean handleKeyEvent(View v, int keyCode, KeyEvent event, InputConnection ic) {
         if (!SdlBridge.getSdlEnabled()) return false;
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+                || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE) {
+            return false;
+        }
         int deviceId = event.getDeviceId();
         int source = event.getSource();
 

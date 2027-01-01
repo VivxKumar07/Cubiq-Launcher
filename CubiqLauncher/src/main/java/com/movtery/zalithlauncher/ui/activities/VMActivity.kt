@@ -137,8 +137,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -1061,9 +1065,28 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                     }
 
                     is EventViewModel.Event.Game.SwitchIme -> {
-
-                        vmViewModel.textInputMode = event.mode ?: vmViewModel.textInputMode.switch()
-
+                        if (SdlBridge.sdlEnabled && SdlBridge.isSdlRenderActive()) {
+                            val wantOpen = when (event.mode) {
+                                TextInputMode.ENABLE -> true
+                                TextInputMode.DISABLE -> false
+                                null -> !SDLActivity.isSDLKeyboardShown() && !SdlBridge.imeVisible.value
+                            }
+                            if (wantOpen) {
+                                SDLActivity.enableSDLEditKeyboard()
+                                vmViewModel.textInputMode = TextInputMode.ENABLE
+                            } else {
+                                SDLActivity.disableSDLEditKeyboard()
+                                vmViewModel.textInputMode = TextInputMode.DISABLE
+                            }
+                        } else if (isZl1GameMode) {
+                            when (event.mode) {
+                                TextInputMode.ENABLE -> com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.toggleKeyboard()
+                                TextInputMode.DISABLE -> com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.hideKeyboard()
+                                null -> com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.toggleKeyboard()
+                            }
+                        } else {
+                            vmViewModel.textInputMode = event.mode ?: vmViewModel.textInputMode.switch()
+                        }
                     }
 
                     is EventViewModel.Event.Game.KeyHandle -> {
@@ -1201,13 +1224,49 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                     }
 
                     val sdlEnabled by SdlBridge.enabled.collectAsStateWithLifecycle()
+                    val sdlImeVisible by SdlBridge.imeVisible.collectAsStateWithLifecycle()
+                    val sdlFieldCenter by SdlBridge.imeFieldCenter.collectAsStateWithLifecycle()
+                    val cursorMode by ZLBridgeStates.cursorMode.collectAsStateWithLifecycle()
+                    val gameInputArea by withHandler { inputArea }.collectAsStateWithLifecycle()
                     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-                    val sdlTyping = sdlEnabled && WindowInsets.isImeVisible
+                    val isImeInsetVisible = WindowInsets.isImeVisible
+                    val sdlTyping = sdlEnabled && (sdlImeVisible || isImeInsetVisible)
+
+                    LaunchedEffect(sdlEnabled, sdlImeVisible) {
+                        if (sdlEnabled) {
+                            val desired = if (sdlImeVisible) TextInputMode.ENABLE else TextInputMode.DISABLE
+                            if (vmViewModel.textInputMode != desired) {
+                                vmViewModel.textInputMode = desired
+                            }
+                        }
+                    }
+
+                    val magnifierFocusCenter = remember(
+                        sdlFieldCenter,
+                        gameInputArea,
+                        vmViewModel.screenSize,
+                        cursorMode
+                    ) {
+                        val area = gameInputArea
+                        when {
+                            sdlFieldCenter != null -> sdlFieldCenter
+                            area != null && vmViewModel.screenSize.width > 0 && vmViewModel.screenSize.height > 0 -> {
+                                androidx.compose.ui.geometry.Offset(
+                                    x = ((area.left + area.right) / 2f / vmViewModel.screenSize.width).coerceIn(0f, 1f),
+                                    y = ((area.top + area.bottom) / 2f / vmViewModel.screenSize.height).coerceIn(0f, 1f)
+                                )
+                            }
+                            cursorMode == CURSOR_DISABLED -> androidx.compose.ui.geometry.Offset(0.5f, 0.96f)
+                            else -> androidx.compose.ui.geometry.Offset(0.5f, 0.45f)
+                        }
+                    }
+
                     InputMagnifier(
                         inputEnabled = vmViewModel.textInputMode == TextInputMode.ENABLE || sdlTyping || zl1Typing,
                         state = vmViewModel.inputMagnifierState,
                         frame = { magnifierFrame },
                         frameVersion = { magnifierFrameVersion },
+                        focusCenter = magnifierFocusCenter,
                         floatingContent = {
                             MagnifierFloatingControls(
                                 modifier = Modifier
@@ -1218,16 +1277,145 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                         }
                     )
 
-
-
                     //鼠标变更为抓获模式时，应该关闭输入框
-
-                    val cursorMode by ZLBridgeStates.cursorMode.collectAsStateWithLifecycle()
-
                     LaunchedEffect(cursorMode) {
+                        if (cursorMode == CURSOR_DISABLED && !sdlImeVisible) vmViewModel.disableInputMode()
+                    }
 
-                        if (cursorMode == CURSOR_DISABLED) vmViewModel.disableInputMode()
+                    // Unified Cubiq-style fullscreen loading screen for Java Edition across ALL control modes (ZL1, ZL2, Pocket, SDL)
+                    val javaGameHandler = vmViewModel.session.handler as? GameHandler
+                    if (javaGameHandler != null) {
+                        var userDismissedLoading by remember { mutableStateOf(false) }
+                        var showCloseConfirm by remember { mutableStateOf(false) }
+                        var loadingStatus by remember { mutableStateOf("Initializing game engine...") }
+                        LaunchedEffect(javaGameHandler.isGameRendering, userDismissedLoading) {
+                            if (javaGameHandler.isGameRendering || userDismissedLoading) return@LaunchedEffect
+                            delay(1500L)
+                            if (!javaGameHandler.isGameRendering) loadingStatus = "Loading core resources..."
+                            delay(2500L)
+                            if (!javaGameHandler.isGameRendering) loadingStatus = "Preparing graphics renderer..."
+                            delay(3000L)
+                            if (!javaGameHandler.isGameRendering) loadingStatus = "Starting title screen..."
+                        }
 
+                        if (showCloseConfirm) {
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { showCloseConfirm = false },
+                                containerColor = Color(0xFF1E2026),
+                                title = {
+                                    Text(
+                                        text = "Close Minecraft?",
+                                        fontFamily = com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = "Do you really want to close Minecraft?",
+                                        fontFamily = com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily,
+                                        color = Color(0xFFE0E0E0)
+                                    )
+                                },
+                                confirmButton = {
+                                    com.movtery.zalithlauncher.ui.components.MinecraftButton(
+                                        text = "YES",
+                                        style = com.movtery.zalithlauncher.ui.components.MinecraftButtonStyle.RED,
+                                        onClick = {
+                                            showCloseConfirm = false
+                                            com.movtery.zalithlauncher.terracotta.Terracotta.setWaiting(false)
+                                            runCatching {
+                                                CallbackBridge.sendKeyPress(LwjglGlfwKeycode.GLFW_KEY_ESCAPE.toInt(), 0, true)
+                                                CallbackBridge.sendKeyPress(LwjglGlfwKeycode.GLFW_KEY_ESCAPE.toInt(), 0, false)
+                                                CallbackBridge.nativeSetWindowAttrib(0x00020001, 1)
+                                            }
+                                            ZLNativeInvoker.closeFromMenu()
+                                        },
+                                        modifier = Modifier.height(34.dp),
+                                        fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                    )
+                                },
+                                dismissButton = {
+                                    com.movtery.zalithlauncher.ui.components.MinecraftButton(
+                                        text = "NO",
+                                        style = com.movtery.zalithlauncher.ui.components.MinecraftButtonStyle.STONE,
+                                        onClick = { showCloseConfirm = false },
+                                        modifier = Modifier.height(34.dp),
+                                        fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                    )
+                                }
+                            )
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = !javaGameHandler.isGameRendering && !userDismissedLoading,
+                            enter = androidx.compose.animation.fadeIn(),
+                            exit = androidx.compose.animation.fadeOut()
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                androidx.compose.foundation.Image(
+                                    painter = painterResource(R.drawable.art_mounts_of_mayhem),
+                                    contentDescription = null,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.55f))
+                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Text(
+                                        text = "Cubiq Launcher",
+                                        color = Color.White,
+                                        fontFamily = com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        fontSize = androidx.compose.ui.unit.TextUnit(32f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                    )
+                                    Text(
+                                        text = "Minecraft Java Edition",
+                                        color = Color(0xFFD0D0D0),
+                                        fontFamily = com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily,
+                                        fontSize = androidx.compose.ui.unit.TextUnit(18f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                    )
+                                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(8.dp))
+                                    com.movtery.zalithlauncher.ui.components.MinecraftPixelDonutSpinner(size = 38.dp)
+                                    Text(
+                                        text = loadingStatus,
+                                        color = Color(0xFFA0A0A0),
+                                        fontFamily = com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily,
+                                        fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 18.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    com.movtery.zalithlauncher.ui.components.MinecraftButton(
+                                        text = "HIDE",
+                                        style = com.movtery.zalithlauncher.ui.components.MinecraftButtonStyle.STONE,
+                                        onClick = { userDismissedLoading = true },
+                                        modifier = Modifier.height(34.dp).widthIn(min = 84.dp),
+                                        fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                    )
+                                    com.movtery.zalithlauncher.ui.components.MinecraftButton(
+                                        text = "CLOSE",
+                                        style = com.movtery.zalithlauncher.ui.components.MinecraftButtonStyle.RED,
+                                        onClick = { showCloseConfirm = true },
+                                        modifier = Modifier.height(34.dp).widthIn(min = 84.dp),
+                                        fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                    )
+                                }
+                            }
+                        }
                     }
 
 
@@ -1299,14 +1487,18 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
         }
 
         runCatching {
+            val view = gameSurfaceView
+            if (vmViewModel.isRunning && view is SurfaceView && view.holder.surface?.isValid == true) {
+                ZLBridge.setupBridgeWindow(view.holder.surface)
+            }
             org.libsdl.app.SDLActivity.getSDLSurface()?.let { surface ->
                 surface.post {
                     surface.surfaceChanged()
                 }
             }
             // Bug 10: Refresh window size and redraw on resume so non-SDL surfaces (GL4ES, LTW, Zink) recover from black screen
-            val viewWidth = gameSurfaceView?.width ?: 0
-            val viewHeight = gameSurfaceView?.height ?: 0
+            val viewWidth = view?.width ?: 0
+            val viewHeight = view?.height ?: 0
             if (viewWidth > 0 && viewHeight > 0) {
                 requestRefreshWindowSize(screenSize = referenceScreenSize(fallback = IntSize(viewWidth, viewHeight)))
             }
@@ -1606,6 +1798,13 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
+        ) {
+            return super.dispatchKeyEvent(event)
+        }
 
         if (!vmViewModel.keyHandle) return super.dispatchKeyEvent(event)
 

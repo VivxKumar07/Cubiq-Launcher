@@ -96,6 +96,17 @@ class ZL1InGameController(
         }
 
         @JvmStatic
+        fun hideKeyboard(): Boolean {
+            val controller = activeController?.get() ?: return false
+            if (!controller.rootBinding.mainTouchCharInput.hasFocus()) return false
+            val imm = controller.activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            imm?.hideSoftInputFromWindow(controller.rootBinding.mainTouchCharInput.windowToken, 0)
+            controller.rootBinding.mainTouchCharInput.disable()
+            isKeyboardActiveState = false
+            return true
+        }
+
+        @JvmStatic
         fun toggleMouse(@Suppress("UNUSED_PARAMETER") context: android.content.Context): Boolean {
             val controller = activeController?.get() ?: return false
             controller.toggleMouse()

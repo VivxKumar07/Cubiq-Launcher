@@ -45,6 +45,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -71,15 +73,9 @@ import kotlin.random.Random
 private val CubicOutEasing = CubicBezierEasing(0.16f, 1.0f, 0.3f, 1.0f)
 private const val BREAK_MOMENT_MS = 980L
 
-// 5x7 crisp pixel grids to render "2026" breaking cleanly into individual voxel shards
-private val PIXEL_2 = arrayOf("01110", "10001", "00001", "00110", "01000", "10000", "11111")
-private val PIXEL_0 = arrayOf("01110", "10001", "10011", "10101", "11001", "10001", "01110")
-private val PIXEL_6 = arrayOf("01110", "10000", "11110", "10001", "10001", "10001", "01110")
-private val DIGITS_2026 = listOf(PIXEL_2, PIXEL_0, PIXEL_2, PIXEL_6)
-
 private data class ShatterVoxel(
-    val normX: Float, // offset relative to 2026 lockup width (-0.5..0.5)
-    val normY: Float, // offset relative to 2026 lockup height (-0.5..0.5)
+    val normX: Float, // offset relative to 2026 balloon lockup width (-0.5..0.5)
+    val normY: Float, // offset relative to 2026 balloon lockup height (-0.5..0.5)
     val vx: Float,
     val vy: Float,
     val spinDeg: Float,
@@ -127,30 +123,31 @@ fun CubiqOpeningIntroOverlay(
     val flashAlpha = remember { Animatable(0f) }
     val fireworkProgress = remember { Animatable(0f) }
 
-    val revealScale = remember { Animatable(0.58f) }
+    val revealScale = remember { Animatable(0.92f) }
     val revealAlpha = remember { Animatable(0f) }
-    val revealOffsetY = remember { Animatable(38f) }
+    val revealOffsetY = remember { Animatable(0f) }
 
     val exitAlpha = remember { Animatable(1f) }
     val exitZoom = remember { Animatable(1f) }
     val starTime = remember { Animatable(0f) }
+    var balloonSlotCenter by remember { mutableStateOf<Offset?>(null) }
 
     val introAudio = remember { IntroFanfarePlayer() }
 
-    // Precompute actual voxel shards directly from the "2026" pixel coordinates!
+    // Precompute actual voxel shards directly from the 7x9 "2026" balloon pixel coordinates!
     val voxels = remember {
         val rng = Random(2027)
-        val out = ArrayList<ShatterVoxel>(140)
-        val totalCols = 4 * 6 - 1
+        val out = ArrayList<ShatterVoxel>(220)
+        val totalCols = 4f * 8.2f - 0.4f
         DIGITS_2026.forEachIndexed { dIdx, grid ->
-            val colStart = dIdx * 6
+            val colStart = dIdx * 8.2f
             for (r in grid.indices) {
                 for (c in grid[r].indices) {
                     if (grid[r][c] == '1') {
-                        val nx = ((colStart + c) / totalCols.toFloat()) - 0.5f
-                        val ny = (r / 6f) - 0.5f
+                        val nx = ((colStart + c + 0.5f) / totalCols) - 0.5f
+                        val ny = ((r + 0.5f) / 9f) - 0.5f
                         val angle = kotlin.math.atan2(ny.toDouble(), nx.toDouble()).toFloat() + (rng.nextFloat() - 0.5f) * 0.7f
-                        val speed = 170f + rng.nextFloat() * 340f
+                        val speed = 150f + rng.nextFloat() * 320f
                         out.add(
                             ShatterVoxel(
                                 normX = nx,
@@ -159,8 +156,8 @@ fun CubiqOpeningIntroOverlay(
                                 vy = sin(angle) * speed - 90f - rng.nextFloat() * 140f,
                                 spinDeg = (rng.nextFloat() - 0.5f) * 720f,
                                 sizeFactor = 0.85f + rng.nextFloat() * 0.5f,
-                                isGold = rng.nextFloat() < 0.55f,
-                                isBright = rng.nextFloat() < 0.30f,
+                                isGold = rng.nextFloat() < 0.58f,
+                                isBright = rng.nextFloat() < 0.28f,
                             )
                         )
                     }
@@ -189,21 +186,22 @@ fun CubiqOpeningIntroOverlay(
     }
 
     LaunchedEffect(Unit) {
-        // Play ambient twinkle continuously during intro
+        // Start ambient twinkle and prepare intro audio in parallel so visuals never stall on a blank screen
         launch {
             starTime.animateTo(10f, tween(3400, easing = LinearEasing))
         }
-
         if (
             customState.soundMode != UiSoundMode.OFF &&
             customState.soundVolumePct > 0 &&
             !MinecraftSoundHelper.isDeviceAudioMuted()
         ) {
-            withContext(Dispatchers.Default) {
-                introAudio.prepare(volumePct = customState.soundVolumePct)
-            }
-            withContext(Dispatchers.IO) {
-                introAudio.playPrepared()
+            launch {
+                withContext(Dispatchers.Default) {
+                    introAudio.prepare(volumePct = customState.soundVolumePct)
+                }
+                withContext(Dispatchers.IO) {
+                    introAudio.playPrepared()
+                }
             }
         }
 
@@ -235,11 +233,11 @@ fun CubiqOpeningIntroOverlay(
                 fireworkProgress.animateTo(1f, tween(1350, easing = LinearEasing))
             }
 
-            // Phase 3: 2027 balloons + Cubiq lockup soar in!
-            delay(160L)
-            launch { revealAlpha.animateTo(1f, tween(400, easing = FastOutSlowInEasing)) }
-            launch { revealOffsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)) }
-            revealScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow))
+            // Phase 3: 2027 balloons burst into existence at the EXACT SAME position as 2026!
+            delay(80L)
+            launch { revealAlpha.animateTo(1f, tween(360, easing = FastOutSlowInEasing)) }
+            launch { revealOffsetY.animateTo(0f, tween(260, easing = FastOutSlowInEasing)) }
+            revealScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessMediumLow))
 
             delay(980L)
         } else {
@@ -278,16 +276,17 @@ fun CubiqOpeningIntroOverlay(
         contentAlignment = Alignment.Center,
     ) {
         val isPortrait = maxHeight > maxWidth
-        val lockup2026PixelDp = if (isPortrait) 8.5.dp else 11.dp
         val balloonPixelDp = if (isPortrait) 5.5.dp else 7.dp
+        val balloonStringDp = 18.dp
         val logoBoxSize = if (isPortrait) 62.dp else 70.dp
         val logoImgSize = if (isPortrait) 46.dp else 52.dp
         val titleSize = if (isPortrait) 19.sp else 23.sp
 
-        // Background: silky golden radial glow, floating bokeh & crisp 4-point diamond stars (NO ugly squares!)
+        // Background: silky golden radial glow, floating bokeh, sparkles, shards & fireworks
         Canvas(modifier = Modifier.fillMaxSize()) {
             val t = starTime.value
             val center = Offset(size.width / 2f, size.height / 2f)
+            val burstCenter = balloonSlotCenter ?: Offset(center.x, center.y - 54.dp.toPx())
 
             drawCircle(
                 brush = Brush.radialGradient(
@@ -296,10 +295,10 @@ fun CubiqOpeningIntroOverlay(
                         glowColor.copy(alpha = 0.06f),
                         Color.Transparent,
                     ),
-                    center = center,
+                    center = burstCenter,
                     radius = size.maxDimension * 0.56f,
                 ),
-                center = center,
+                center = burstCenter,
                 radius = size.maxDimension * 0.56f,
             )
 
@@ -330,78 +329,17 @@ fun CubiqOpeningIntroOverlay(
                 drawDiamondStar(Offset(sx, sy), r, sc)
             }
 
-            // Phase 1: Draw glowing "2026" waiting to crack & shatter
-            if (isNewYear && !shattered && year2026Alpha.value > 0.01f) {
-                val px = lockup2026PixelDp.toPx()
-                val totalW = (4 * 6 - 1) * px
-                val totalH = 7 * px
-                val ox = center.x - totalW / 2f + year2026Shake.value.dp.toPx()
-                val oy = center.y - totalH / 2f
-                val sc = year2026Scale.value
-
-                val drawOx = center.x - (totalW * sc) / 2f + year2026Shake.value.dp.toPx()
-                val drawOy = center.y - (totalH * sc) / 2f
-                val spx = px * sc
-
-                DIGITS_2026.forEachIndexed { dIdx, grid ->
-                    val colStart = dIdx * 6
-                    for (r in grid.indices) {
-                        for (c in grid[r].indices) {
-                            if (grid[r][c] == '1') {
-                                val x = drawOx + (colStart + c) * spx
-                                val y = drawOy + r * spx
-                                // Depth shadow
-                                drawRect(
-                                    color = Color(0xFF4A310A).copy(alpha = year2026Alpha.value),
-                                    topLeft = Offset(x + spx * 0.16f, y + spx * 0.16f),
-                                    size = Size(spx, spx),
-                                )
-                                // Warm weathered antique-gold face
-                                val face = if (r <= 1) Color(0xFFD9B56A) else Color(0xFFA68544)
-                                drawRect(
-                                    color = face.copy(alpha = year2026Alpha.value),
-                                    topLeft = Offset(x, y),
-                                    size = Size(spx - 1f, spx - 1f),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Glowing golden lightning cracks slicing across 2026 before the shatter!
-                val cp = crackProgress.value
-                if (cp > 0.02f) {
-                    val crackPath = Path().apply {
-                        moveTo(ox + totalW * 0.50f, oy - 10.dp.toPx())
-                        lineTo(ox + totalW * 0.45f, oy + totalH * 0.28f * cp)
-                        lineTo(ox + totalW * 0.56f, oy + totalH * 0.58f * cp)
-                        lineTo(ox + totalW * 0.48f, oy + totalH * 1.05f * cp)
-                    }
-                    val branchPath = Path().apply {
-                        if (cp > 0.35f) {
-                            val bp = ((cp - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                            moveTo(ox + totalW * 0.45f, oy + totalH * 0.28f)
-                            lineTo(ox + totalW * (0.45f - 0.36f * bp), oy + totalH * (0.28f + 0.30f * bp))
-                            moveTo(ox + totalW * 0.56f, oy + totalH * 0.58f)
-                            lineTo(ox + totalW * (0.56f + 0.34f * bp), oy + totalH * (0.58f - 0.22f * bp))
-                        }
-                    }
-                    drawPath(crackPath, Color(0xFFFFF8E1).copy(alpha = cp), style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round))
-                    drawPath(crackPath, Color(0xFFFFCA28).copy(alpha = cp * 0.55f), style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round))
-                    drawPath(branchPath, Color(0xFFFFF59D).copy(alpha = cp * 0.9f), style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
-                }
-            }
-
-            // Phase 2: Tumbling voxel shards from the broken 2026!
+            // Phase 2: Tumbling voxel shards bursting straight from the 2026 balloon position!
             if (isNewYear && shattered && shardProgress.value in 0.001f..0.99f) {
                 val p = shardProgress.value
-                val baseW = (4 * 6 - 1) * lockup2026PixelDp.toPx()
-                val baseH = 7 * lockup2026PixelDp.toPx()
-                val shardBase = lockup2026PixelDp.toPx() * 0.92f
+                val px = balloonPixelDp.toPx()
+                val baseW = (4f * 8.2f - 0.4f) * px
+                val baseH = 9f * px
+                val shardBase = px * 0.96f
                 val alpha = (1f - p * p).coerceIn(0f, 1f)
                 voxels.forEach { v ->
-                    val sx = center.x + v.normX * baseW + v.vx.dp.toPx() * p
-                    val sy = center.y + v.normY * baseH + v.vy.dp.toPx() * p + 210.dp.toPx() * p * p
+                    val sx = burstCenter.x + v.normX * baseW + v.vx.dp.toPx() * p
+                    val sy = burstCenter.y + v.normY * baseH + v.vy.dp.toPx() * p + 210.dp.toPx() * p * p
                     val sz = shardBase * v.sizeFactor * (1f - 0.35f * p)
                     val col = when {
                         v.isBright -> Color(0xFFFFF5CC)
@@ -449,7 +387,7 @@ fun CubiqOpeningIntroOverlay(
                 }
             }
 
-            // Golden break flash pulse
+            // Golden break flash pulse centered on the balloons
             if (flashAlpha.value > 0.01f) {
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -458,40 +396,155 @@ fun CubiqOpeningIntroOverlay(
                             Color(0xFFFFCA28).copy(alpha = flashAlpha.value * 0.45f),
                             Color.Transparent,
                         ),
-                        center = center,
+                        center = burstCenter,
                         radius = size.maxDimension * 0.6f,
                     ),
-                    center = center,
+                    center = burstCenter,
                     radius = size.maxDimension * 0.6f,
                 )
             }
         }
 
-        // Phase 3: Shiny pixelated 2027 balloons + Cubiq emblem & title!
-        if (revealAlpha.value > 0.01f) {
+        // Single unified lockup slot so "2026" balloons shatter into "2027" balloons at the EXACT same position!
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .padding(horizontal = 24.dp)
+                .graphicsLayer {
+                    scaleX = exitZoom.value
+                    scaleY = exitZoom.value
+                },
+        ) {
+            if (isNewYear) {
+                val digitW = balloonPixelDp * 8.2f
+                val digitH = balloonPixelDp * 10.8f + balloonStringDp
+                val totalW = digitW * 4 + 12.dp
+                Box(
+                    modifier = Modifier
+                        .size(totalW, digitH)
+                        .onGloballyPositioned { coords ->
+                            val pos = coords.positionInRoot()
+                            val px = balloonPixelDp.value * density
+                            val strPx = balloonStringDp.value * density
+                            val bodyCenterY = pos.y + (coords.size.height - strPx) / 2f + px * 0.4f
+                            balloonSlotCenter = Offset(pos.x + coords.size.width / 2f, bodyCenterY)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!shattered) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    alpha = year2026Alpha.value
+                                    scaleX = year2026Scale.value
+                                    scaleY = year2026Scale.value
+                                    translationX = year2026Shake.value * density
+                                }
+                        ) {
+                            val px = balloonPixelDp.toPx()
+                            val strLen = balloonStringDp.toPx()
+                            val cellStride = px * 8.2f
+                            val totalDrawW = cellStride * 4f - px * 0.4f
+                            val startX = (size.width - totalDrawW) / 2f
+                            val baseTopY = (size.height - (px * 9.5f + strLen)) / 2f + px * 0.9f
+                            val t = starTime.value
+
+                            DIGITS_2026.forEachIndexed { idx, grid ->
+                                val palette = NewYear2026Palettes[idx]
+                                val phase = idx * 1.35f
+                                val bobY = sin(t * 1.9f + phase) * (px * 0.45f)
+                                val tiltDeg = sin(t * 1.35f + phase * 0.8f) * 3.0f
+                                val bx = startX + idx * cellStride
+                                val by = baseTopY + bobY
+                                val pivot = Offset(bx + px * 3.5f, by + px * 4.5f)
+
+                                if (strLen > 4f) {
+                                    val knotX = bx + px * 3.5f
+                                    val knotY = by + px * 9.3f
+                                    val segs = 7
+                                    val stepY = strLen / segs
+                                    for (k in 0 until segs) {
+                                        val u = (k + 1).toFloat() / segs
+                                        val swayX = sin(t * 2.1f + phase - u * 2.0f) * px * 0.7f * u
+                                        val segW = (px * 0.28f).coerceAtLeast(1.5f)
+                                        drawRect(
+                                            color = Color(0x99DFD3B8),
+                                            topLeft = Offset(floor(knotX + swayX - segW / 2f), floor(knotY + k * stepY)),
+                                            size = Size(segW, stepY + 1f),
+                                        )
+                                    }
+                                }
+
+                                rotate(degrees = tiltDeg, pivot = pivot) {
+                                    drawVoxelBalloonDigit(
+                                        grid = grid,
+                                        origin = Offset(bx, by),
+                                        px = px,
+                                        palette = palette,
+                                        shimmerPhase = t * 1.2f + idx * 0.6f,
+                                    )
+                                }
+                            }
+
+                            // Glowing golden lightning crack slicing across the 2026 balloons!
+                            val cp = crackProgress.value
+                            if (cp > 0.02f) {
+                                val ox = startX
+                                val oy = baseTopY
+                                val totalH = 9f * px
+                                val crackPath = Path().apply {
+                                    moveTo(ox + totalDrawW * 0.50f, oy - 8.dp.toPx())
+                                    lineTo(ox + totalDrawW * 0.45f, oy + totalH * 0.28f * cp)
+                                    lineTo(ox + totalDrawW * 0.56f, oy + totalH * 0.58f * cp)
+                                    lineTo(ox + totalDrawW * 0.48f, oy + totalH * 1.08f * cp)
+                                }
+                                val branchPath = Path().apply {
+                                    if (cp > 0.35f) {
+                                        val bp = ((cp - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                                        moveTo(ox + totalDrawW * 0.45f, oy + totalH * 0.28f)
+                                        lineTo(ox + totalDrawW * (0.45f - 0.32f * bp), oy + totalH * (0.28f + 0.28f * bp))
+                                        moveTo(ox + totalDrawW * 0.56f, oy + totalH * 0.58f)
+                                        lineTo(ox + totalDrawW * (0.56f + 0.30f * bp), oy + totalH * (0.58f - 0.22f * bp))
+                                    }
+                                }
+                                drawPath(crackPath, Color(0xFFFFF8E1).copy(alpha = cp), style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round))
+                                drawPath(crackPath, Color(0xFFFFCA28).copy(alpha = cp * 0.55f), style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round))
+                                drawPath(branchPath, Color(0xFFFFF59D).copy(alpha = cp * 0.9f), style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+                            }
+                        }
+                    } else if (revealAlpha.value > 0.01f) {
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = revealScale.value
+                                scaleY = revealScale.value
+                                alpha = revealAlpha.value
+                            }
+                        ) {
+                            Minecraft2027Balloons(
+                                digitPixelSize = balloonPixelDp,
+                                stringLength = balloonStringDp,
+                                showStrings = true,
+                                showCaption = false,
+                                motionOn = true,
+                                interactive = false,
+                            )
+                        }
+                    }
+                }
+            }
+
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier
-                    .padding(horizontal = 24.dp)
-                    .graphicsLayer {
-                        translationY = revealOffsetY.value * density
-                        scaleX = revealScale.value * exitZoom.value
-                        scaleY = revealScale.value * exitZoom.value
-                        alpha = revealAlpha.value
-                    },
+                modifier = Modifier.graphicsLayer {
+                    translationY = revealOffsetY.value * density
+                    scaleX = revealScale.value
+                    scaleY = revealScale.value
+                    alpha = revealAlpha.value
+                },
             ) {
-                if (isNewYear) {
-                    Minecraft2027Balloons(
-                        digitPixelSize = balloonPixelDp,
-                        stringLength = 18.dp,
-                        showStrings = true,
-                        showCaption = false,
-                        motionOn = true,
-                        interactive = false,
-                    )
-                }
-
                 Box(
                     modifier = Modifier
                         .size(logoBoxSize)

@@ -37,6 +37,11 @@ public class SDLDummyEdit extends View implements View.OnKeyListener
 
     @Override
     public boolean onKey(View v, int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+                || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE) {
+            return false;
+        }
         if (!SdlImeController.isInputAccepted()) {
             //文本输入通道关闭后，编辑文本的view不应再参与输入
             SdlImeController.requestHide(SdlImeController.Source.BACK);
@@ -77,14 +82,11 @@ public class SDLDummyEdit extends View implements View.OnKeyListener
                 || variation == android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
                 || variation == android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
         if (isPassword) {
-            outAttrs.inputType = input_type;
+            outAttrs.inputType = input_type | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
         } else {
-            int adjusted = input_type | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
-            if ((input_type & android.text.InputType.TYPE_MASK_CLASS) == android.text.InputType.TYPE_CLASS_TEXT
-                    && variation == android.text.InputType.TYPE_TEXT_VARIATION_NORMAL) {
-                adjusted |= android.text.InputType.TYPE_TEXT_VARIATION_FILTER;
-            }
-            outAttrs.inputType = adjusted;
+            outAttrs.inputType = android.text.InputType.TYPE_CLASS_TEXT
+                    | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                    | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD;
         }
         outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI |
                               EditorInfo.IME_FLAG_NO_FULLSCREEN |

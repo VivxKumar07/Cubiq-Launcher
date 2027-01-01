@@ -147,7 +147,7 @@ public class TouchCharInput extends androidx.appcompat.widget.AppCompatEditText 
         installBeforeWatcher();
         setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                | android.text.InputType.TYPE_TEXT_VARIATION_FILTER);
+                | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
         setOnEditorActionListener((textView, i, keyEvent) -> {
             if (keyEvent != null && keyEvent.getAction() != KeyEvent.ACTION_DOWN) {
                 return true;

@@ -1340,6 +1340,9 @@ fun GameScreen(
                     },
                     onMouseMoved = { viewModel.switchControlLayer(HideLayerWhen.WhenMouse) },
                     onTouch = { viewModel.switchControlLayer(HideLayerWhen.None) },
+                    onDismissKeyboard = {
+                        eventViewModel.sendEvent(EventViewModel.Event.Game.SwitchIme(TextInputMode.DISABLE))
+                    },
                     gamepadViewModel = gamepadViewModel.takeIf { AllSettings.gamepadControl.state }
                 )
             }
@@ -1665,146 +1668,7 @@ fun GameScreen(
 
 
 
-        var userDismissedLoadingDialog by remember { mutableStateOf(false) }
-        var showCloseConfirmDialog by remember { mutableStateOf(false) }
-
-        if (showCloseConfirmDialog) {
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { showCloseConfirmDialog = false },
-                containerColor = Color(0xFF1E2026),
-                title = {
-                    Text(
-                        text = "Close Minecraft?",
-                        fontFamily = MinecraftFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                },
-                text = {
-                    Text(
-                        text = "Do you really want to close Minecraft?",
-                        fontFamily = MinecraftFontFamily,
-                        color = Color(0xFFE0E0E0)
-                    )
-                },
-                confirmButton = {
-                    MinecraftButton(
-                        text = "YES",
-                        style = MinecraftButtonStyle.RED,
-                        onClick = {
-                            showCloseConfirmDialog = false
-                            Terracotta.setWaiting(false)
-                            runCatching {
-                                CallbackBridge.sendKeyPress(LwjglGlfwKeycode.GLFW_KEY_ESCAPE.toInt(), 0, true)
-                                CallbackBridge.sendKeyPress(LwjglGlfwKeycode.GLFW_KEY_ESCAPE.toInt(), 0, false)
-                                CallbackBridge.nativeSetWindowAttrib(0x00020001, 1)
-                            }
-                            ZLNativeInvoker.closeFromMenu()
-                        },
-                        modifier = Modifier.height(34.dp),
-                        fontSize = 11.sp
-                    )
-                },
-                dismissButton = {
-                    MinecraftButton(
-                        text = "NO",
-                        style = MinecraftButtonStyle.STONE,
-                        onClick = { showCloseConfirmDialog = false },
-                        modifier = Modifier.height(34.dp),
-                        fontSize = 11.sp
-                    )
-                }
-            )
-        }
-
-        AnimatedVisibility(
-            visible = !gameHandler.isGameRendering && !userDismissedLoadingDialog && !viewModel.isEditingLayout,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.Center)
-                .zIndex(80f)
-        ) {
-            androidx.compose.material3.Surface(
-                modifier = Modifier
-                    .widthIn(max = 290.dp)
-                    .padding(16.dp),
-                shape = RoundedCornerShape(10.dp),
-                color = Color(0xEE222224),
-                border = BorderStroke(2.dp, Color(0xFF3C3F41)),
-                shadowElevation = 8.dp
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Minecraft",
-                            fontFamily = MinecraftFontFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = Color.White
-                        )
-                        IconButton(
-                            onClick = { userDismissedLoadingDialog = true },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = "Hide",
-                                tint = Color.LightGray,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    MinecraftPixelDonutSpinner(size = 38.dp)
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text(
-                        text = "Minecraft is loading. Please wait",
-                        fontFamily = MinecraftFontFamily,
-                        fontSize = 12.sp,
-                        color = Color(0xFFE0E0E0),
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        MinecraftButton(
-                            text = "CLOSE NOW",
-                            style = MinecraftButtonStyle.RED,
-                            onClick = { showCloseConfirmDialog = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(32.dp),
-                            fontSize = 11.sp
-                        )
-                        MinecraftButton(
-                            text = "HIDE",
-                            style = MinecraftButtonStyle.STONE,
-                            onClick = { userDismissedLoadingDialog = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(32.dp),
-                            fontSize = 11.sp
-                        )
-                    }
-                }
-            }
-        }
+        // Loading screen is now rendered uniformly at the VMActivity level across ZL1, ZL2, Pocket & SDL.
 
     }
 
@@ -2096,6 +1960,8 @@ private fun MouseControlLayout(
 
     onTouch: () -> Unit,
 
+    onDismissKeyboard: () -> Unit = {},
+
     gamepadViewModel: GamepadViewModel?
 
 ) {
@@ -2157,7 +2023,10 @@ private fun MouseControlLayout(
             gamepadViewModel = gamepadViewModel,
 
             onTap = { position ->
-
+                if (textInputMode == TextInputMode.ENABLE || SdlBridge.imeVisible.value) {
+                    onDismissKeyboard()
+                    return@SwitchableMouseLayout
+                }
                 val gamePosition = currentGameDisplayLayout(screenSize).mapToGame(position)
 
                 CallbackBridge.putMouseEventWithCoords(LwjglGlfwKeycode.GLFW_MOUSE_BUTTON_LEFT.toInt(), gamePosition.x, gamePosition.y)
@@ -2165,7 +2034,10 @@ private fun MouseControlLayout(
             },
 
             onCapturedTap = {
-
+                if (textInputMode == TextInputMode.ENABLE || SdlBridge.imeVisible.value) {
+                    onDismissKeyboard()
+                    return@SwitchableMouseLayout
+                }
                 if (AllSettings.gestureControl.state) {
 
                     CallbackBridge.putMouseEvent(capturedTapMouseAction)

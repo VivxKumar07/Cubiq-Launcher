@@ -23,6 +23,7 @@ import android.view.Surface
 import android.view.ViewGroup
 import androidx.annotation.Keep
 import androidx.annotation.MainThread
+import androidx.compose.ui.geometry.Offset
 import com.movtery.zalithlauncher.setting.AllSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +44,29 @@ object SdlBridge {
 
     private val _composeFocus = MutableStateFlow(0)
     val composeFocus = _composeFocus.asStateFlow()
+
+    private val _imeVisible = MutableStateFlow(false)
+    val imeVisible = _imeVisible.asStateFlow()
+
+    private val _imeFieldCenter = MutableStateFlow<Offset?>(null)
+    val imeFieldCenter = _imeFieldCenter.asStateFlow()
+
+    @JvmStatic
+    fun notifyImeVisible(visible: Boolean) {
+        _imeVisible.value = visible
+        if (!visible) {
+            _imeFieldCenter.value = null
+        }
+    }
+
+    @JvmStatic
+    fun updateImeFieldCenter(normalizedX: Float, normalizedY: Float) {
+        if (normalizedX < 0f || normalizedY < 0f) {
+            _imeFieldCenter.value = null
+        } else {
+            _imeFieldCenter.value = Offset(normalizedX.coerceIn(0f, 1f), normalizedY.coerceIn(0f, 1f))
+        }
+    }
 
     private var activityRef: WeakReference<Activity>? = null
     private var layoutRef: WeakReference<ViewGroup>? = null
@@ -154,6 +178,8 @@ object SdlBridge {
         jniReady = false
         sdlInitialized = false
         sdlEnabled = false
+        _imeVisible.value = false
+        _imeFieldCenter.value = null
         CallbackBridge.clearSdlBridgeState()
         SDLSurface.clearNativeSurface()
         SDL.initialize()
