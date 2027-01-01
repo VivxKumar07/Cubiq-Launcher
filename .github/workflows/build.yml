@@ -96,11 +96,15 @@ jobs:
           cp -f /tmp/starling_extract/lib/arm64-v8a/*.so CubiqLauncher/src/main/jniLibs/arm64-v8a/
           cp -rf /tmp/starling_extract/assets/* CubiqLauncher/src/main/assets/
           rm -rf /tmp/starling.apk /tmp/starling_extract
-          # Replace Starling's engine with Cubiq's single self-contained patched libsunrise_android.so (no Starling UI).
+          # Replace Starling's engine with Cubiq's single self-contained patched libsunrise_android.so (26.3, no Starling UI).
           gh release download cubiq-rust-engine-v1 --repo "${{ github.repository }}" \
             --pattern "libsunrise_android.so" \
             --dir CubiqLauncher/src/main/jniLibs/arm64-v8a --clobber
-          ls -lh CubiqLauncher/src/main/jniLibs/arm64-v8a/libsunrise_android.so CubiqLauncher/src/main/assets/prepare-kit.zip
+          # Replace bundled 26.3 libhorizon_android.so with Cubiq's optimized 26.4.1 engine (C emblem + CUBIQ EDITION logo + Cubiq controls).
+          gh release download cubiq-horizon-26.4.1-v1 --repo "${{ github.repository }}" \
+            --pattern "libhorizon_android.so" \
+            --dir CubiqLauncher/src/main/jniLibs/arm64-v8a --clobber
+          ls -lh CubiqLauncher/src/main/jniLibs/arm64-v8a/libsunrise_android.so CubiqLauncher/src/main/jniLibs/arm64-v8a/libhorizon_android.so CubiqLauncher/src/main/assets/prepare-kit.zip
 
       - name: Build APK for ${{ matrix.arch }}
         run: |

@@ -57,14 +57,14 @@ object HorizonManager {
             bundledEngineSupported = true,
         ),
         CubiqEditionRelease(
-            id = "26.4",
-            vanillaVersion = "26.4",
-            displayName = "Minecraft Cubiq Edition (26.4)",
-            subtitle = "Horizon Rust Rewrite · Latest 26.4.1",
+            id = "26.4.1",
+            vanillaVersion = "26.4.1",
+            displayName = "Minecraft Cubiq Edition (26.4.1)",
+            subtitle = "Cubiq Rust Engine · Latest 26.4.1",
             badge = "LATEST",
-            engineSoUrl = null, // Set to hosted arm64 libhorizon_android.so URL when 26.4 Android build is published
+            engineSoUrl = null,
             pinnedClientSha1 = null,
-            bundledEngineSupported = false,
+            bundledEngineSupported = true,
         ),
     )
 
@@ -1065,6 +1065,21 @@ discordPresence:true
         }
     }
 
+    private fun ensureBundledPanorama(context: Context, targetDir: File) {
+        val bgDir = File(targetDir, "assets/minecraft/textures/gui/title/background")
+        bgDir.mkdirs()
+        for (i in 0..5) {
+            val name = "panorama_$i.png"
+            val dst = File(bgDir, name)
+            if (dst.isFile && dst.length() > 1024L) continue
+            runCatching {
+                context.assets.open("panorama/$name").use { input ->
+                    FileOutputStream(dst).use { out -> input.copyTo(out) }
+                }
+            }
+        }
+    }
+
     private fun prepareLaunchFilesSync(context: Context, versionId: String = getSelectedEditionId(context)) {
         prepareEngineData(context)
 
@@ -1072,6 +1087,7 @@ discordPresence:true
         if (targetDir.exists()) {
             unpackEngineData(context, targetDir)
             repairStringResourceBundles(targetDir)
+            ensureBundledPanorama(context, targetDir)
         }
         // If not completely installed, but local jar is available, auto-prepare immediately!
         if (!isInstalled(context, versionId)) {

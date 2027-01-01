@@ -449,6 +449,8 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
 
                 val existingLd = android.system.Os.getenv("LD_LIBRARY_PATH") ?: ""
                 android.system.Os.setenv("LD_LIBRARY_PATH", "${nativeLibDir.absolutePath}:$existingLd", true)
+                // Activate Cubiq's existing controls, layouts, layers, and pointer grab bridge inside 26.4.1.
+                runCatching { android.system.Os.setenv("CUBIQ_OVERLAY", "1", true) }
 
                 val horizonLoaded = runCatching {
                     System.loadLibrary("horizon_android")
