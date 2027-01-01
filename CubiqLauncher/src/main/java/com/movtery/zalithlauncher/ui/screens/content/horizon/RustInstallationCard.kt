@@ -149,7 +149,7 @@ fun JavaRustEngineSelector(
 
 /**
  * Multi-version Cubiq Edition (Horizon Rust Rewrite) Installations Manager.
- * Lets users manage, install, configure, and launch both 26.3 (Stable) and 26.4 (Latest).
+ * Lets users manage, install, configure, and launch both 26.3 (Stable) and 26.4.1 (Preview).
  */
 @Composable
 fun CubiqEditionInstallationsManager(
@@ -228,7 +228,7 @@ fun CubiqEditionInstallationsManager(
                     } else {
                         Toast.makeText(
                             context,
-                            "Horizon ${release.vanillaVersion} desktop is out! Android arm64 engine (.so) is coming soon.",
+                            "Horizon ${release.vanillaVersion} requires a compatible Android engine for this build.",
                             Toast.LENGTH_LONG,
                         ).show()
                     }
