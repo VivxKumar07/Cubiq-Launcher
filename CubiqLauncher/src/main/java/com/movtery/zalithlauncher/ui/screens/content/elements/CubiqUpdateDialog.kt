@@ -312,7 +312,7 @@ fun CubiqUpdateDialog(
                         modifier = Modifier.weight(1f)
                     ) {
                         Image(
-                            painter = painterResource(R.mipmap.ic_launcher),
+                            painter = painterResource(R.drawable.img_cubiq_emblem),
                             contentDescription = "Cubiq Launcher",
                             modifier = Modifier
                                 .size(36.dp)
