@@ -74,6 +74,21 @@ jobs:
         with:
           add-job-summary: "on-failure"
 
+      - name: Fetch Starling v0.9.4 engine (arm64-v8a)
+        if: matrix.arch == 'arm64' || matrix.arch == 'all' || matrix.arch == 'universal'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/starling.apk \
+            "https://github.com/starling-client/starling/releases/download/v0.9.4/starling-0.9.4-arm64-v8a.apk"
+          mkdir -p /tmp/starling_extract
+          unzip -q -o /tmp/starling.apk 'lib/arm64-v8a/*.so' 'assets/*' -d /tmp/starling_extract
+          rm -f /tmp/starling_extract/lib/arm64-v8a/libc++_shared.so
+          mkdir -p CubiqLauncher/src/main/jniLibs/arm64-v8a CubiqLauncher/src/main/assets
+          cp -f /tmp/starling_extract/lib/arm64-v8a/*.so CubiqLauncher/src/main/jniLibs/arm64-v8a/
+          cp -rf /tmp/starling_extract/assets/* CubiqLauncher/src/main/assets/
+          rm -rf /tmp/starling.apk /tmp/starling_extract
+          ls -lh CubiqLauncher/src/main/jniLibs/arm64-v8a/libsunrise_android.so CubiqLauncher/src/main/assets/prepare-kit.zip
+
       - name: Build APK for ${{ matrix.arch }}
         run: |
           chmod +x gradlew

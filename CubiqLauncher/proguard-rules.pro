@@ -74,3 +74,7 @@
 -keepclassmembers class dev.horizon.android.** { *; }
 -keep class com.movtery.zalithlauncher.game.horizon.** { *; }
 -keepclassmembers class com.movtery.zalithlauncher.game.horizon.** { *; }
+
+# Starling (Sunrise Rust Edition 26.3)
+-keep class io.github.juanluci.starling.** { *; }
+-keepclassmembers class io.github.juanluci.starling.** { *; }

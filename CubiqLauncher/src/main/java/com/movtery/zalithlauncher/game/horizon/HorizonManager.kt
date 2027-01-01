@@ -48,8 +48,8 @@ object HorizonManager {
             id = "26.3",
             vanillaVersion = "26.3",
             displayName = "Minecraft Cubiq Edition (26.3)",
-            subtitle = "Horizon Rust Rewrite · Legacy 26.3",
-            badge = "STABLE",
+            subtitle = "Starling Rust Engine (v0.9.4) · Clean Test",
+            badge = "STARLING",
             engineSoUrl = null,
             pinnedClientSha1 = PINNED_CLIENT_SHA1,
             bundledEngineSupported = true,
@@ -153,6 +153,10 @@ object HorizonManager {
     }
 
     fun hasEngineBinary(context: Context, versionId: String): Boolean {
+        if (versionId == VANILLA_VERSION) {
+            val starlingSo = File(context.applicationInfo.nativeLibraryDir, "libsunrise_android.so")
+            if (starlingSo.isFile && starlingSo.length() > 100_000L) return true
+        }
         val isolated = getEngineSoFile(context, versionId)
         if (isolated.isFile && isolated.length() > 1_000_000L) return true
         val rel = getRelease(versionId)
@@ -265,6 +269,11 @@ object HorizonManager {
     }
 
     fun isInstalled(context: Context, versionId: String = getSelectedEditionId(context)): Boolean {
+        // 26.3 launches the clean Starling engine directly; Starling handles its own 26.3 setup/data.
+        if (versionId == VANILLA_VERSION) {
+            val starlingSo = File(context.applicationInfo.nativeLibraryDir, "libsunrise_android.so")
+            if (starlingSo.isFile && starlingSo.length() > 100_000L) return true
+        }
         val root = getHorizonClientDir(context, versionId)
         val hasResources = File(root, "horizon-resources.json").isFile
         val hasManifest = File(root, "android-downloads-v2.json").isFile
@@ -1001,6 +1010,17 @@ discordPresence:true
         val release = getRelease(versionId)
         setSelectedEditionId(context, release.id)
         val appContext = context.applicationContext
+
+        // Clean Starling v0.9.4 engine test for 26.3: launch Starling directly with zero Cubiq overlays/configs.
+        if (release.id == VANILLA_VERSION) {
+            val starlingIntent = Intent(appContext, io.github.juanluci.starling.GameActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            appContext.startActivity(starlingIntent)
+            Logger.info("HorizonManager", "Launched clean Starling GameActivity (26.3)")
+            return
+        }
+
         val isMainThread = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
         if (isMainThread) {
             launchingHorizon = true
