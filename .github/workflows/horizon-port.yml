@@ -43,6 +43,7 @@ jobs:
           test -f "${runtime[0]}"
           # Extract the weak emutls definition as an object. A lazy archive can
           # leave the helper undefined in a cdylib even with -u.
+          echo "CUBIQ_BUILTINS=${runtime[0]}" >> "$GITHUB_ENV"
           member=$("$bin/llvm-ar" t "${runtime[0]}" | grep -E '(^|/)emutls(\.c)?\.o$')
           "$bin/llvm-ar" p "${runtime[0]}" "$member" > "$RUNNER_TEMP/emutls.o"
           "$bin/llvm-nm" --defined-only "$RUNNER_TEMP/emutls.o" | grep __emutls_get_address
@@ -63,7 +64,7 @@ jobs:
       - name: Build game library
         working-directory: engine
         run: |
-          cargo rustc -Zbuild-std=std,panic_unwind --target aarch64-linux-android -p cubiq-horizon-android --lib -- -C link-arg="$RUNNER_TEMP/emutls.o" -C link-arg=-Wl,-z,defs
+          cargo rustc -Zbuild-std=std,panic_unwind --target aarch64-linux-android -p cubiq-horizon-android --lib -- -C link-arg="$RUNNER_TEMP/emutls.o" -C link-arg="$CUBIQ_BUILTINS" -C link-arg=-Wl,-z,defs
       - name: Verify ARM64 NativeActivity exports
         run: |
           cp engine/target/aarch64-linux-android/debug/libhorizon_android.so .
