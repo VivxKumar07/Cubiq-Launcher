@@ -74,19 +74,32 @@ jobs:
         with:
           add-job-summary: "on-failure"
 
-      - name: Fetch Starling v0.9.4 engine (arm64-v8a)
+      - name: Fetch Cubiq Rust Engine (patched Starling v0.9.4, arm64-v8a)
         if: matrix.arch == 'arm64' || matrix.arch == 'all' || matrix.arch == 'universal'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           curl -fsSL -o /tmp/starling.apk \
             "https://github.com/starling-client/starling/releases/download/v0.9.4/starling-0.9.4-arm64-v8a.apk"
           mkdir -p /tmp/starling_extract
-          unzip -q -o /tmp/starling.apk 'lib/arm64-v8a/*.so' 'assets/*' -d /tmp/starling_extract
-          rm -f /tmp/starling_extract/lib/arm64-v8a/libc++_shared.so
+          unzip -q -o /tmp/starling.apk \
+            'lib/arm64-v8a/libadrenotools.so' \
+            'lib/arm64-v8a/libfile_redirect_hook.so' \
+            'lib/arm64-v8a/libhook_impl.so' \
+            'lib/arm64-v8a/libmain_hook.so' \
+            'lib/arm64-v8a/libstarling_java.so' \
+            'lib/arm64-v8a/libstarling_javac.so' \
+            'assets/*' \
+            -d /tmp/starling_extract
           mkdir -p CubiqLauncher/src/main/jniLibs/arm64-v8a CubiqLauncher/src/main/assets
           cp -f /tmp/starling_extract/lib/arm64-v8a/*.so CubiqLauncher/src/main/jniLibs/arm64-v8a/
           cp -rf /tmp/starling_extract/assets/* CubiqLauncher/src/main/assets/
           rm -rf /tmp/starling.apk /tmp/starling_extract
+          # Replace Starling's engine with Cubiq's single self-contained patched libsunrise_android.so (no Starling UI).
+          gh release download cubiq-rust-engine-v1 --repo "${{ github.repository }}" \
+            --pattern "libsunrise_android.so" \
+            --dir CubiqLauncher/src/main/jniLibs/arm64-v8a --clobber
           ls -lh CubiqLauncher/src/main/jniLibs/arm64-v8a/libsunrise_android.so CubiqLauncher/src/main/assets/prepare-kit.zip
 
       - name: Build APK for ${{ matrix.arch }}

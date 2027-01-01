@@ -200,13 +200,210 @@ public class StarlingActivity extends NativeActivity {
         });
     }
 
+    private android.view.View cubiqSetupOverlay;
+    private android.widget.TextView cubiqSetupStatus;
+    private android.widget.TextView cubiqSetupMeta;
+    private android.widget.ProgressBar cubiqSetupBar;
+    private android.widget.Button cubiqSetupRetry;
+    private final android.os.Handler cubiqOverlayHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean cubiqOverlayActive = false;
+
+    private void applyCubiqAccountEnv() {
+        Intent intent = getIntent();
+        if (intent == null) return;
+        String name = intent.getStringExtra("EXTRA_CUBIQ_PLAYER_NAME");
+        String uuid = intent.getStringExtra("EXTRA_CUBIQ_PLAYER_UUID");
+        String token = intent.getStringExtra("EXTRA_CUBIQ_ACCESS_TOKEN");
+        String type = intent.getStringExtra("EXTRA_CUBIQ_ACCOUNT_TYPE");
+        try {
+            if (name != null && !name.isEmpty()) Os.setenv("CUBIQ_PLAYER_NAME", name, true);
+            if (uuid != null) Os.setenv("CUBIQ_PLAYER_UUID", uuid, true);
+            if (token != null) Os.setenv("CUBIQ_ACCESS_TOKEN", token, true);
+            if (type != null) Os.setenv("CUBIQ_ACCOUNT_TYPE", type, true);
+        } catch (ErrnoException ignored) {
+        }
+    }
+
+    private void maybeShowCubiqSetupOverlay() {
+        File resourcesManifest = new File(new File(getFilesDir(), "resources"), "sunrise-resources.json");
+        if (resourcesManifest.isFile()) {
+            return;
+        }
+        cubiqOverlayActive = true;
+        int bgColor = 0xFF121318;
+        int cardColor = 0xFF1B1D24;
+        int accent = 0xFF22C55E;
+
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.setBackgroundColor(bgColor);
+        root.setClickable(true);
+        root.setFocusable(true);
+
+        android.widget.LinearLayout card = new android.widget.LinearLayout(this);
+        card.setOrientation(android.widget.LinearLayout.VERTICAL);
+        card.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+        int pad = (int) (24 * getResources().getDisplayMetrics().density);
+        card.setPadding(pad, pad, pad, pad);
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(cardColor);
+        cardBg.setCornerRadius(16 * getResources().getDisplayMetrics().density);
+        cardBg.setStroke((int) (1.5f * getResources().getDisplayMetrics().density), 0xFF2E323D);
+        card.setBackground(cardBg);
+
+        android.widget.ImageView icon = new android.widget.ImageView(this);
+        icon.setImageResource(R.drawable.ic_cubiq_edition_logo);
+        int iconSize = (int) (56 * getResources().getDisplayMetrics().density);
+        android.widget.LinearLayout.LayoutParams iconLp = new android.widget.LinearLayout.LayoutParams(iconSize, iconSize);
+        iconLp.bottomMargin = (int) (12 * getResources().getDisplayMetrics().density);
+        card.addView(icon, iconLp);
+
+        android.widget.TextView title = new android.widget.TextView(this);
+        title.setText("Minecraft Cubiq Edition");
+        title.setTextColor(0xFFFFFFFF);
+        title.setTextSize(20);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(title);
+
+        cubiqSetupStatus = new android.widget.TextView(this);
+        cubiqSetupStatus.setText("Setting up 26.3 for first launch...");
+        cubiqSetupStatus.setTextColor(0xFFD1D5DB);
+        cubiqSetupStatus.setTextSize(13);
+        android.widget.LinearLayout.LayoutParams statusLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusLp.topMargin = (int) (8 * getResources().getDisplayMetrics().density);
+        statusLp.bottomMargin = (int) (14 * getResources().getDisplayMetrics().density);
+        card.addView(cubiqSetupStatus, statusLp);
+
+        cubiqSetupBar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        cubiqSetupBar.setMax(1000);
+        cubiqSetupBar.setIndeterminate(true);
+        cubiqSetupBar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
+        int barW = (int) (320 * getResources().getDisplayMetrics().density);
+        int barH = (int) (10 * getResources().getDisplayMetrics().density);
+        card.addView(cubiqSetupBar, new android.widget.LinearLayout.LayoutParams(barW, barH));
+
+        cubiqSetupMeta = new android.widget.TextView(this);
+        cubiqSetupMeta.setText("One-time setup");
+        cubiqSetupMeta.setTextColor(0xFF9CA3AF);
+        cubiqSetupMeta.setTextSize(11);
+        android.widget.LinearLayout.LayoutParams metaLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        metaLp.topMargin = (int) (8 * getResources().getDisplayMetrics().density);
+        card.addView(cubiqSetupMeta, metaLp);
+
+        cubiqSetupRetry = new android.widget.Button(this);
+        cubiqSetupRetry.setText("Retry");
+        cubiqSetupRetry.setVisibility(View.GONE);
+        cubiqSetupRetry.setOnClickListener(v -> {
+            try {
+                new File(getFilesDir(), "cubiq-setup-retry").createNewFile();
+            } catch (Exception ignored) {
+            }
+            cubiqSetupRetry.setVisibility(View.GONE);
+            cubiqSetupStatus.setText("Retrying setup...");
+            cubiqSetupBar.setIndeterminate(true);
+        });
+        android.widget.LinearLayout.LayoutParams retryLp = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        retryLp.topMargin = (int) (12 * getResources().getDisplayMetrics().density);
+        card.addView(cubiqSetupRetry, retryLp);
+
+        android.widget.FrameLayout.LayoutParams cardLp = new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.CENTER);
+        root.addView(card, cardLp);
+
+        cubiqSetupOverlay = root;
+        addContentView(root, new android.widget.FrameLayout.LayoutParams(
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        cubiqOverlayHandler.postDelayed(cubiqOverlayPoll, 250);
+    }
+
+    private final Runnable cubiqOverlayPoll = new Runnable() {
+        @Override
+        public void run() {
+            if (!cubiqOverlayActive || cubiqSetupOverlay == null) return;
+            File resourcesManifest = new File(new File(getFilesDir(), "resources"), "sunrise-resources.json");
+            File progressFile = new File(getFilesDir(), "cubiq-setup-progress.json");
+            if (progressFile.isFile()) {
+                try {
+                    java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                    try (java.io.FileInputStream fis = new java.io.FileInputStream(progressFile)) {
+                        byte[] buf = new byte[4096];
+                        int n;
+                        while ((n = fis.read(buf)) > 0) bos.write(buf, 0, n);
+                    }
+                    org.json.JSONObject json = new org.json.JSONObject(bos.toString("UTF-8"));
+                    String stage = json.optString("stage", "");
+                    String label = json.optString("label", "Preparing...");
+                    long done = json.optLong("done", 0);
+                    long total = json.optLong("total", 0);
+                    int files = json.optInt("files", 0);
+                    int filesTotal = json.optInt("files_total", 0);
+
+                    cubiqSetupStatus.setText(label);
+                    if ("failed".equals(stage)) {
+                        cubiqSetupBar.setIndeterminate(false);
+                        cubiqSetupRetry.setVisibility(View.VISIBLE);
+                        cubiqSetupMeta.setText("Tap Retry to continue");
+                    } else if (total > 0) {
+                        cubiqSetupRetry.setVisibility(View.GONE);
+                        cubiqSetupBar.setIndeterminate(false);
+                        int permille = (int) Math.min(1000, (done * 1000L) / total);
+                        cubiqSetupBar.setProgress(permille);
+                        long doneMb = done / (1024L * 1024L);
+                        long totalMb = total / (1024L * 1024L);
+                        cubiqSetupMeta.setText(filesTotal > 0
+                                ? (doneMb + " / " + totalMb + " MB  •  " + files + " / " + filesTotal + " files")
+                                : (doneMb + " / " + totalMb + " MB"));
+                    } else {
+                        cubiqSetupRetry.setVisibility(View.GONE);
+                        cubiqSetupBar.setIndeterminate(true);
+                        cubiqSetupMeta.setText("One-time setup");
+                    }
+                    if ("done".equals(stage) && resourcesManifest.isFile()) {
+                        dismissCubiqSetupOverlay();
+                        return;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            if (resourcesManifest.isFile() && drawn) {
+                dismissCubiqSetupOverlay();
+                return;
+            }
+            cubiqOverlayHandler.postDelayed(this, 300);
+        }
+    };
+
+    private void dismissCubiqSetupOverlay() {
+        cubiqOverlayActive = false;
+        cubiqOverlayHandler.removeCallbacks(cubiqOverlayPoll);
+        if (cubiqSetupOverlay != null) {
+            final View v = cubiqSetupOverlay;
+            cubiqSetupOverlay = null;
+            v.animate().alpha(0f).setDuration(250).withEndAction(() -> {
+                if (v.getParent() instanceof android.view.ViewGroup) {
+                    ((android.view.ViewGroup) v.getParent()).removeView(v);
+                }
+            }).start();
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         StartupRecovery.begin(this);
+        applyCubiqAccountEnv();
         loadGame();
         // Before super.onCreate starts the game's thread, which reads it first thing.
         onStorage(sharedFolder(this));
         super.onCreate(savedInstanceState);
+        maybeShowCubiqSetupOverlay();
         displayPreferences = new DisplayPreferences(this);
         // Made here, on the UI thread: the game reads and writes it from its own.
         clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);

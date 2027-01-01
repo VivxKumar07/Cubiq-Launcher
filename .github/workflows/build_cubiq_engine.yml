@@ -1,0 +1,115 @@
+name: Build Cubiq Rust Engine (26.3)
+
+on:
+  push:
+    branches:
+      - test/starling-engine
+    paths:
+      - tools/patch_starling_to_cubiq.py
+      - .github/workflows/build_cubiq_engine.yml
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish engine .so to prerelease tag cubiq-rust-engine-v1"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout Cubiq-Launcher
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download Starling v0.9.4 source
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/starling-v0.9.4.tar.gz \
+            "https://github.com/starling-client/starling/archive/refs/tags/v0.9.4.tar.gz"
+          mkdir -p /tmp/starling-src
+          tar -xzf /tmp/starling-v0.9.4.tar.gz --strip-components=1 -C /tmp/starling-src
+          rm -f /tmp/starling-v0.9.4.tar.gz
+          cat /tmp/starling-src/tools/ci/rust-version
+
+      - name: Apply Cubiq UI-strip patches
+        run: python3 tools/patch_starling_to_cubiq.py /tmp/starling-src
+
+      - name: Install Android NDK r28c
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "build-tools;35.0.0" "platforms;android-36" "ndk;28.2.13676358" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Install pinned Rust toolchain + rust-src + cargo-ndk
+        run: |
+          set -euo pipefail
+          RUST_VER=$(tr -d '[:space:]' < /tmp/starling-src/tools/ci/rust-version)
+          rustup toolchain install "$RUST_VER" --profile minimal --component rust-src --target aarch64-linux-android
+          rustup default "$RUST_VER"
+          cargo install cargo-ndk --version 3.5.4 --locked
+          rustc --version
+
+      - name: Cache Cargo registry and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: /tmp/starling-src
+          shared-key: cubiq-engine-v0.9.4-arm64
+
+      - name: Compile single self-contained libsunrise_android.so (arm64-v8a)
+        working-directory: /tmp/starling-src
+        env:
+          RUSTC_BOOTSTRAP: "1"
+          CARGO_INCREMENTAL: "0"
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_HOME/ndk/28.2.13676358"
+          CLANG_DIR="$NDK/toolchains/llvm/prebuilt/linux-x86_64/lib/clang"
+          BUILTINS=$(ls "$CLANG_DIR"/*/lib/linux/libclang_rt.builtins-aarch64-android.a | sort | tail -n 1)
+          echo "Using builtins: $BUILTINS"
+          export RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,--build-id=sha1 -Z has-thread-local=yes -C link-arg=$BUILTINS"
+          cargo ndk -t arm64-v8a --platform 26 build -Zbuild-std=std,panic_unwind --profile quick -p sunrise-android
+
+          RAW="/tmp/starling-src/target/aarch64-linux-android/quick/libsunrise_android.so"
+          mkdir -p "$GITHUB_WORKSPACE/out-engine"
+          cp "$RAW" "$GITHUB_WORKSPACE/out-engine/libsunrise_android.so"
+          STRIP="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          "$STRIP" --strip-unneeded "$GITHUB_WORKSPACE/out-engine/libsunrise_android.so" || true
+          READELF="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          echo "=== DT_NEEDED ==="
+          "$READELF" -d "$GITHUB_WORKSPACE/out-engine/libsunrise_android.so" | grep NEEDED
+          ls -lh "$GITHUB_WORKSPACE/out-engine/libsunrise_android.so"
+
+      - name: Upload engine artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cubiq-engine-26.3-arm64
+          path: out-engine/libsunrise_android.so
+          if-no-files-found: error
+
+      - name: Publish prerelease engine asset
+        if: github.event_name == 'push' || inputs.publish_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="cubiq-rust-engine-v1"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out-engine/libsunrise_android.so --clobber
+          else
+            gh release create "$TAG" out-engine/libsunrise_android.so \
+              --prerelease \
+              --title "Cubiq Rust Engine 26.3 (arm64-v8a)" \
+              --notes "Patched Starling v0.9.4 single self-contained libsunrise_android.so with Starling launcher/setup UI stripped for Cubiq Launcher."
+          fi

@@ -1011,17 +1011,27 @@ discordPresence:true
         setSelectedEditionId(context, release.id)
         val appContext = context.applicationContext
 
-        // Clean Starling v0.9.4 engine test for 26.3: launch straight into the game (skip Starling's launcher UI).
+        // Clean Cubiq-branded Starling v0.9.4 engine for 26.3: skip Starling's launcher UI and pass Cubiq account.
         if (release.id == VANILLA_VERSION) {
             runCatching {
                 File(appContext.filesDir, "launcher-open").delete()
                 File(appContext.filesDir, "launcher-play").writeText("")
             }
+            val account = runCatching { AccountsManager.getCurrentAccount() }.getOrNull()
+            val accountType = when {
+                account?.isMicrosoftAccount() == true -> "microsoft"
+                account?.isAuthServerAccount() == true -> "ely"
+                else -> "offline"
+            }
             val starlingIntent = Intent(appContext, io.github.juanluci.starling.GameActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("EXTRA_CUBIQ_PLAYER_NAME", account?.username?.takeIf { it.isNotBlank() } ?: "Steve")
+                putExtra("EXTRA_CUBIQ_PLAYER_UUID", account?.profileId.orEmpty())
+                putExtra("EXTRA_CUBIQ_ACCESS_TOKEN", account?.accessToken.orEmpty())
+                putExtra("EXTRA_CUBIQ_ACCOUNT_TYPE", accountType)
             }
             appContext.startActivity(starlingIntent)
-            Logger.info("HorizonManager", "Launched clean Starling GameActivity directly into game (26.3)")
+            Logger.info("HorizonManager", "Launched Cubiq Rust Engine (26.3) directly for ${account?.username ?: "Steve"}")
             return
         }
 
