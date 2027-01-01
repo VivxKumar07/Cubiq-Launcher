@@ -76,7 +76,7 @@ import com.movtery.zalithlauncher.ui.screens.content.elements.DisabledAlpha
 import kotlin.math.roundToInt
 
 private const val MinMagnifierZoom = 1.0f
-private const val DefaultMagnifierZoom = 2.0f
+private const val DefaultMagnifierZoom = 1.35f
 private const val MaxMagnifierZoom = 4.5f
 
 class InputMagnifierState {

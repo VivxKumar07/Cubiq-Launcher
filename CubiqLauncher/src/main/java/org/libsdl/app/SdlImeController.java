@@ -190,6 +190,9 @@ final class SdlImeController {
                 float cx = (tapX + tapW / 2f) / layoutW;
                 float cy = (tapY + tapH / 2f) / layoutH;
                 SdlBridge.updateImeFieldCenter(cx, cy);
+            } else if (layoutW > 0 && layoutH > 0 && lastGameTapAt >= 0 && lastGameTapX >= 0 && lastGameTapY >= 0) {
+                // Minecraft 26.x often sends placeholder 0x0/1x1 IME rects; fall back to the actual tap position.
+                SdlBridge.updateImeFieldCenter(lastGameTapX / layoutW, lastGameTapY / layoutH);
             }
             if (!SdlBridge.getSdlImeAutoShowEnabled()) return;
             long now = android.os.SystemClock.uptimeMillis();

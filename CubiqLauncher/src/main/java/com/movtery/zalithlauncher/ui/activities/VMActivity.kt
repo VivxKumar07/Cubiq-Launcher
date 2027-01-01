@@ -1256,8 +1256,8 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                                     y = ((area.top + area.bottom) / 2f / vmViewModel.screenSize.height).coerceIn(0f, 1f)
                                 )
                             }
-                            cursorMode == CURSOR_DISABLED -> androidx.compose.ui.geometry.Offset(0.5f, 0.96f)
-                            else -> androidx.compose.ui.geometry.Offset(0.5f, 0.45f)
+                            cursorMode == CURSOR_DISABLED -> androidx.compose.ui.geometry.Offset(0.5f, 0.92f)
+                            else -> androidx.compose.ui.geometry.Offset(0.5f, 0.14f)
                         }
                     }
 

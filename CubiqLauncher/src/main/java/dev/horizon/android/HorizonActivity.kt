@@ -1503,8 +1503,8 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                     )
                 }
                 lastGameTapNormalized != null -> lastGameTapNormalized
-                isEnginePointerCaptured -> Offset(0.5f, 0.96f)
-                else -> Offset(0.5f, 0.45f)
+                isEnginePointerCaptured -> Offset(0.5f, 0.92f)
+                else -> Offset(0.5f, 0.14f)
             }
         }
 
