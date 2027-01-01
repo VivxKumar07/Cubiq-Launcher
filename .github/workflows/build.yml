@@ -21,6 +21,7 @@ on:
           - arm
           - x86
           - x86_64
+          - universal
           - all
   workflow_call:
     inputs:

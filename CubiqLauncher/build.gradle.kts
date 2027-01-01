@@ -31,6 +31,9 @@ val projectArch: String = (project.findProperty("projectArch") as? String)
     ?: (project.findProperty("arch") as? String)
     ?: System.getProperty("arch", "all")
 
+val universalApk = projectArch == "universal"
+val supportedAbis = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+
 fun getKeyFromLocal(envKey: String, fileName: String? = null, default: String? = null): String {
     val key = System.getenv(envKey)
     return key ?: fileName?.let {
@@ -72,6 +75,9 @@ android {
         versionCode = launcherVersionCode
         versionName = launcherVersionName
         manifestPlaceholders["launcher_name"] = launcherAPPName
+        if (universalApk) {
+            ndk.abiFilters.addAll(supportedAbis)
+        }
     }
 
     buildTypes {
@@ -97,9 +103,9 @@ android {
 
     splits {
         abi {
-            isEnable = true
+            isEnable = !universalApk
             reset()
-            if (projectArch != "all") {
+            if (projectArch != "all" && !universalApk) {
                 when (projectArch) {
                     "arm" -> include("armeabi-v7a")
                     "arm64" -> include("arm64-v8a")
@@ -107,7 +113,7 @@ android {
                     "x86_64" -> include("x86_64")
                 }
             } else {
-                include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+                include(*supportedAbis.toTypedArray())
             }
             isUniversalApk = false
         }
@@ -170,7 +176,7 @@ androidComponents {
                         val tag = "JREAssetsCleanup"
                         logger.lifecycle("[$tag] arch: $projectArch")
 
-                        if (projectArch == "all") return@doLast
+                        if (projectArch == "all" || universalApk) return@doLast
                         val abi = when (projectArch) {
                             "arm" -> "armeabi-v7a"
                             "arm64" -> "arm64-v8a"
@@ -212,7 +218,11 @@ androidComponents {
 
                 (output.getFilter(ABI)?.identifier ?: "all").let { abi ->
                     val baseName = "$launcherName-${if (variant.buildType == "release") launcherVersionName else "Debug-$launcherVersionName"}"
-                    output.outputFileName = if (abi == "all") "$baseName.apk" else "$baseName-$abi.apk"
+                    output.outputFileName = when {
+                        universalApk -> "$baseName-universal.apk"
+                        abi == "all" -> "$baseName.apk"
+                        else -> "$baseName-$abi.apk"
+                    }
                 }
             }
         }
