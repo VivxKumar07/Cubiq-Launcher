@@ -675,12 +675,12 @@ fun NewYear2027CountdownPill(
                 MinecraftSoundHelper.playClickSound()
                 NewYearFireworkSalute.launch()
             }
-            .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = if (compact) 4.dp else 6.dp),
+            .padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 4.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp),
     ) {
         PixelFireworkIcon(
-            modifier = Modifier.size(if (compact) 14.dp else 16.dp),
+            modifier = Modifier.size(if (compact) 13.dp else 16.dp),
             primaryColor = Color(0xFFFFD54F),
             secondaryColor = if (isMidnightPassed) Color(0xFFFF78C4) else Color(0xFFFFF8E1),
         )
@@ -689,8 +689,8 @@ fun NewYear2027CountdownPill(
             color = Color(0xFFFFE57F),
             fontFamily = MinecraftFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = if (compact) 9.5.sp else 10.5.sp,
-            letterSpacing = 0.8.sp,
+            fontSize = if (compact) 8.5.sp else 10.5.sp,
+            letterSpacing = if (compact) 0.5.sp else 0.8.sp,
             maxLines = 1,
             softWrap = false,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,

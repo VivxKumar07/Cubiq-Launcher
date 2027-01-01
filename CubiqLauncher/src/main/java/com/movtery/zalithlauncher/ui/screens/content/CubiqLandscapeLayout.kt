@@ -1941,16 +1941,9 @@ fun LandscapePlayScreen(
                         }
                     }
 
-                    // Middle: Happy New Year 2027 pill or inline Background Download Progress Bar
+                    // Middle: Inline Background Download Progress Bar (both Hero Card & Lobby mode)
                     if (!dockHasActiveDownload) {
-                        Box(
-                            modifier = Modifier.weight(1f),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (customState.isNewYearThemeActive) {
-                                com.movtery.zalithlauncher.ui.components.NewYear2027CountdownPill(compact = true)
-                            }
-                        }
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                     androidx.compose.animation.AnimatedVisibility(
                         visible = dockHasActiveDownload,
@@ -2011,9 +2004,19 @@ private fun LandscapeTopRightActions(
 
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Left area of the top bar: Happy New Year 2027 banner (absorbs spare space without pushing buttons)
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            if (customStateTop.isNewYearThemeActive) {
+                com.movtery.zalithlauncher.ui.components.NewYear2027CountdownPill(compact = true)
+            }
+        }
+
         // AUTO SCROLL Toggle Button (Left of FILES)
         val autoScroll = AllSettings.heroCardAutoScroll.state
         MinecraftButton(
@@ -2023,10 +2026,10 @@ private fun LandscapeTopRightActions(
             },
             style = if (autoScroll) MinecraftButtonStyle.GREEN else MinecraftButtonStyle.STONE,
             text = if (autoScroll) "AUTO: ON" else "AUTO: OFF",
-            fontSize = 10.sp,
+            fontSize = 9.5.sp,
             modifier = Modifier
                 .height(btnHeight)
-                .widthIn(min = 66.dp)
+                .widthIn(min = 60.dp)
         )
 
         // FILES Button
@@ -2037,10 +2040,10 @@ private fun LandscapeTopRightActions(
             },
             style = MinecraftButtonStyle.STONE,
             text = "FILES",
-            fontSize = 10.sp,
+            fontSize = 9.5.sp,
             modifier = Modifier
                 .height(btnHeight)
-                .widthIn(min = 52.dp)
+                .widthIn(min = 46.dp)
         )
 
         // Sidebar compress toggle right on Landscape Home screen
@@ -2051,20 +2054,20 @@ private fun LandscapeTopRightActions(
             },
             style = if (customStateTop.sidebarCollapsed) MinecraftButtonStyle.GREEN else MinecraftButtonStyle.STONE,
             text = if (customStateTop.sidebarCollapsed) "3D AVATAR: ON" else "COMPRESS BAR",
-            fontSize = 9.5.sp,
+            fontSize = 9.sp,
             modifier = Modifier
                 .height(btnHeight)
-                .widthIn(min = 82.dp)
+                .widthIn(min = 76.dp)
         )
 
         MinecraftButton(
             onClick = onOpenMultiplayer,
             style = MinecraftButtonStyle.GREEN,
             text = "FRIENDS & PARTY",
-            fontSize = 10.sp,
+            fontSize = 9.5.sp,
             modifier = Modifier
                 .height(btnHeight)
-                .widthIn(min = 104.dp),
+                .widthIn(min = 96.dp),
         )
 
         if (customStateTop.isNewYearThemeActive) {
@@ -2072,10 +2075,10 @@ private fun LandscapeTopRightActions(
                 onClick = { com.movtery.zalithlauncher.ui.components.NewYearFireworkSalute.launch() },
                 style = MinecraftButtonStyle.GREEN,
                 text = "FIREWORKS",
-                fontSize = 10.sp,
+                fontSize = 9.5.sp,
                 modifier = Modifier
                     .height(btnHeight)
-                    .widthIn(min = 78.dp),
+                    .widthIn(min = 70.dp),
             )
         }
 
