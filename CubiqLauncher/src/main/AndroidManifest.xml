@@ -276,6 +276,18 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/provider_paths" />
         </provider>
+        <!-- The preview has its own process and library. Never fall back to the 26.3 engine. -->
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="false"
+            android:process=":horizon2641"
+            android:launchMode="singleTask"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|density|screenLayout"
+            android:theme="@style/HorizonGameTheme">
+            <meta-data android:name="android.app.lib_name" android:value="horizon_2641" />
+        </activity>
+
         <!-- Horizon (Minecraft Cubiq Edition) Native Game Engine Activity -->
         <activity
             android:name="dev.horizon.android.HorizonActivity"

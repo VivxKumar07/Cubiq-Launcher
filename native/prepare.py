@@ -25,3 +25,28 @@ for name in ("loading_screen", "no_resources", "resource_loader"):
     data = file.read_text()
     assert data.count("EventLoop::new()?") == 1
     file.write_text(data.replace("EventLoop::new()?", "crate::cubiq_android::event_loop()?"))
+
+# Starling f1a187f, third_party/android-activity/src/native_activity/glue.rs:
+# reserve the guest stack plus host headroom on the thread that owns the looper.
+import hashlib
+import io
+import tarfile
+import urllib.request
+
+archive = urllib.request.urlopen(
+    "https://static.crates.io/crates/android-activity/android-activity-0.6.1.crate", timeout=60
+).read()
+assert hashlib.sha256(archive).hexdigest() == "0f2a1bb052857d5dd49572219344a7332b31b76405648eabac5bc68978251bcd"
+with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+    tar.extractall(root / "third_party", filter="data")
+glue = root / "third_party/android-activity-0.6.1/src/native_activity/glue.rs"
+data = glue.read_text()
+start = data.index("std::thread::spawn(move || {")
+end = data.index("});", start)
+data = (data[:start] + "std::thread::Builder::new().name(String::from(\"android_main\")).stack_size(136 * 1024 * 1024).spawn(move || {" +
+        data[start + len("std::thread::spawn(move || {"):end] +
+        '}).expect("spawn Android game thread");' + data[end+3:])
+glue.write_text(data)
+data = manifest.read_text()
+assert data.count("[patch.crates-io]") == 1
+manifest.write_text(data.replace("[patch.crates-io]", '[patch.crates-io]\nandroid-activity = { path = "third_party/android-activity-0.6.1" }'))

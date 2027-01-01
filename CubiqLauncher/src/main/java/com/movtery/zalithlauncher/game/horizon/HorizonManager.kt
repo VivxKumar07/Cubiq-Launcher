@@ -31,6 +31,7 @@ data class CubiqEditionRelease(
 )
 
 object HorizonManager {
+    private const val PREVIEW = "26.4.1"
     const val VANILLA_VERSION = "26.3"
     const val PINNED_CLIENT_SHA1 = "e877b6a07acd633fb3bb475002175cec036e7b87"
     const val VERSION_MANIFEST_URL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
@@ -55,13 +56,13 @@ object HorizonManager {
             bundledEngineSupported = true,
         ),
         CubiqEditionRelease(
-            id = "26.4",
-            vanillaVersion = "26.4",
-            displayName = "Minecraft Cubiq Edition (26.4)",
-            subtitle = "Horizon Rust Rewrite · Latest 26.4.1",
-            badge = "LATEST",
-            engineSoUrl = null, // Set to hosted arm64 libhorizon_android.so URL when 26.4 Android build is published
-            pinnedClientSha1 = null,
+            id = PREVIEW,
+            vanillaVersion = PREVIEW,
+            displayName = "Minecraft Cubiq Edition (26.4.1)",
+            subtitle = "Horizon Rust Rewrite · Experimental ARM64",
+            badge = "PREVIEW",
+            engineSoUrl = null,
+            pinnedClientSha1 = "c51ee711a01fe08367403248f57ab6be85b372ac",
             bundledEngineSupported = false,
         ),
     )
@@ -153,6 +154,9 @@ object HorizonManager {
     }
 
     fun hasEngineBinary(context: Context, versionId: String): Boolean {
+        if (versionId == PREVIEW) {
+            return File(context.applicationInfo.nativeLibraryDir, "libhorizon_2641.so").isFile
+        }
         val isolated = getEngineSoFile(context, versionId)
         if (isolated.isFile && isolated.length() > 1_000_000L) return true
         val rel = getRelease(versionId)
@@ -270,6 +274,13 @@ object HorizonManager {
         val hasManifest = File(root, "android-downloads-v2.json").isFile
         val hasTextures = File(root, "assets/minecraft/textures").isDirectory
 
+        if (versionId == PREVIEW) {
+            return hasEngineBinary(context, versionId) && hasTextures && hasResources &&
+                File(root, "gameplay-facts.json").isFile && runCatching {
+                    val metadata = JSONObject(File(root, "horizon-resources.json").readText())
+                    metadata.optString("minecraft") == PREVIEW && metadata.optInt("schema") == 7
+                }.getOrDefault(false)
+        }
         return hasResources && hasManifest && hasTextures
     }
 
@@ -522,6 +533,13 @@ object HorizonManager {
     }
 
     fun setupHorizon(context: Context, versionId: String = getSelectedEditionId(context)) {
+        if (versionId == PREVIEW) {
+            _activeSetupVersion.value = PREVIEW
+            _installState.value = InstallState.Failed(
+                "26.4.1 preview requires an ARM64 preview APK and locally prepared Horizon 26.4.1 resources."
+            )
+            return
+        }
         if (setupJob?.isActive == true) return
         val release = getRelease(versionId)
         setSelectedEditionId(context, release.id)
@@ -997,6 +1015,15 @@ discordPresence:true
     val launchInProgress = _launchInProgress.asStateFlow()
 
     fun launchHorizon(context: Context, versionId: String = getSelectedEditionId(context)) {
+        if (versionId == PREVIEW) {
+            // The Starling JNI controls and engine-data.zip belong to 26.3 only.
+            if (!isInstalled(context, PREVIEW)) return setupHorizon(context, PREVIEW)
+            setSelectedEditionId(context, PREVIEW)
+            context.startActivity(Intent(context, android.app.NativeActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            })
+            return
+        }
         if (launchingHorizon) return
         val release = getRelease(versionId)
         setSelectedEditionId(context, release.id)
