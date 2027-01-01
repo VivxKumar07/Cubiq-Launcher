@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Cubiq Launcher | The Premier Minecraft: Java Edition Launcher for Android</title>
-  <meta name="description" content="Experience authentic Minecraft: Java Edition on Android. High-performance Vulkan & OpenGL ES renderers, dual touch controls (Java & Bedrock), one-click modding with Fabric & Forge, and offline multiplayer.">
+  <title>Cubiq Launcher v1.3.0 | Minecraft Java and Cubiq Edition on Android</title>
+  <meta name="description" content="Download Cubiq Launcher v1.3.0 for Minecraft: Java Edition and Cubiq Edition on Android, with automatic performance tuning, touch controls, and screen recording.">
   <meta name="keywords" content="Minecraft Java Android, Cubiq Launcher, PojavLauncher alternative, Minecraft mobile Java, Android Minecraft mods, Vulkan renderer Android">
   <meta name="author" content="Vivek Kumar">
   <meta name="robots" content="index, follow">
@@ -14,8 +14,8 @@
   <meta name="google-site-verification" content="google688826ec1913fe24">
 
   <!-- Open Graph -->
-  <meta property="og:title" content="Cubiq Launcher - Minecraft: Java Edition on Android">
-  <meta property="og:description" content="Play desktop Minecraft Java 1.7 to 1.21+ on your Android device with native Vulkan/GLES renderers and custom touch controls.">
+  <meta property="og:title" content="Cubiq Launcher v1.3.0 | Minecraft on Android">
+  <meta property="og:description" content="Play Minecraft: Java Edition and Cubiq Edition on Android with automatic performance tuning and custom touch controls.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://vivxkumar07.github.io/Cubiq-Launcher/">
   <meta property="og:image" content="https://raw.githubusercontent.com/VivxKumar07/Cubiq-Launcher/main/CubiqLauncher/src/main/res/mipmap-xxxhdpi/ic_launcher.png">
@@ -23,8 +23,8 @@
 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Cubiq Launcher - Minecraft: Java Edition on Android">
-  <meta name="twitter:description" content="Native Jetpack Compose UI, Vulkan hardware acceleration, dual touch layouts, Fabric/Forge modding on Android.">
+  <meta name="twitter:title" content="Cubiq Launcher v1.3.0 | Minecraft on Android">
+  <meta name="twitter:description" content="Download the v1.3.0 Android APK for Java Edition and Cubiq Edition.">
 
   <!-- Schema.org Structured Data -->
   <script type="application/ld+json">
@@ -33,15 +33,16 @@
     "@type": "SoftwareApplication",
     "name": "Cubiq Launcher",
     "operatingSystem": "Android 8.0+",
+    "softwareVersion": "1.3.0",
     "applicationCategory": "GameApplication",
     "offers": {
       "@type": "Offer",
       "price": "0",
       "priceCurrency": "USD"
     },
-    "description": "High-performance open-source Minecraft: Java Edition launcher for Android devices.",
+    "description": "Open-source launcher for Minecraft: Java Edition and Cubiq Edition on Android.",
     "url": "https://vivxkumar07.github.io/Cubiq-Launcher/",
-    "downloadUrl": "https://github.com/VivxKumar07/Cubiq-Launcher/releases/latest"
+    "downloadUrl": "https://github.com/VivxKumar07/Cubiq-Launcher/releases/download/v1.3.0/Cubiq-1.3.0-arm64-v8a.apk"
   }
   </script>
 
@@ -245,6 +246,22 @@
       margin-bottom: 48px;
     }
 
+    .release-downloads {
+      margin: -24px auto 48px;
+    }
+
+    .release-downloads p {
+      color: var(--text-secondary);
+      margin-bottom: 12px;
+    }
+
+    .release-download-links {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+    }
+
     .btn-primary {
       display: inline-flex;
       align-items: center;
@@ -446,22 +463,26 @@
       <div class="container">
         <div class="badge-pill">
           <span class="badge-dot"></span>
-          <span>Open Source Minecraft Java on Android</span>
+          <span>Cubiq Launcher v1.3.0</span>
         </div>
         <h1 class="hero-title">
           Desktop Minecraft.<br>
           <span class="text-accent-gradient">Native on Mobile.</span>
         </h1>
         <p class="hero-subtitle">
-          Experience authentic Minecraft: Java Edition 1.7 through 1.21+ with hardware-accelerated Vulkan & OpenGL ES renderers, dual touch controls, and seamless modding.
+          Play Minecraft: Java Edition and Cubiq Edition on Android with hardware-accelerated rendering, customizable touch controls, and mod support for Java Edition.
         </p>
         <div class="hero-cta" id="download">
-          <a href="https://github.com/VivxKumar07/Cubiq-Launcher/releases/latest" class="btn-primary" target="_blank" rel="noopener">
-            📥 Download Latest APK
+          <a href="https://github.com/VivxKumar07/Cubiq-Launcher/releases/download/v1.3.0/Cubiq-1.3.0-arm64-v8a.apk" class="btn-primary">
+            Download v1.3.0 for ARM64
           </a>
-          <a href="https://github.com/VivxKumar07/Cubiq-Launcher" class="btn-secondary" target="_blank" rel="noopener">
-            ⭐ Star on GitHub
+          <a href="https://github.com/VivxKumar07/Cubiq-Launcher/releases/tag/v1.3.0" class="btn-secondary">
+            Release notes and all APKs
           </a>
+        </div>
+        <div class="release-downloads" id="additional-apks" hidden>
+          <p>Other Android architectures</p>
+          <div class="release-download-links"></div>
         </div>
 
         <!-- App Preview Card -->
@@ -479,12 +500,34 @@
       </div>
     </section>
 
+    <section class="features" id="whats-new">
+      <div class="container">
+        <div class="section-header">
+          <h2 class="section-title">What’s new in v1.3.0</h2>
+        </div>
+        <div class="feature-grid">
+          <div class="feature-card">
+            <h3 class="card-title">Java Edition</h3>
+            <p class="card-text">Renderer and memory defaults now adapt to your device and Minecraft version. In-game settings persist between launches, and rendering recovery after Recents has improved.</p>
+          </div>
+          <div class="feature-card">
+            <h3 class="card-title">Cubiq Edition</h3>
+            <p class="card-text">Hardware-based frame-rate and sustained-performance defaults, improved handling when returning from Recents, and a Zalith-style magnifier for in-game text input.</p>
+          </div>
+          <div class="feature-card">
+            <h3 class="card-title">Both editions</h3>
+            <p class="card-text">Tapping a search field opens the keyboard. Screen recording starts after you approve capture in Android.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Features -->
     <section class="features" id="features">
       <div class="container">
         <div class="section-header">
           <h2 class="section-title">Engineered for Performance</h2>
-          <p class="section-desc">Everything you need to play Java Edition anywhere with zero compromises.</p>
+          <p class="section-desc">Mobile controls and rendering options for Java Edition and Cubiq Edition.</p>
         </div>
 
         <div class="feature-grid">
@@ -553,5 +596,39 @@
     </div>
   </footer>
 
+  <script>
+    async function showPublishedArchitectureDownloads() {
+      const container = document.getElementById('additional-apks');
+      const links = container.querySelector('.release-download-links');
+      const labels = new Map([
+        ['Cubiq-1.3.0-armeabi-v7a.apk', 'ARMv7 (32-bit)'],
+        ['Cubiq-1.3.0-x86.apk', 'x86 (32-bit)'],
+        ['Cubiq-1.3.0-x86_64.apk', 'x86-64'],
+        ['Cubiq-1.3.0-universal.apk', 'Universal APK']
+      ]);
+
+      try {
+        const response = await fetch('https://api.github.com/repos/VivxKumar07/Cubiq-Launcher/releases/tags/v1.3.0');
+        if (!response.ok) return;
+
+        const { assets } = await response.json();
+        for (const [name, label] of labels) {
+          const url = 'https://github.com/VivxKumar07/Cubiq-Launcher/releases/download/v1.3.0/' + name;
+          if (!assets.some(asset => asset.name === name && asset.browser_download_url === url)) continue;
+
+          const link = document.createElement('a');
+          link.className = 'btn-secondary';
+          link.href = url;
+          link.textContent = label;
+          links.append(link);
+        }
+        container.hidden = links.childElementCount === 0;
+      } catch {
+        // The ARM64 download and the release page are available without the API.
+      }
+    }
+
+    showPublishedArchitectureDownloads();
+  </script>
 </body>
 </html>
