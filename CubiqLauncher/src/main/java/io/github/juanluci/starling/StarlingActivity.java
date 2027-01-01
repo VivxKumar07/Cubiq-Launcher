@@ -200,7 +200,7 @@ public class StarlingActivity extends NativeActivity {
         });
     }
 
-    private android.view.View cubiqSetupOverlay;
+    private android.app.Dialog cubiqSetupDialog;
     private android.widget.TextView cubiqSetupStatus;
     private android.widget.TextView cubiqSetupMeta;
     private android.widget.ProgressBar cubiqSetupBar;
@@ -317,17 +317,23 @@ public class StarlingActivity extends NativeActivity {
                 android.view.Gravity.CENTER);
         root.addView(card, cardLp);
 
-        cubiqSetupOverlay = root;
-        addContentView(root, new android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        cubiqSetupDialog = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        cubiqSetupDialog.setContentView(root);
+        cubiqSetupDialog.setCancelable(false);
+        if (cubiqSetupDialog.getWindow() != null) {
+            cubiqSetupDialog.getWindow().setLayout(
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                    android.view.WindowManager.LayoutParams.MATCH_PARENT);
+            cubiqSetupDialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        cubiqSetupDialog.show();
         cubiqOverlayHandler.postDelayed(cubiqOverlayPoll, 250);
     }
 
     private final Runnable cubiqOverlayPoll = new Runnable() {
         @Override
         public void run() {
-            if (!cubiqOverlayActive || cubiqSetupOverlay == null) return;
+            if (!cubiqOverlayActive || cubiqSetupDialog == null) return;
             File resourcesManifest = new File(new File(getFilesDir(), "resources"), "sunrise-resources.json");
             File progressFile = new File(getFilesDir(), "cubiq-setup-progress.json");
             if (progressFile.isFile()) {
@@ -384,14 +390,13 @@ public class StarlingActivity extends NativeActivity {
     private void dismissCubiqSetupOverlay() {
         cubiqOverlayActive = false;
         cubiqOverlayHandler.removeCallbacks(cubiqOverlayPoll);
-        if (cubiqSetupOverlay != null) {
-            final View v = cubiqSetupOverlay;
-            cubiqSetupOverlay = null;
-            v.animate().alpha(0f).setDuration(250).withEndAction(() -> {
-                if (v.getParent() instanceof android.view.ViewGroup) {
-                    ((android.view.ViewGroup) v.getParent()).removeView(v);
-                }
-            }).start();
+        if (cubiqSetupDialog != null) {
+            final android.app.Dialog d = cubiqSetupDialog;
+            cubiqSetupDialog = null;
+            try {
+                if (d.isShowing()) d.dismiss();
+            } catch (Exception ignored) {
+            }
         }
     }
 
