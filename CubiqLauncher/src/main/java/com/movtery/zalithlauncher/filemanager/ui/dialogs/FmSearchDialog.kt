@@ -88,7 +88,7 @@ fun FmSearchSetupDialog(
         onCheckedChange = { caseSensitive = it },
         label = { Text(stringResource(R.string.fm_search_hint)) },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(showKeyboardOnFocus = false, imeAction = ImeAction.Search),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(
             onSearch = {
                 if (keyword.isNotBlank()) {

@@ -749,7 +749,7 @@ object HorizonManager {
                     "entityShadows:" to "entityShadows:true",
                     "renderClouds:" to "renderClouds:\"fast\"",
                     "textureFiltering:" to "textureFiltering:1",
-                    "maxFps:" to "maxFps:260",
+                    "maxFps:" to "maxFps:${defaultFrameRate(context)}",
                     "menuBackgroundBlurriness:" to "menuBackgroundBlurriness:0",
                     "graphicsPreset:" to "graphicsPreset:\"fast\""
                 )
@@ -1195,6 +1195,7 @@ discordPresence:true
             val filesDir = context.filesDir
 
             val optFiles = listOf(File(filesDir, "options.txt"), File(root, "options.txt"))
+            val defaultFps = defaultFrameRate(context)
             val soundDefaults = mapOf(
                 "guiScale:" to "guiScale:3",
                 "renderDistance:" to "renderDistance:6",
@@ -1206,7 +1207,7 @@ discordPresence:true
                 "entityShadows:" to "entityShadows:true",
                 "renderClouds:" to "renderClouds:\"fancy\"",
                 "textureFiltering:" to "textureFiltering:1",
-                "maxFps:" to "maxFps:260",
+                "maxFps:" to "maxFps:$defaultFps",
                 "graphicsPreset:" to "graphicsPreset:\"fancy\"",
                 "soundCategory_master:" to "soundCategory_master:1.0",
                 "soundCategory_music:" to "soundCategory_music:0.8",
@@ -1227,12 +1228,6 @@ discordPresence:true
                     if (!text.contains(prefix)) {
                         text = "${text.trimEnd()}\n$fullLine\n"
                         changed = true
-                    } else if (prefix.startsWith("soundCategory_")) {
-                        val pat = Regex("""(?m)^${Regex.escape(prefix)}\s*0(?:\.0+)?\b""")
-                        if (pat.containsMatchIn(text)) {
-                            text = pat.replace(text, "${prefix}1.0")
-                            changed = true
-                        }
                     }
                 }
                 if (changed || !optFile.exists()) {
@@ -1449,6 +1444,16 @@ pickedShaderPack:
         return "gl"
     }
 
+    private fun defaultFrameRate(context: Context): Int {
+        if (!com.movtery.zalithlauncher.setting.AllSettings.automaticGameTuning.getValue()) return 260
+        val profiler = com.movtery.zalithlauncher.utils.device.DeviceAutoProfiler
+        return when ((profiler.lastProfile ?: profiler.analyze(context)).tier) {
+            com.movtery.zalithlauncher.utils.device.DevicePerformanceTier.LOW_END -> 30
+            com.movtery.zalithlauncher.utils.device.DevicePerformanceTier.MID_RANGE -> 60
+            com.movtery.zalithlauncher.utils.device.DevicePerformanceTier.HIGH_END -> 120
+        }
+    }
+
     private fun applyLaunchPerformanceSettings(context: Context, root: File) {
         val configFile = File(context.filesDir, "android-launcher.json")
         val config = if (configFile.exists()) {
@@ -1456,16 +1461,23 @@ pickedShaderPack:
         } else {
             JSONObject()
         }
-        val batteryMode = config.optBoolean("battery_perf_mode", false)
+        val automatic = com.movtery.zalithlauncher.setting.AllSettings.automaticGameTuning.getValue()
+        val profiler = com.movtery.zalithlauncher.utils.device.DeviceAutoProfiler
+        val tier = (profiler.lastProfile ?: profiler.analyze(context)).tier
+        val batteryMode = config.optBoolean("battery_perf_mode", automatic &&
+            tier == com.movtery.zalithlauncher.utils.device.DevicePerformanceTier.LOW_END)
         val uncapped = !batteryMode && (
-            config.optBoolean("max_fps_mode", true) ||
+            config.optBoolean("max_fps_mode", !automatic ||
+                tier == com.movtery.zalithlauncher.utils.device.DevicePerformanceTier.HIGH_END) ||
                 config.optBoolean("super_perf_mode", false)
             )
         val maxFps = if (uncapped) 260 else 60
         val presentMode = if (uncapped) "immediate" else "fifo"
 
-        listOf(File(context.filesDir, "options.txt"), File(root, "options.txt")).forEach {
-            upsertTextSetting(it, "maxFps", maxFps.toString())
+        if (listOf("battery_perf_mode", "max_fps_mode", "super_perf_mode").any(config::has)) {
+            listOf(File(context.filesDir, "options.txt"), File(root, "options.txt")).forEach {
+                upsertTextSetting(it, "maxFps", maxFps.toString())
+            }
         }
         listOf(File(context.filesDir, "horizon-graphics.txt"), File(root, "horizon-graphics.txt")).forEach {
             upsertTextSetting(it, "presentMode", presentMode)

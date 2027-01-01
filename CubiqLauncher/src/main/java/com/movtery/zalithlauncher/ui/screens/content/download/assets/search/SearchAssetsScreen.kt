@@ -79,6 +79,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -440,11 +441,16 @@ fun SearchAssetsScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.fillMaxWidth()
                         ) {
+                            val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                            val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
                             Icon(
                                 painter = painterResource(R.drawable.ic_search),
-                                contentDescription = "Search",
+                                contentDescription = stringResource(R.string.generic_search),
                                 tint = Color(0xFF888888),
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.clickable {
+                                    searchFocus.requestFocus()
+                                    keyboard?.show()
+                                }.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             BasicTextField(
@@ -457,9 +463,9 @@ fun SearchAssetsScreen(
                                 ),
                                 cursorBrush = SolidColor(searchAccent),
                                 singleLine = true,
-                                keyboardOptions = KeyboardOptions(showKeyboardOnFocus = false, imeAction = ImeAction.Search),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { viewModel.resetSearch() }),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).focusRequester(searchFocus),
                                 decorationBox = { innerTextField ->
                                     if (viewModel.searchFilter.searchName.isEmpty()) {
                                         Text(

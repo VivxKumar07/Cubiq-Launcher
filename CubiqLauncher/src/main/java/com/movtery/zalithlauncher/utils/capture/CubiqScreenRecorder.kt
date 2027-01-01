@@ -97,8 +97,6 @@ object CubiqScreenRecorder {
 
     var onFinishedCallback: ((File?) -> Unit)? = null
 
-    private var cachedResultCode: Int? = null
-    private var cachedResultData: Intent? = null
 
     @Volatile
     var isProjectionActive: Boolean = false
@@ -292,6 +290,9 @@ object CubiqScreenRecorder {
                             copyInFlight.set(false)
                         }
                     }
+                    if (framesEncoded.get() == 0 && System.nanoTime() - startNs > 3_000_000_000L) {
+                        stopGameOnlyRequested.set(true)
+                    }
                     if (!stopGameOnlyRequested.get()) {
                         handler.postDelayed(this, intervalMs)
                     } else {
@@ -428,18 +429,6 @@ object CubiqScreenRecorder {
         return sourceFile
     }
 
-    fun hasCachedPermission(): Boolean = isProjectionActive || (cachedResultCode != null && cachedResultData != null)
-
-    fun setCachedPermission(resultCode: Int, data: Intent) {
-        cachedResultCode = resultCode
-        cachedResultData = Intent(data)
-    }
-
-    fun clearCachedPermission() {
-        cachedResultCode = null
-        cachedResultData = null
-    }
-
     private fun getRecordServiceClass(): Class<*> {
         val processName = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -455,39 +444,6 @@ object CubiqScreenRecorder {
         }
     }
 
-    fun startRecordingWithCache(
-        context: Context,
-        resWidth: Int = 0,
-        resHeight: Int = 0,
-        fps: Int = 30,
-        bitrate: Int = 6
-    ): Boolean {
-        if (isProjectionActive) {
-            return try {
-                val serviceIntent = Intent(context, getRecordServiceClass()).apply {
-                    action = CubiqScreenRecordService.ACTION_START
-                    putExtra(CubiqScreenRecordService.EXTRA_FPS, fps)
-                    putExtra(CubiqScreenRecordService.EXTRA_BITRATE, bitrate)
-                    putExtra(CubiqScreenRecordService.EXTRA_WIDTH, resWidth)
-                    putExtra(CubiqScreenRecordService.EXTRA_HEIGHT, resHeight)
-                    putExtra(CubiqScreenRecordService.EXTRA_INCLUDE_MIC, (com.movtery.zalithlauncher.setting.AllSettings.recordAudioSource.getValue().let { it == "both" || it == "mic" }))
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    context.startForegroundService(serviceIntent)
-                } else {
-                    context.startService(serviceIntent)
-                }
-                true
-            } catch (e: Exception) {
-                e.printStackTrace()
-                false
-            }
-        }
-        val code = cachedResultCode ?: return false
-        val data = cachedResultData ?: return false
-        return startRecording(context, code, Intent(data), resWidth, resHeight, fps, bitrate)
-    }
-
     internal fun updateRecordingStatus(recording: Boolean) {
         _isRecordingFlow.value = recording
         recordingState.value = recording
@@ -495,7 +451,9 @@ object CubiqScreenRecorder {
 
     internal fun notifyRecordingFinished(file: File?) {
         updateRecordingStatus(false)
-        onFinishedCallback?.invoke(file)
+        val callback = onFinishedCallback
+        onFinishedCallback = null
+        callback?.invoke(file)
     }
 
     fun takeScreenshot(activity: Activity, onComplete: (File?) -> Unit) {
@@ -618,12 +576,9 @@ object CubiqScreenRecorder {
         context: Context,
         resultCode: Int,
         data: Intent,
-        resWidth: Int = 0,
-        resHeight: Int = 0,
         fps: Int = 30,
         bitrate: Int = 6
     ): Boolean {
-        setCachedPermission(resultCode, data)
         return try {
             val serviceIntent = Intent(context, getRecordServiceClass()).apply {
                 action = CubiqScreenRecordService.ACTION_START
@@ -631,9 +586,8 @@ object CubiqScreenRecorder {
                 putExtra(CubiqScreenRecordService.EXTRA_RESULT_DATA, data)
                 putExtra(CubiqScreenRecordService.EXTRA_FPS, fps)
                 putExtra(CubiqScreenRecordService.EXTRA_BITRATE, bitrate)
-                putExtra(CubiqScreenRecordService.EXTRA_WIDTH, resWidth)
-                putExtra(CubiqScreenRecordService.EXTRA_HEIGHT, resHeight)
-                putExtra(CubiqScreenRecordService.EXTRA_INCLUDE_MIC, (com.movtery.zalithlauncher.setting.AllSettings.recordAudioSource.getValue().let { it == "both" || it == "mic" }))
+                putExtra(CubiqScreenRecordService.EXTRA_RESOLUTION, com.movtery.zalithlauncher.setting.AllSettings.recordResolution.getValue())
+                putExtra(CubiqScreenRecordService.EXTRA_AUDIO_SOURCE, com.movtery.zalithlauncher.setting.AllSettings.recordAudioSource.getValue())
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(serviceIntent)
@@ -666,7 +620,6 @@ object CubiqScreenRecorder {
         if (isGameOnlyRecording) {
             stopGameOnlyRequested.set(true)
         }
-        clearCachedPermission()
         try {
             val serviceIntent = Intent(context, getRecordServiceClass()).apply {
                 action = CubiqScreenRecordService.ACTION_RELEASE

@@ -551,7 +551,7 @@ private fun ContentFilter(
                             fontSize = 12.sp
                         ),
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(idAccent),
-                        keyboardOptions = KeyboardOptions(showKeyboardOnFocus = false, imeAction = ImeAction.Search),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { onSearch() }),
                         decorationBox = { innerTextField ->
                             if (projectId.isEmpty()) {

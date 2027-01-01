@@ -15,6 +15,8 @@ import com.movtery.zalithlauncher.context.copyAssetFile
 import com.movtery.zalithlauncher.utils.device.DeviceAutoProfiler
 import com.movtery.zalithlauncher.utils.device.DevicePerformanceTier
 import com.movtery.zalithlauncher.utils.logging.Logger
+import com.movtery.zalithlauncher.setting.AllSettings
+import com.movtery.zalithlauncher.game.version.installed.utils.isLowerVer
 import org.json.JSONObject
 import java.io.File
 
@@ -24,26 +26,48 @@ data class MobileOptimizationResult(
     val renderDistance: Int,
     val simulationDistance: Int,
     val tierLabel: String,
-    val sodiumUpdated: Boolean
+    val sodiumUpdated: Boolean = false
 )
 
 /**
- * Applies mobile-friendly Minecraft options (options.txt and optional sodium-options.json)
+ * Applies mobile-friendly Minecraft options to new game directories
  * tailored to the current device's hardware tier, reducing stutter, heat, and OOM risk.
  */
 object MobileOptimizationPreset {
 
     fun applyToVersion(context: Context, version: Version): MobileOptimizationResult {
-        return applyToGameDir(context, version.getGameDir())
+        return applyOptions(context, version.getGameDir(), minecraftVersion(version), overwrite = true)
     }
 
-    fun applyToGameDir(context: Context, gameDir: File): MobileOptimizationResult {
+    fun seedForVersion(context: Context, version: Version) {
+        seedForGameDir(context, version.getGameDir(), minecraftVersion(version))
+    }
+
+    fun seedForGameDir(context: Context, gameDir: File, minecraftVersion: String) {
+        if (File(gameDir, "options.txt").exists()) return
+        applyOptions(context, gameDir, minecraftVersion, overwrite = false)
+    }
+
+    private fun minecraftVersion(version: Version): String =
+        version.getVersionInfo()?.minecraftVersion ?: version.getVersionName()
+
+    private fun applyOptions(
+        context: Context,
+        gameDir: File,
+        minecraftVersion: String,
+        overwrite: Boolean
+    ): MobileOptimizationResult {
         val profile = DeviceAutoProfiler.analyze(context)
         if (!gameDir.exists()) {
             gameDir.mkdirs()
         }
 
         val optionsFile = File(gameDir, "options.txt")
+        val legacy = minecraftVersion.isLowerVer("1.17")
+        val distance = profile.recommendedRenderDistance + if (legacy) 2 else 0
+        val result = MobileOptimizationResult(distance, profile.recommendedSimulationDistance, profile.tier.label)
+        if (optionsFile.exists() && !overwrite) return result
+
         if (!optionsFile.exists()) {
             runCatching {
                 context.copyAssetFile("game/options.txt", gameDir.absolutePath, false)
@@ -51,6 +75,8 @@ object MobileOptimizationPreset {
                 Logger.warning(TAG, "Failed to unpack default options.txt", it)
             }
         }
+
+        if (!overwrite && !AllSettings.automaticGameTuning.getValue()) return result
 
         val existing = linkedMapOf<String, String>()
         if (optionsFile.exists()) {
@@ -63,6 +89,7 @@ object MobileOptimizationPreset {
                 }
             }.onFailure {
                 Logger.warning(TAG, "Failed to read existing options.txt", it)
+                return result
             }
         }
 
@@ -71,20 +98,24 @@ object MobileOptimizationPreset {
             DevicePerformanceTier.MID_RANGE -> "0.85"
             DevicePerformanceTier.HIGH_END -> "1.0"
         }
-        val ao = if (profile.tier == DevicePerformanceTier.LOW_END) "1" else "2"
         val graphicsMode = if (profile.tier == DevicePerformanceTier.LOW_END) "0" else "1"
         val clouds = if (profile.tier == DevicePerformanceTier.LOW_END) "false" else "fast"
 
-        existing["renderDistance"] = profile.recommendedRenderDistance.toString()
-        existing["simulationDistance"] = profile.recommendedSimulationDistance.toString()
-        existing["entityDistanceScaling"] = entityDist
+        existing["renderDistance"] = distance.toString()
+        if (!legacy) existing["entityDistanceScaling"] = entityDist
+        if (!minecraftVersion.isLowerVer("1.18")) {
+            existing["simulationDistance"] = profile.recommendedSimulationDistance.toString()
+        }
         existing["mipmapLevels"] = "2"
         existing["particles"] = "1"
         existing["enableVsync"] = "false"
-        existing["maxFps"] = "60"
+        existing["maxFps"] = if (profile.tier == DevicePerformanceTier.HIGH_END) "120" else "60"
         existing["biomeBlendRadius"] = "1"
-        existing["ao"] = ao
-        existing["graphicsMode"] = graphicsMode
+        if (legacy) {
+            existing["fancyGraphics"] = (graphicsMode != "0").toString()
+        } else {
+            existing["graphicsMode"] = graphicsMode
+        }
         existing["renderClouds"] = clouds
 
         runCatching {
@@ -98,20 +129,7 @@ object MobileOptimizationPreset {
             Logger.error(TAG, "Failed to write optimized options.txt", it)
         }
 
-        val sodiumUpdated = updateSodiumConfigIfPresent(gameDir, profile.recommendedRenderDistance)
-
-        Logger.info(
-            TAG,
-            "Applied mobile optimization [${profile.tier.name}] to ${gameDir.name}: " +
-                "renderDist=${profile.recommendedRenderDistance}, simDist=${profile.recommendedSimulationDistance}, sodium=$sodiumUpdated"
-        )
-
-        return MobileOptimizationResult(
-            renderDistance = profile.recommendedRenderDistance,
-            simulationDistance = profile.recommendedSimulationDistance,
-            tierLabel = profile.tier.label,
-            sodiumUpdated = sodiumUpdated
-        )
+        return result.copy(sodiumUpdated = overwrite && updateSodiumConfigIfPresent(gameDir, distance))
     }
 
     private fun updateSodiumConfigIfPresent(gameDir: File, renderDistance: Int): Boolean {

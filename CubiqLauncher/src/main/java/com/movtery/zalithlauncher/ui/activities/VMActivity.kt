@@ -104,6 +104,7 @@ import androidx.compose.foundation.layout.absoluteOffset
 
 import androidx.compose.foundation.layout.fillMaxSize
 
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.ime
 
 import androidx.compose.foundation.layout.size
@@ -897,12 +898,6 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
-
-                window.setSustainedPerformanceMode(true)
-
-            }
-
         }
 
 
@@ -1007,11 +1002,7 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
             setBackgroundDrawable(NativeColor.BLACK.toDrawable())
 
-            if (AllSettings.sustainedPerformance.getValue()) {
-
-                setSustainedPerformanceMode(true)
-
-            }
+            com.movtery.zalithlauncher.utils.device.DeviceAutoProfiler.applyGameWindowPolicy(this@VMActivity, this)
 
             addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // 防止系统息屏
 
@@ -1206,8 +1197,11 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                         }
                     }
 
+                    val sdlEnabled by SdlBridge.enabled.collectAsStateWithLifecycle()
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    val sdlTyping = sdlEnabled && WindowInsets.isImeVisible
                     InputMagnifier(
-                        inputEnabled = vmViewModel.textInputMode == TextInputMode.ENABLE,
+                        inputEnabled = vmViewModel.textInputMode == TextInputMode.ENABLE || sdlTyping,
                         state = vmViewModel.inputMagnifierState,
                         frame = { magnifierFrame },
                         frameVersion = { magnifierFrameVersion },
@@ -1764,7 +1758,8 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
 
-        val maxRefreshRate = maxOf(120f, *display.mode.alternativeRefreshRates)
+        val mode = display.mode
+        val maxRefreshRate = maxOf(mode.refreshRate, *mode.alternativeRefreshRates)
 
         surface.setFrameRate(
 
@@ -2195,6 +2190,9 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                             //使用 SurfaceView 渲染 (RGBX_8888 强制完全不透明，消除透明混合导致的白色发灰遮罩)
 
                             SurfaceView(context).apply {
+                                if (Build.VERSION.SDK_INT >= 34) {
+                                    setSurfaceLifecycle(SurfaceView.SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT)
+                                }
 
                                 holder.setFormat(PixelFormat.RGBX_8888)
 

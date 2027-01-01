@@ -500,25 +500,35 @@ fun MinecraftInstallationsScreen(
                             cursorBrush = SolidColor(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent),
 
                             decorationBox = { innerTextField ->
-
-                                if (searchQuery.isEmpty()) {
-
-                                    Text(
-
-                                        text = "Search installations...",
-
-                                        color = Color(0xFF777777),
-
-                                        fontFamily = MinecraftFontFamily,
-
-                                        fontSize = 12.sp
-
+                                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_search),
+                                        contentDescription = null,
+                                        tint = Color(0xFF888888),
+                                        modifier = Modifier.size(16.dp)
                                     )
+                                    Spacer(Modifier.width(6.dp))
+                                    Box(Modifier.weight(1f)) {
 
+                                        if (searchQuery.isEmpty()) {
+
+                                            Text(
+
+                                                text = "Search installations...",
+
+                                                color = Color(0xFF777777),
+
+                                                fontFamily = MinecraftFontFamily,
+
+                                                fontSize = 12.sp
+
+                                            )
+
+                                        }
+
+                                        innerTextField()
+                                    }
                                 }
-
-                                innerTextField()
-
                             }
 
                         )
@@ -1685,25 +1695,35 @@ fun InstallationModsDialog(
                             singleLine = true,
 
                             decorationBox = { innerTextField ->
-
-                                if (searchQuery.isEmpty()) {
-
-                                    Text(
-
-                                        text = "Search mods...",
-
-                                        color = Color(0xFF777777),
-
-                                        fontFamily = MinecraftFontFamily,
-
-                                        fontSize = 11.sp
-
+                                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_search),
+                                        contentDescription = null,
+                                        tint = Color(0xFF888888),
+                                        modifier = Modifier.size(16.dp)
                                     )
+                                    Spacer(Modifier.width(6.dp))
+                                    Box(Modifier.weight(1f)) {
 
+                                        if (searchQuery.isEmpty()) {
+
+                                            Text(
+
+                                                text = "Search mods...",
+
+                                                color = Color(0xFF777777),
+
+                                                fontFamily = MinecraftFontFamily,
+
+                                                fontSize = 11.sp
+
+                                            )
+
+                                        }
+
+                                        innerTextField()
+                                    }
                                 }
-
-                                innerTextField()
-
                             }
 
                         )
@@ -2506,7 +2526,7 @@ private fun NewInstallationDialog(
 
                                 onValueChange = { versionSearchQuery = it },
 
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxSize(),
 
                                 singleLine = true,
 
@@ -2523,25 +2543,35 @@ private fun NewInstallationDialog(
                                 cursorBrush = SolidColor(com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors().accent),
 
                                 decorationBox = { innerTextField ->
-
-                                    if (versionSearchQuery.isEmpty()) {
-
-                                        Text(
-
-                                            text = "Search version (1.20, 1.16, 1.10...)",
-
-                                            color = Color(0xFF777777),
-
-                                            fontFamily = MinecraftFontFamily,
-
-                                            fontSize = 11.sp
-
+                                    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_search),
+                                            contentDescription = null,
+                                            tint = Color(0xFF888888),
+                                            modifier = Modifier.size(16.dp)
                                         )
+                                        Spacer(Modifier.width(6.dp))
+                                        Box(Modifier.weight(1f)) {
 
+                                            if (versionSearchQuery.isEmpty()) {
+
+                                                Text(
+
+                                                    text = "Search version (1.20, 1.16, 1.10...)",
+
+                                                    color = Color(0xFF777777),
+
+                                                    fontFamily = MinecraftFontFamily,
+
+                                                    fontSize = 11.sp
+
+                                                )
+
+                                            }
+
+                                            innerTextField()
+                                        }
                                     }
-
-                                    innerTextField()
-
                                 }
 
                             )

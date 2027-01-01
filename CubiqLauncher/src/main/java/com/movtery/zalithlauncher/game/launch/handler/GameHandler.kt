@@ -112,8 +112,8 @@ class GameHandler(
         MCOptions.setup(activity, version)
 
         MCOptions.apply {
-            set("fullscreen", "false")
-            set("touchscreen", "false")
+            if (!containsKey("fullscreen")) set("fullscreen", "false")
+            if (!containsKey("touchscreen")) set("touchscreen", "false")
 
 //            //关闭文本转语音功能
 //            set("options.narrator", "0")
@@ -123,10 +123,10 @@ class GameHandler(
             if (mcVersionStr.isLowerVer("1.13")) {
                 //fix: 牢版本按键事件
                 //shift + w -> 87 错误的触发了F11，切换全屏
-                set("key_key.fullscreen", "0")
+                if (!containsKey("key_key.fullscreen")) set("key_key.fullscreen", "0")
                 //输入字符@ -> 64 错误的触发了F6，触发“开始/停止直播”
-                set("key_key.streamStartStop", "0")
-                set("key_key.streamPauseUnpause", "0")
+                if (!containsKey("key_key.streamStartStop")) set("key_key.streamStartStop", "0")
+                if (!containsKey("key_key.streamPauseUnpause")) set("key_key.streamPauseUnpause", "0")
             }
 
             set("overrideWidth", screenSize.width.toString())

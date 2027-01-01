@@ -66,7 +66,10 @@ import com.movtery.zalithlauncher.R
 import com.movtery.zalithlauncher.setting.AllSettings
 import com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper
 import com.movtery.zalithlauncher.utils.capture.CubiqScreenRecorder
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withResumed
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.lwjgl.glfw.CallbackBridge
 import kotlin.math.roundToInt
 
@@ -132,115 +135,80 @@ fun InGameCaptureHud(
         }
     } else null
 
+    var startingRecording by remember { mutableStateOf(false) }
     val projectionLauncher = if (registryOwner != null) {
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.StartActivityForResult()
-        ) { result ->
-            if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-                val fpsVal = AllSettings.recordFps.state
-                val bitVal = AllSettings.recordBitrate.state
-                val started = CubiqScreenRecorder.startRecording(
-                    context = context,
-                    resultCode = result.resultCode,
-                    data = result.data!!,
-                    fps = fpsVal,
-                    bitrate = bitVal
-                )
-                if (!started) {
-                    Toast.makeText(context, "Failed to start screen recorder", Toast.LENGTH_SHORT).show()
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val data = result.data
+            if (result.resultCode == Activity.RESULT_OK && data != null) {
+                val owner = activity as? androidx.lifecycle.LifecycleOwner
+                val start: () -> Unit = {
+                    CubiqScreenRecorder.onFinishedCallback = { startingRecording = false }
+                    if (!CubiqScreenRecorder.startRecording(
+                            context, result.resultCode, data,
+                            fps = AllSettings.recordFps.state, bitrate = AllSettings.recordBitrate.state
+                        )
+                    ) {
+                        startingRecording = false
+                        CubiqScreenRecorder.onFinishedCallback = null
+                        Toast.makeText(context, "Failed to start screen recorder", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                if (owner != null) {
+                    owner.lifecycleScope.launch { owner.lifecycle.withResumed(start) }
+                } else {
+                    start()
                 }
             } else {
-                Toast.makeText(context, "Screen recording permission cancelled", Toast.LENGTH_SHORT).show()
+                startingRecording = false
             }
         }
     } else null
 
-    val requestScreenRecordingPermission: () -> Unit = {
-        val projectionManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
-        if (projectionLauncher != null && projectionManager != null) {
-            projectionLauncher.launch(projectionManager.createScreenCaptureIntent())
+    val requestProjection = {
+        val manager = context.getSystemService(MediaProjectionManager::class.java)
+        if (projectionLauncher != null && manager != null) {
+            runCatching { projectionLauncher.launch(manager.createScreenCaptureIntent()) }.onFailure {
+                startingRecording = false
+                Toast.makeText(context, "Could not open screen sharing", Toast.LENGTH_SHORT).show()
+            }
         } else {
-            Toast.makeText(context, "Screen recording not supported", Toast.LENGTH_SHORT).show()
+            startingRecording = false
+            Toast.makeText(context, "Screen recording is unavailable", Toast.LENGTH_SHORT).show()
         }
+        Unit
     }
 
-    val startRecordingWithPerms: () -> Unit = {
-        CubiqScreenRecorder.onFinishedCallback = { savedFile ->
-            if (savedFile != null) {
-                Toast.makeText(
-                    context,
-                    "Recording saved to Movies/Cubiq!",
-                    Toast.LENGTH_SHORT
-                ).show()
-            } else {
-                val err = CubiqScreenRecorder.lastError
-                if (!err.isNullOrBlank()) {
-                    Toast.makeText(
-                        context,
-                        "Recording failed: $err",
-                        Toast.LENGTH_SHORT
-                    ).show()
+    val startRecording = {
+        val source = AllSettings.recordAudioSource.state
+        val needsPlayback = android.os.Build.VERSION.SDK_INT >= 29 &&
+            (source == "internal" || source == "both") &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (AllSettings.hudRecordGameOnly.state && activity != null && !needsPlayback) {
+            CubiqScreenRecorder.onFinishedCallback = { savedFile ->
+                startingRecording = false
+                if (savedFile != null) {
+                    Toast.makeText(context, "Recording saved to Movies/Cubiq", Toast.LENGTH_SHORT).show()
+                } else if (CubiqScreenRecorder.lastError != null && !activity.isFinishing && !activity.isDestroyed) {
+                    startingRecording = true
+                    requestProjection()
                 }
             }
-        }
-        val fpsVal = AllSettings.recordFps.state
-        val bitVal = AllSettings.recordBitrate.state
-        runCatching {
-            if (AllSettings.hudRecordGameOnly.state && activity != null) {
-                val started = CubiqScreenRecorder.startGameOnlyRecording(
-                    activity = activity,
-                    fps = fpsVal,
-                    bitrate = bitVal
-                )
-                if (!started) {
-                    val reason = CubiqScreenRecorder.lastError
-                    Toast.makeText(
-                        context,
-                        if (!reason.isNullOrBlank()) "1-click capture unavailable ($reason); requesting screen capture" else "Game-only capture unavailable; switching to screen capture",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    if (CubiqScreenRecorder.hasCachedPermission()) {
-                        val screenStarted = CubiqScreenRecorder.startRecordingWithCache(
-                            context = context,
-                            fps = fpsVal,
-                            bitrate = bitVal
-                        )
-                        if (!screenStarted) {
-                            CubiqScreenRecorder.clearCachedPermission()
-                            requestScreenRecordingPermission()
-                        }
-                    } else {
-                        requestScreenRecordingPermission()
-                    }
-                }
-            } else if (CubiqScreenRecorder.hasCachedPermission()) {
-                val started = CubiqScreenRecorder.startRecordingWithCache(
-                    context = context,
-                    fps = fpsVal,
-                    bitrate = bitVal
-                )
-                if (!started) {
-                    CubiqScreenRecorder.clearCachedPermission()
-                    requestScreenRecordingPermission()
-                }
-            } else {
-                requestScreenRecordingPermission()
+            if (!CubiqScreenRecorder.startGameOnlyRecording(activity, AllSettings.recordFps.state, AllSettings.recordBitrate.state)) {
+                CubiqScreenRecorder.onFinishedCallback = null
+                requestProjection()
             }
-        }.onFailure { err ->
-            Toast.makeText(context, "Recorder error: ${err.message ?: "unavailable"}", Toast.LENGTH_SHORT).show()
+        } else {
+            requestProjection()
         }
     }
 
     val audioPermissionLauncher = if (registryOwner != null) {
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.RequestPermission()
-        ) {
-            startRecordingWithPerms()
-        }
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { startRecording() }
     } else null
 
     LaunchedEffect(isRecording) {
         if (isRecording) {
+            startingRecording = false
             recordSeconds = 0
             while (isRecording) {
                 delay(1000L)
@@ -435,20 +403,23 @@ fun InGameCaptureHud(
                         .border(0.5.dp, Color(0x88FF3B30), RoundedCornerShape(10.dp))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = null
+                            indication = null,
+                            enabled = !startingRecording
                         ) {
+                            startingRecording = true
                             if (AllSettings.hudCaptureSound.state) {
                                 MinecraftSoundHelper.playClickSound()
                             }
                             val recSrc = AllSettings.recordAudioSource.state
-                            val needsMicPerm = recSrc == "both" || recSrc == "mic"
-                            if (needsMicPerm &&
+                            val needsAudioPermission = recSrc == "both" || recSrc == "mic" ||
+                                (recSrc == "internal" && android.os.Build.VERSION.SDK_INT >= 29)
+                            if (needsAudioPermission &&
                                 audioPermissionLauncher != null &&
                                 ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
                             ) {
                                 audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             } else {
-                                startRecordingWithPerms()
+                                startRecording()
                             }
                         }
                         .padding(horizontal = 7.dp, vertical = 3.5.dp),
@@ -462,7 +433,7 @@ fun InGameCaptureHud(
                     )
                     Spacer(modifier = Modifier.width(3.dp))
                     Text(
-                        text = "REC",
+                        text = if (startingRecording) "Starting…" else "REC",
                         color = Color.White,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,

@@ -108,15 +108,16 @@ fun InputMagnifier(
     frame: () -> ImageBitmap?,
     frameVersion: () -> Long,
     modifier: Modifier = Modifier,
+    imeOcclusionPx: Int? = null,
     floatingContent: (@Composable BoxScope.() -> Unit)? = null
 ) {
     val density = LocalDensity.current
     val imeVisible = WindowInsets.isImeVisible
-    val imeHeight = WindowInsets.ime.getBottom(density)
+    val imeHeight = imeOcclusionPx ?: WindowInsets.ime.getBottom(density)
     val rootView = LocalView.current.rootView
     val visibleFrame = Rect().also { rootView.getWindowVisibleDisplayFrame(it) }
-    val inputOccludesGame = inputEnabled && imeVisible && rootView.height > 0 &&
-            rootView.height * 2 / 3 > visibleFrame.bottom
+    val inputOccludesGame = inputEnabled && (imeOcclusionPx?.let { it > 0 }
+        ?: (imeVisible && rootView.height > 0 && rootView.height * 2 / 3 > visibleFrame.bottom))
 
     LaunchedEffect(inputEnabled) {
         if (!inputEnabled) state.resetInputSession()

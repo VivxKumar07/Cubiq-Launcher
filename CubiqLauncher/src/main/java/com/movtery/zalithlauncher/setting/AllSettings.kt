@@ -196,6 +196,7 @@ object AllSettings : SettingsRegistry() {
 
      */
 
+    val automaticGameTuning = boolSetting("automaticGameTuning", true)
     val sustainedPerformance = boolSetting("sustainedPerformance", false)
 
 
@@ -551,7 +552,7 @@ object AllSettings : SettingsRegistry() {
 
      */
 
-    val sdlAutoShowIme = boolSetting("sdlAutoShowIme", false)
+    val sdlAutoShowIme = boolSetting("sdlAutoShowIme", true)
 
     /**
      * Show floating game screen magnifier by default when typing

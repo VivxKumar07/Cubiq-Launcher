@@ -3,6 +3,7 @@ package dev.horizon.android
 import android.app.NativeActivity
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.Build
@@ -60,6 +61,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
@@ -97,6 +99,8 @@ import com.movtery.zalithlauncher.setting.enums.MouseControlMode
 import com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily
 import com.movtery.zalithlauncher.ui.components.MinecraftPixelDonutSpinner
 import com.movtery.zalithlauncher.ui.components.MenuState
+import com.movtery.zalithlauncher.ui.control.input.InputMagnifier
+import com.movtery.zalithlauncher.ui.control.input.InputMagnifierState
 import com.movtery.zalithlauncher.ui.control.Keyboard
 import com.movtery.zalithlauncher.ui.control.MinecraftHotbar
 import com.movtery.zalithlauncher.ui.control.event.LAUNCHER_EVENT_SCROLL_DOWN
@@ -568,9 +572,13 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
 
     private var isOverlayAttached = false
     private var overlayContainer: PassthroughOverlayLayout? = null
+    private var gameOverlayContent: ComposeView? = null
+    private var magnifierOverlayContent: ComposeView? = null
     private var overlayLayoutParams: WindowManager.LayoutParams? = null
     private var overlayNeedsFocus = false
-    private var gameImeVisible = false
+    private var gameImeVisible by mutableStateOf(false)
+    private var gameImeBottom by mutableIntStateOf(0)
+    private var resumeNeedsRedraw = false
     private val gameEditorFocusListener = android.view.ViewTreeObserver.OnGlobalFocusChangeListener { _, focused ->
         if (focused is EditText) {
             // The Rust engine owns this editor and reads its Editable for text and deletions.
@@ -587,9 +595,11 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         val editor = window.currentFocus as? EditText
         val visible = insets.isVisible(WindowInsetsCompat.Type.ime()) &&
             (gameImeVisible || editor?.hasWindowFocus() == true)
+        gameImeBottom = if (visible) insets.getInsets(WindowInsetsCompat.Type.ime()).bottom else 0
         if (gameImeVisible == visible) return
         gameImeVisible = visible
-        overlayContainer?.visibility = if (visible) View.INVISIBLE else View.VISIBLE
+        gameOverlayContent?.visibility = if (visible) View.INVISIBLE else View.VISIBLE
+        magnifierOverlayContent?.visibility = if (visible) View.VISIBLE else View.GONE
         applyOverlayInputFlags()
     }
     private var windowManagerRef: WindowManager? = null
@@ -891,10 +901,20 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         }
 
         private var forwardingTouch = false
+        private var forwardingEditorTouch = false
 
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-            if (ev.actionMasked == MotionEvent.ACTION_DOWN) forwardingTouch = false
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                forwardingTouch = false
+                val editor = window.currentFocus as? EditText
+                val bounds = Rect()
+                forwardingEditorTouch = editor != null && editor.getGlobalVisibleRect(bounds) &&
+                    bounds.contains(ev.rawX.toInt(), ev.rawY.toInt())
+                if (forwardingEditorTouch && editor != null) showGameKeyboard(editor)
+            }
+            if (forwardingEditorTouch) return window.superDispatchTouchEvent(ev)
             if (!forwardingTouch && super.dispatchTouchEvent(ev)) return true
+            if (gameImeVisible) return true
             if (isModalState || isEditingControlsActive || isEnginePointerCaptured) {
                 if (forwardingTouch) dispatchGlfwMouseButton(0, false)
                 forwardingTouch = false
@@ -987,7 +1007,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
             val inputMask = passiveFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             val inputFlags = when {
-                gameImeVisible -> passiveFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                gameImeVisible -> passiveFlags
                 overlayNeedsFocus -> 0
                 else -> passiveFlags
             }
@@ -1179,6 +1199,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         }
 
         title = "Minecraft Cubiq Edition"
+        com.movtery.zalithlauncher.utils.device.DeviceAutoProfiler.applyGameWindowPolicy(this, window)
 
         // Configure Window for edge-to-edge fullscreen and display cutout (notch/punch-hole)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -1284,6 +1305,21 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 )
             )
 
+            val magnifier = ComposeView(this).apply {
+                setContent {
+                    if (gameImeVisible) ZalithLauncherTheme { HorizonInputMagnifier() }
+                }
+            }
+            container.addView(
+                magnifier,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+            composeView.visibility = if (gameImeVisible) View.INVISIBLE else View.VISIBLE
+            magnifier.visibility = if (gameImeVisible) View.VISIBLE else View.GONE
+
             val params = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
                 WindowManager.LayoutParams.MATCH_PARENT,
@@ -1310,14 +1346,58 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
 
             wm.addView(container, params)
             overlayContainer = container
+            gameOverlayContent = composeView
+            magnifierOverlayContent = magnifier
             overlayLayoutParams = params
             isOverlayAttached = true
-            container.visibility = if (gameImeVisible) View.INVISIBLE else View.VISIBLE
             applyOverlayInputFlags()
             Log.i(TAG, "Successfully attached Compose overlay via WindowManager TYPE_APPLICATION_PANEL")
         } catch (e: Throwable) {
             Log.e(TAG, "Failed to attach overlay: ${e.message}", e)
         }
+    }
+
+    @Composable
+    private fun HorizonInputMagnifier() {
+        val state = remember { InputMagnifierState() }
+        var frame by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+        var frameVersion by remember { mutableLongStateOf(0L) }
+
+        LaunchedEffect(state.isVisible) {
+            if (!state.isVisible) return@LaunchedEffect
+            val (width, height) = getGameSurfaceSize() ?: (960 to 540)
+            val scale = minOf(1f, 960f / maxOf(width, height))
+            val bitmap = Bitmap.createBitmap(
+                (width * scale).toInt().coerceAtLeast(1),
+                (height * scale).toInt().coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888
+            )
+            var copying = false
+            while (isActive) {
+                val surface = getGameSurface()
+                if (surface != null && !copying) {
+                    copying = true
+                    runCatching {
+                        PixelCopy.request(surface, bitmap, { result ->
+                            copying = false
+                            if (result == PixelCopy.SUCCESS && isActive) {
+                                frame = bitmap.asImageBitmap()
+                                frameVersion++
+                            }
+                        }, mainHandler)
+                    }.onFailure { copying = false }
+                }
+                delay(66L)
+            }
+        }
+
+        InputMagnifier(
+            inputEnabled = true,
+            state = state,
+            frame = { frame },
+            frameVersion = { frameVersion },
+            imeOcclusionPx = gameImeBottom
+        )
     }
 
     private var lastCursorX = 500f
@@ -2899,6 +2979,12 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         net.kdt.pojavlaunch.Tools.updateWindowSize(this)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         attachOverlayIfNeeded()
+        if (resumeNeedsRedraw) {
+            resumeNeedsRedraw = false
+            window.decorView.post {
+                nativeSurfaceHolder?.takeIf { it.surface.isValid }?.let(::surfaceRedrawNeeded)
+            }
+        }
     }
 
     override fun onPause() {
@@ -2907,6 +2993,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
     }
 
     override fun onStop() {
+        resumeNeedsRedraw = true
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         super.onStop()
     }
@@ -2921,6 +3008,8 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 windowManagerRef?.removeViewImmediate(overlayContainer)
             } catch (_: Throwable) {}
             overlayContainer = null
+            gameOverlayContent = null
+            magnifierOverlayContent = null
             isOverlayAttached = false
         }
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)

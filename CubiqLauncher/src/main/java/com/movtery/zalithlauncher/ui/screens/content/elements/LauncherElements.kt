@@ -250,12 +250,6 @@ fun LaunchGameOperation(
                             .firstOrNull { it.getVersionName() == installedName }
                             ?: com.movtery.zalithlauncher.game.version.installed.VersionsManager.currentVersion.value
                         if (installedVer != null) {
-                            val bestRenderer = com.movtery.zalithlauncher.utils.device.DeviceAutoProfiler
-                                .getBestRendererForVersion(activity, latestVer)
-                            installedVer.getVersionConfig().apply {
-                                renderer = bestRenderer.getUniqueIdentifier()
-                                runCatching { saveWithThrowable() }
-                            }
                             quickLaunchReadyVersion.value = installedVer
                         }
                     }

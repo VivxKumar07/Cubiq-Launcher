@@ -51,9 +51,8 @@ open class CubiqScreenRecordService : Service() {
         const val EXTRA_RESULT_DATA = "extra_result_data"
         const val EXTRA_FPS = "extra_fps"
         const val EXTRA_BITRATE = "extra_bitrate"
-        const val EXTRA_WIDTH = "extra_width"
-        const val EXTRA_HEIGHT = "extra_height"
-        const val EXTRA_INCLUDE_MIC = "extra_include_mic"
+        const val EXTRA_RESOLUTION = "extra_resolution"
+        const val EXTRA_AUDIO_SOURCE = "extra_audio_source"
     }
 
     private var mediaProjection: MediaProjection? = null
@@ -65,6 +64,7 @@ open class CubiqScreenRecordService : Service() {
     private var audioCaptureThread: Thread? = null
     private val stopRequested = AtomicBoolean(false)
     private var currentTempFile: File? = null
+    private var sessionActive = false
     private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -87,19 +87,7 @@ open class CubiqScreenRecordService : Service() {
             ACTION_STOP -> {
                 stopRecordingSession()
             }
-            ACTION_RELEASE -> {
-                stopRecordingSession()
-                runCatching { mediaProjection?.stop() }
-                mediaProjection = null
-                CubiqScreenRecorder.isProjectionActive = false
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                } else {
-                    @Suppress("DEPRECATION")
-                    stopForeground(true)
-                }
-                stopSelf()
-            }
+            ACTION_RELEASE -> stopRecordingSession()
         }
         return START_NOT_STICKY
     }
@@ -139,6 +127,8 @@ open class CubiqScreenRecordService : Service() {
     }
 
     private fun startRecordingSession(intent: Intent) {
+        if (sessionActive) return
+        sessionActive = true
         val notification = buildNotification()
 
         // 1. MUST invoke startForeground BEFORE obtaining MediaProjection on Android 14+
@@ -161,7 +151,7 @@ open class CubiqScreenRecordService : Service() {
             return
         }
 
-        val projection = mediaProjection ?: run {
+        val projection = run {
             val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
             @Suppress("DEPRECATION")
             val resultData = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -205,9 +195,10 @@ open class CubiqScreenRecordService : Service() {
 
         projection.registerCallback(object : MediaProjection.Callback() {
             override fun onStop() {
-                mediaProjection = null
-                CubiqScreenRecorder.isProjectionActive = false
-                stopRecordingSession()
+                if (mediaProjection === projection) {
+                    mediaProjection = null
+                    stopRecordingSession()
+                }
             }
         }, mainHandler)
 
@@ -219,12 +210,18 @@ open class CubiqScreenRecordService : Service() {
         val screenH = metrics.heightPixels
         val isLandscape = screenW >= screenH
 
-        // Standard high-compatibility resolutions guaranteed on all hardware encoders
-        var width = if (isLandscape) 1920 else 1080
-        var height = if (isLandscape) 1080 else 1920
-        if (bitrate < 6 || (if (isLandscape) screenH else screenW) < 1080) {
-            width = if (isLandscape) 1280 else 720
-            height = if (isLandscape) 720 else 1280
+        val resolution = intent.getStringExtra(EXTRA_RESOLUTION)
+        val shortEdge = resolution?.removeSuffix("p")?.toIntOrNull()?.coerceIn(480, 1440) ?: 1080
+        val longEdge = (shortEdge * 16 / 9) and -2
+        val width = when {
+            resolution == "native" -> screenW and -2
+            isLandscape -> longEdge
+            else -> shortEdge
+        }
+        val height = when {
+            resolution == "native" -> screenH and -2
+            isLandscape -> shortEdge
+            else -> longEdge
         }
         val dpi = metrics.densityDpi
 
@@ -240,6 +237,7 @@ open class CubiqScreenRecordService : Service() {
         ).distinct()
 
         for ((w, h) in resolutionsToTry) {
+            var projectionRequested = false
             try {
                 val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
                     setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
@@ -248,17 +246,31 @@ open class CubiqScreenRecordService : Service() {
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                 }
                 val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+                videoCodec = codec
                 codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 val surface = codec.createInputSurface()
+                videoInputSurface = surface
                 codec.start()
 
+                projectionRequested = true
+                virtualDisplay = projection.createVirtualDisplay(
+                    "CubiqRecorderDisplay",
+                    w,
+                    h,
+                    dpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    surface,
+                    null,
+                    null
+                ) ?: error("Screen sharing did not create a display")
+
                 val muxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-                val includeMic = intent.getBooleanExtra(EXTRA_INCLUDE_MIC, false)
-                val canCaptureGameAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && CubiqAudioCapture.hasAudioPermission(this)
-                val expectAudio = canCaptureGameAudio || (includeMic && CubiqAudioCapture.hasAudioPermission(this))
+                val audioSource = intent.getStringExtra(EXTRA_AUDIO_SOURCE)
+                val includeMic = audioSource == "mic" || audioSource == "both"
+                val includePlayback = audioSource == "internal" || audioSource == "both"
+                val expectAudio = CubiqAudioCapture.hasAudioPermission(this) &&
+                    (includeMic || (includePlayback && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q))
                 val coordinator = DualTrackMuxerCoordinator(muxer, expectAudio = expectAudio)
-                videoCodec = codec
-                videoInputSurface = surface
                 muxCoordinator = coordinator
                 stopRequested.set(false)
 
@@ -266,7 +278,7 @@ open class CubiqScreenRecordService : Service() {
                 audioCaptureThread = if (expectAudio) {
                     CubiqAudioCapture.startAudioCapture(
                         context = this,
-                        projection = projection,
+                        projection = projection.takeIf { includePlayback },
                         coordinator = coordinator,
                         stopFlag = stopRequested,
                         startTimeNs = startNs,
@@ -310,17 +322,6 @@ open class CubiqScreenRecordService : Service() {
                     }
                 }, "CubiqServiceVideoMux").also { it.start() }
 
-                virtualDisplay = projection.createVirtualDisplay(
-                    "CubiqRecorderDisplay",
-                    w,
-                    h,
-                    dpi,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                    surface,
-                    null,
-                    null
-                )
-
                 started = true
                 CubiqScreenRecorder.updateRecordingStatus(true)
                 Log.i(TAG, "Screen recording started successfully (${w}x${h} @ ${fps}fps, audio=$expectAudio)")
@@ -340,6 +341,7 @@ open class CubiqScreenRecordService : Service() {
                 muxCoordinator = null
                 runCatching { virtualDisplay?.release() }
                 virtualDisplay = null
+                if (projectionRequested) break
             }
         }
 
@@ -353,7 +355,8 @@ open class CubiqScreenRecordService : Service() {
     }
 
     private fun stopRecordingSession() {
-        CubiqScreenRecorder.updateRecordingStatus(false)
+        if (!sessionActive) return
+        sessionActive = false
         stopRequested.set(true)
         val file = currentTempFile
 
@@ -391,8 +394,9 @@ open class CubiqScreenRecordService : Service() {
         }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         nm?.cancel(NOTIFICATION_ID)
-        runCatching { mediaProjection?.stop() }
+        val projection = mediaProjection
         mediaProjection = null
+        runCatching { projection?.stop() }
         CubiqScreenRecorder.isProjectionActive = false
 
         val finalFile = savedFile
@@ -476,12 +480,7 @@ open class CubiqScreenRecordService : Service() {
     }
 
     override fun onDestroy() {
-        stopRecordingSession()
-        try {
-            mediaProjection?.stop()
-        } catch (_: Exception) {}
-        mediaProjection = null
-        CubiqScreenRecorder.isProjectionActive = false
+        if (sessionActive) stopRecordingSession()
         super.onDestroy()
     }
 }
