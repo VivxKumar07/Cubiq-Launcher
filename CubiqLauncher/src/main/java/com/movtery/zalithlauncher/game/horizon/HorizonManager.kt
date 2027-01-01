@@ -422,19 +422,52 @@ object HorizonManager {
             val rel = file.relativeTo(base).path.removeSuffix(".json").replace('\\', '/')
             val key = "minecraft:$rel"
             try {
+                // Upstream Horizon (json_resources in horizon-prepare) expects Map<String, String>
+                // where each value is the raw JSON text string, not a nested JSON object/array.
                 val content = file.readText(Charsets.UTF_8).trim()
-                if (content.startsWith("{")) {
-                    map.put(key, org.json.JSONObject(content))
-                } else if (content.startsWith("[")) {
-                    map.put(key, org.json.JSONArray(content))
-                } else {
-                    map.put(key, content)
-                }
+                map.put(key, content)
             } catch (e: Exception) {
                 Logger.warning("HorizonManager", "Failed to aggregate $file: ${e.message}")
             }
         }
         targetFile.writeText(map.toString(), Charsets.UTF_8)
+    }
+
+    /**
+     * Repairs previously generated Horizon resource bundles (block-tags.json, damage-tags.json,
+     * damage-types.json, worldgen/*.json) whose values were serialized as nested JSON objects/arrays
+     * instead of raw JSON text strings expected by horizon-world (avoids "invalid block tag text").
+     */
+    private fun repairStringResourceBundles(targetDir: File) {
+        val candidates = mutableListOf<File>()
+        ROOT_TAG_TABLES.forEach { (name, _) -> candidates.add(File(targetDir, "$name.json")) }
+        WORLDGEN_TABLES.forEach { (name, _) -> candidates.add(File(targetDir, "worldgen/$name.json")) }
+        for (file in candidates) {
+            if (!file.isFile || file.length() <= 2L) continue
+            runCatching {
+                val raw = file.readText(Charsets.UTF_8)
+                val obj = JSONObject(raw)
+                var modified = false
+                val fixed = JSONObject()
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.get(k)
+                    if (v is String) {
+                        fixed.put(k, v)
+                    } else {
+                        fixed.put(k, v.toString())
+                        modified = true
+                    }
+                }
+                if (modified) {
+                    file.writeText(fixed.toString(), Charsets.UTF_8)
+                    Logger.info("HorizonManager", "Repaired string-map format in ${file.name}")
+                }
+            }.onFailure { e ->
+                Logger.warning("HorizonManager", "Could not repair ${file.name}: ${e.message}")
+            }
+        }
     }
 
     private fun walkFiles(dir: File, list: MutableList<File>) {
@@ -677,12 +710,16 @@ object HorizonManager {
             val edition1 = File(root, "assets/minecraft/textures/gui/title/edition.png")
             val edition2 = File(context.filesDir, "resources/assets/minecraft/textures/gui/title/edition.png")
             runCatching {
-                edition1.parentFile?.mkdirs()
-                context.assets.open("horizon/cubiq_edition.png").use { input ->
-                    java.io.FileOutputStream(edition1).use { out -> input.copyTo(out) }
+                if (!edition1.exists() || edition1.length() == 0L) {
+                    edition1.parentFile?.mkdirs()
+                    context.assets.open("horizon/cubiq_edition.png").use { input ->
+                        java.io.FileOutputStream(edition1).use { out -> input.copyTo(out) }
+                    }
                 }
-                edition2.parentFile?.mkdirs()
-                edition1.copyTo(edition2, overwrite = true)
+                if (!edition2.exists() || edition2.length() != edition1.length()) {
+                    edition2.parentFile?.mkdirs()
+                    edition1.copyTo(edition2, overwrite = true)
+                }
             }
 
             // 4. Disable native Bedrock touch controls
@@ -1038,6 +1075,7 @@ discordPresence:true
         val targetDir = getHorizonClientDir(context, versionId)
         if (targetDir.exists()) {
             unpackEngineData(context, targetDir)
+            repairStringResourceBundles(targetDir)
         }
         // If not completely installed, but local jar is available, auto-prepare immediately!
         if (!isInstalled(context, versionId)) {
@@ -1147,9 +1185,11 @@ discordPresence:true
             // 3. Ensure Cubiq Edition title banner overrides Volt+ Edition
             runCatching {
                 val editionTarget = File(targetDir, "assets/minecraft/textures/gui/title/edition.png")
-                editionTarget.parentFile?.mkdirs()
-                context.assets.open("horizon/cubiq_edition.png").use { input ->
-                    editionTarget.outputStream().use { output -> input.copyTo(output) }
+                if (!editionTarget.exists() || editionTarget.length() == 0L) {
+                    editionTarget.parentFile?.mkdirs()
+                    context.assets.open("horizon/cubiq_edition.png").use { input ->
+                        editionTarget.outputStream().use { output -> input.copyTo(output) }
+                    }
                 }
             }
         } catch (e: Exception) {

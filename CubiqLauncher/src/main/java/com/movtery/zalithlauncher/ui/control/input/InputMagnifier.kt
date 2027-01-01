@@ -398,9 +398,20 @@ private fun sourceSize(
     viewportSize: IntSize,
     zoom: Float
 ): IntSize {
+    if (viewportSize.width <= 0 || viewportSize.height <= 0) {
+        return IntSize(frame.width.coerceAtLeast(1), frame.height.coerceAtLeast(1))
+    }
+    val viewportAspect = viewportSize.width.toFloat() / viewportSize.height.toFloat()
+    val baseHeight = (frame.height / (zoom * 1.4f)).coerceIn(1f, frame.height.toFloat())
+    var srcW = baseHeight * viewportAspect
+    var srcH = baseHeight
+    if (srcW > frame.width.toFloat()) {
+        srcW = frame.width.toFloat()
+        srcH = (srcW / viewportAspect).coerceIn(1f, frame.height.toFloat())
+    }
     return IntSize(
-        width = (viewportSize.width / zoom).roundToInt().coerceIn(1, frame.width),
-        height = (viewportSize.height / zoom).roundToInt().coerceIn(1, frame.height)
+        width = srcW.roundToInt().coerceIn(1, frame.width),
+        height = srcH.roundToInt().coerceIn(1, frame.height)
     )
 }
 

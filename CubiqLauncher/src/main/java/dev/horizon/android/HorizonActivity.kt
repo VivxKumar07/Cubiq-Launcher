@@ -580,6 +580,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
     private var overlayLayoutParams: WindowManager.LayoutParams? = null
     private var overlayNeedsFocus = false
     private val inputMagnifierState = InputMagnifierState()
+    @Volatile private var lastGameTapNormalized: Offset? = null
     private var gameImeVisible by mutableStateOf(false)
     private var gameImeBottom by mutableIntStateOf(0)
     private var resumeNeedsRedraw = false
@@ -918,6 +919,12 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
                 forwardingTouch = false
                 imeDismissCandidate = false
+                if (!gameImeVisible && width > 0 && height > 0) {
+                    lastGameTapNormalized = Offset(
+                        x = (ev.x / width.toFloat()).coerceIn(0f, 1f),
+                        y = (ev.y / height.toFloat()).coerceIn(0f, 1f)
+                    )
+                }
                 val editor = window.currentFocus as? EditText
                 val bounds = Rect()
                 forwardingEditorTouch = editor != null && editor.getGlobalVisibleRect(bounds) &&
@@ -1462,8 +1469,8 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
 
         LaunchedEffect(gameImeVisible, state.isVisible) {
             if (!gameImeVisible || !state.isVisible) return@LaunchedEffect
-            val (width, height) = getGameSurfaceSize() ?: (960 to 540)
-            val scale = minOf(1f, 960f / maxOf(width, height))
+            val (width, height) = getGameSurfaceSize() ?: (1280 to 720)
+            val scale = minOf(1f, 1600f / maxOf(width, height))
             val bitmap = Bitmap.createBitmap(
                 (width * scale).toInt().coerceAtLeast(1),
                 (height * scale).toInt().coerceAtLeast(1),
@@ -1497,17 +1504,17 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
             val bounds = Rect()
             val winW = window.decorView.width
             val winH = window.decorView.height
-            if (editor != null && winW > 0 && winH > 0 && editor.getGlobalVisibleRect(bounds) &&
-                bounds.width() > 4 && bounds.height() > 4
-            ) {
-                Offset(
-                    x = (bounds.exactCenterX() / winW).coerceIn(0f, 1f),
-                    y = (bounds.exactCenterY() / winH).coerceIn(0f, 1f)
-                )
-            } else if (isEnginePointerCaptured) {
-                Offset(0.5f, 0.96f)
-            } else {
-                Offset(0.5f, 0.45f)
+            when {
+                editor != null && winW > 0 && winH > 0 && editor.getGlobalVisibleRect(bounds) &&
+                    bounds.width() > 4 && bounds.height() > 4 -> {
+                    Offset(
+                        x = (bounds.exactCenterX() / winW).coerceIn(0f, 1f),
+                        y = (bounds.exactCenterY() / winH).coerceIn(0f, 1f)
+                    )
+                }
+                lastGameTapNormalized != null -> lastGameTapNormalized
+                isEnginePointerCaptured -> Offset(0.5f, 0.96f)
+                else -> Offset(0.5f, 0.45f)
             }
         }
 

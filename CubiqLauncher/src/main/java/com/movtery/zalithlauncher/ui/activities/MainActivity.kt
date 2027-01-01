@@ -38,8 +38,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.flow.firstOrNull
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
@@ -522,6 +536,55 @@ class MainActivity : BaseAppCompatActivity() {
                                 .fillMaxSize()
                                 .zIndex(999f),
                         )
+                    }
+
+                    // Instant fullscreen loading screen while Horizon/Rust Edition prepares files before HorizonActivity opens
+                    val isHorizonLaunching by com.movtery.zalithlauncher.game.horizon.HorizonManager.launchInProgress.collectAsStateWithLifecycle()
+                    if (isHorizonLaunching) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .zIndex(950f),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.art_mounts_of_mayhem),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.55f)),
+                            )
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                Text(
+                                    text = "Cubiq Launcher",
+                                    color = Color.White,
+                                    fontFamily = com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = TextUnit(32f, TextUnitType.Sp),
+                                )
+                                Text(
+                                    text = "Minecraft Cubiq Edition",
+                                    color = Color(0xFFD0D0D0),
+                                    fontFamily = com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily,
+                                    fontSize = TextUnit(18f, TextUnitType.Sp),
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                com.movtery.zalithlauncher.ui.components.MinecraftPixelDonutSpinner(size = 38.dp)
+                                Text(
+                                    text = "Initializing game engine...",
+                                    color = Color(0xFFA0A0A0),
+                                    fontFamily = com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily,
+                                    fontSize = TextUnit(13f, TextUnitType.Sp),
+                                )
+                            }
+                        }
                     }
 
                     //启动游戏操作流程
