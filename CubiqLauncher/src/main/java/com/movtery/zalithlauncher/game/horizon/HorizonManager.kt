@@ -435,7 +435,7 @@ object HorizonManager {
 
     /**
      * Repairs previously generated Horizon resource bundles (block-tags.json, damage-tags.json,
-     * damage-types.json, worldgen/*.json) whose values were serialized as nested JSON objects/arrays
+     * damage-types.json, and worldgen json bundles) whose values were serialized as nested JSON objects/arrays
      * instead of raw JSON text strings expected by horizon-world (avoids "invalid block tag text").
      */
     private fun repairStringResourceBundles(targetDir: File) {
