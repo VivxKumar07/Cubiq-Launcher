@@ -1174,11 +1174,21 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                 ObserveFullScreenSetting(AllSettings.gameFullScreen.state)
 
                 Screen {
+                    val sdlEnabled by SdlBridge.enabled.collectAsStateWithLifecycle()
+                    val sdlImeVisible by SdlBridge.imeVisible.collectAsStateWithLifecycle()
+                    val sdlFieldCenter by SdlBridge.imeFieldCenter.collectAsStateWithLifecycle()
+                    val cursorMode by ZLBridgeStates.cursorMode.collectAsStateWithLifecycle()
+                    val gameInputArea by withHandler { inputArea }.collectAsStateWithLifecycle()
+                    val sdlRenderActive = sdlEnabled && SdlBridge.isSdlRenderActive()
+
                     withHandler {
                         ComposableLayout(vmViewModel.textInputMode)
                     }
 
-                    if (!isZl1GameMode && vmViewModel.textInputMode == TextInputMode.ENABLE) {
+                    // Do NOT mount HidableInputLayout (TouchCharInput) when SDL owns text input (MC 26.3+/26.4.1):
+                    // mounting it alongside SDLDummyEdit fights for focus, hijacks OnKeyboardClosed, and calls
+                    // disableSDLEditKeyboard() on dispose, breaking typing and dismissing the keyboard mid-input.
+                    if (!isZl1GameMode && !sdlRenderActive && vmViewModel.textInputMode == TextInputMode.ENABLE) {
 
                         //输入栏控制区域
 
@@ -1223,11 +1233,6 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                         }
                     }
 
-                    val sdlEnabled by SdlBridge.enabled.collectAsStateWithLifecycle()
-                    val sdlImeVisible by SdlBridge.imeVisible.collectAsStateWithLifecycle()
-                    val sdlFieldCenter by SdlBridge.imeFieldCenter.collectAsStateWithLifecycle()
-                    val cursorMode by ZLBridgeStates.cursorMode.collectAsStateWithLifecycle()
-                    val gameInputArea by withHandler { inputArea }.collectAsStateWithLifecycle()
                     @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                     val isImeInsetVisible = WindowInsets.isImeVisible
                     val sdlTyping = sdlEnabled && (sdlImeVisible || isImeInsetVisible)
@@ -1488,15 +1493,17 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
         runCatching {
             val view = gameSurfaceView
-            if (vmViewModel.isRunning && view is SurfaceView && view.holder.surface?.isValid == true) {
-                ZLBridge.setupBridgeWindow(view.holder.surface)
-            }
-            org.libsdl.app.SDLActivity.getSDLSurface()?.let { surface ->
-                surface.post {
-                    surface.surfaceChanged()
+            // Do NOT call ZLBridge.setupBridgeWindow() from onResume() on an already-bound surface:
+            // invoking br_setup_window() on the UI thread while the render thread owns the EGLSurface/swapchain
+            // triggers EGL_BAD_ACCESS / BLASTBufferQueue NO_BUFFER_AVAILABLE black screens.
+            // surfaceCreated() handles rebinding whenever Android creates a fresh surface.
+            if (SdlBridge.sdlEnabled) {
+                org.libsdl.app.SDLActivity.getSDLSurface()?.let { surface ->
+                    surface.post {
+                        surface.surfaceChanged()
+                    }
                 }
             }
-            // Bug 10: Refresh window size and redraw on resume so non-SDL surfaces (GL4ES, LTW, Zink) recover from black screen
             val viewWidth = view?.width ?: 0
             val viewHeight = view?.height ?: 0
             if (viewWidth > 0 && viewHeight > 0) {
@@ -2392,10 +2399,9 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                             //使用 SurfaceView 渲染 (RGBX_8888 强制完全不透明，消除透明混合导致的白色发灰遮罩)
 
                             SurfaceView(context).apply {
-                                if (Build.VERSION.SDK_INT >= 34) {
-                                    setSurfaceLifecycle(SurfaceView.SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT)
-                                }
-
+                                // Use default SurfaceView lifecycle so backgrounding cleanly fires
+                                // surfaceDestroyed() and resuming delivers a fresh Surface to surfaceCreated(),
+                                // preventing Android 14/15 BLASTBufferQueue stale-buffer black screens.
                                 holder.setFormat(PixelFormat.RGBX_8888)
 
                                 holder.addCallback(this@VMActivity)

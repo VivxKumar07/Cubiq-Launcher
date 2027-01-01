@@ -62,6 +62,7 @@ class SDLInputConnection extends BaseInputConnection
             return false;
         }
         updateText();
+        super.finishComposingText();
         return true;
     }
 
@@ -119,7 +120,7 @@ class SDLInputConnection extends BaseInputConnection
         int compareLength = Math.min(text.length(), mCommittedText.length());
         int matchLength, offset;
 
-        /* Backspace over characters that are no longer in the string */
+        /* Compute longest common prefix between mCommittedText and current Editable text */
         for (matchLength = 0; matchLength < compareLength; ) {
             int codePoint = mCommittedText.codePointAt(matchLength);
             if (codePoint != text.codePointAt(matchLength)) {
@@ -127,6 +128,35 @@ class SDLInputConnection extends BaseInputConnection
             }
             matchLength += Character.charCount(codePoint);
         }
+
+        // Guard against IME resets that replace the entire prior buffer (e.g. "/loc" -> "a")
+        // when the user is simply typing the next character into chat/commands.
+        boolean replacingEntireCommand = mCommittedText.length() > 1
+                && matchLength == 0
+                && text.length() == 1
+                && (mCommittedText.startsWith("/") || mCommittedText.contains(" "));
+        if (replacingEntireCommand) {
+            String pendingText = text;
+            Editable edit = getEditable();
+            if (edit != null) {
+                edit.replace(0, edit.length(), mCommittedText + pendingText);
+                android.text.Selection.setSelection(edit, edit.length());
+            }
+            if (!SDLActivity.dispatchingKeyEvent()) {
+                for (offset = 0; offset < pendingText.length(); ) {
+                    int codePoint = pendingText.codePointAt(offset);
+                    if (codePoint > 0 && codePoint < 128) {
+                        nativeGenerateScancodeForUnichar((char) codePoint);
+                    }
+                    offset += Character.charCount(codePoint);
+                }
+            }
+            SDLInputConnection.nativeCommitText(pendingText, 0);
+            mCommittedText = mCommittedText + pendingText;
+            return;
+        }
+
+        /* Backspace over characters that are no longer in the string */
         /* FIXME: This doesn't handle graphemes, like '🌬️' */
         for (offset = matchLength; offset < mCommittedText.length(); ) {
             int codePoint = mCommittedText.codePointAt(offset);
