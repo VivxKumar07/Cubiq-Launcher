@@ -194,6 +194,7 @@ fun RendererSettingsScreen(
                             ) {
                                 FilledTonalButton(
                                     onClick = {
+                                        AllSettings.automaticGameTuning.save(true)
                                         val applied = DeviceAutoProfiler.applyRecommendedDefaults(presetContext)
                                         AllSettings.hasRunAutoProfiler.save(true)
                                         Toast.makeText(
@@ -207,6 +208,7 @@ fun RendererSettingsScreen(
                                 }
                                 FilledTonalButton(
                                     onClick = {
+                                        AllSettings.automaticGameTuning.save(false)
                                         AllSettings.resolutionRatio.save(75)
                                         AllSettings.renderer.save(NGGL4ESRenderer.getUniqueIdentifier())
                                         Renderers.setCurrentRenderer(NGGL4ESRenderer.getUniqueIdentifier())
@@ -219,6 +221,7 @@ fun RendererSettingsScreen(
                                     onClick = {
                                         val useZink = checkVulkanSupport(presetContext.packageManager) && isAdrenoGPU()
                                         val targetRenderer = if (useZink) KopperZinkRenderer else NGGL4ESRenderer
+                                        AllSettings.automaticGameTuning.save(false)
                                         AllSettings.resolutionRatio.save(90)
                                         AllSettings.renderer.save(targetRenderer.getUniqueIdentifier())
                                         Renderers.setCurrentRenderer(targetRenderer.getUniqueIdentifier())
@@ -230,6 +233,7 @@ fun RendererSettingsScreen(
                                 FilledTonalButton(
                                     onClick = {
                                         val targetRenderer = if (checkVulkanSupport(presetContext.packageManager)) KopperZinkRenderer else NGGL4ESRenderer
+                                        AllSettings.automaticGameTuning.save(false)
                                         AllSettings.resolutionRatio.save(100)
                                         AllSettings.renderer.save(targetRenderer.getUniqueIdentifier())
                                         Renderers.setCurrentRenderer(targetRenderer.getUniqueIdentifier())
@@ -319,6 +323,7 @@ fun RendererSettingsScreen(
                         },
                         onValueChange = { selectedRenderer ->
                             val id = selectedRenderer.getUniqueIdentifier()
+                            AllSettings.automaticGameTuning.save(false)
                             AllSettings.renderer.save(id)
                             Renderers.setCurrentRenderer(id)
                             com.movtery.zalithlauncher.game.version.installed.VersionsManager.currentVersion.value?.let { curVer ->
@@ -554,7 +559,15 @@ fun RendererSettingsScreen(
                     SwitchSettingsCard(
                         modifier = Modifier.fillMaxWidth(),
                         position = CardPosition.Top,
+                        unit = AllSettings.automaticGameTuning,
+                        title = stringResource(R.string.settings_renderer_automatic_tuning_title),
+                        summary = stringResource(R.string.settings_renderer_automatic_tuning_summary)
+                    )
+                    SwitchSettingsCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        position = CardPosition.Middle,
                         unit = AllSettings.sustainedPerformance,
+                        enabled = !AllSettings.automaticGameTuning.state,
                         title = stringResource(R.string.settings_renderer_sustained_performance_title),
                         summary = stringResource(R.string.settings_renderer_sustained_performance_summary)
                     )

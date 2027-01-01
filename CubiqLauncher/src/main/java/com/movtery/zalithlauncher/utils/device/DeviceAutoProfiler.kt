@@ -13,10 +13,11 @@ package com.movtery.zalithlauncher.utils.device
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
+import android.os.PowerManager
+import android.view.Window
 import com.movtery.zalithlauncher.game.renderer.RendererInterface
 import com.movtery.zalithlauncher.game.renderer.Renderers
 import com.movtery.zalithlauncher.game.renderer.renderers.GL4ESRenderer
-import com.movtery.zalithlauncher.game.renderer.renderers.KopperZinkRenderer
 import com.movtery.zalithlauncher.game.renderer.renderers.LTWRenderer
 import com.movtery.zalithlauncher.game.renderer.renderers.MobileGluesRenderer
 import com.movtery.zalithlauncher.game.renderer.renderers.NGGL4ESRenderer
@@ -89,7 +90,7 @@ object DeviceAutoProfiler {
         val socLabel = resolveSocLabel()
 
         val tier = when {
-            is32Bit || totalRamMb <= 3600 -> DevicePerformanceTier.LOW_END
+            is32Bit || totalRamMb <= 3600 || cpuCores <= 4 -> DevicePerformanceTier.LOW_END
             totalRamMb <= 6200 -> DevicePerformanceTier.MID_RANGE
             else -> DevicePerformanceTier.HIGH_END
         }
@@ -191,6 +192,17 @@ object DeviceAutoProfiler {
         return profile
     }
 
+    fun applyGameWindowPolicy(context: Context, window: Window) {
+        val powerManager = context.getSystemService(PowerManager::class.java) ?: return
+        if (!powerManager.isSustainedPerformanceModeSupported) return
+        val enabled = if (AllSettings.automaticGameTuning.getValue()) {
+            (lastProfile ?: analyze(context)).tier != DevicePerformanceTier.HIGH_END
+        } else {
+            AllSettings.sustainedPerformance.getValue()
+        }
+        window.setSustainedPerformanceMode(enabled)
+    }
+
     private fun resolveSocLabel(): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val soc = Build.SOC_MODEL
@@ -208,12 +220,13 @@ object DeviceAutoProfiler {
         val profile = lastProfile ?: analyze(context)
         val parsed = Regex("""^\s*(\d+(?:\.\d+){1,2})""").find(mcVersion)?.groupValues?.getOrNull(1) ?: mcVersion.trim()
         val isLegacy = runCatching { GameVersionNumber.compare(parsed, "1.16.5") <= 0 }.getOrDefault(false)
-        if (isLegacy || profile.is32Bit) {
+        if (isLegacy) {
             return GL4ESRenderer
         }
         if (!profile.isAdreno && MobileGluesRenderer.isInstalled(context)) {
             return MobileGluesRenderer
         }
-        return LTWRenderer
+        return if (profile.is32Bit || profile.tier == DevicePerformanceTier.LOW_END ||
+            (!profile.isAdreno && !mcVersion.startsWith("26."))) NGGL4ESRenderer else LTWRenderer
     }
 }

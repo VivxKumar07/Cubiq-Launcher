@@ -375,7 +375,7 @@ class GameInstaller(
                                     } else {
                                         targetGameFolder
                                     }
-                                    MobileOptimizationPreset.applyToGameDir(context, optDir)
+                                    MobileOptimizationPreset.seedForGameDir(context, optDir, info.gameVersion)
                                 }
                                 onInstalled(pathConfig.targetClientDir)
                                 targetClientDir = null
@@ -392,7 +392,7 @@ class GameInstaller(
                                     } else {
                                         targetGameFolder
                                     }
-                                    MobileOptimizationPreset.applyToGameDir(context, optDir)
+                                    MobileOptimizationPreset.seedForGameDir(context, optDir, info.gameVersion)
                                 }
                                 onInstalled(pathConfig.targetClientDir)
                                 targetClientDir = null

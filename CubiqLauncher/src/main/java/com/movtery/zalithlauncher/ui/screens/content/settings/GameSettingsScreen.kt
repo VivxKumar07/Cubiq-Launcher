@@ -244,10 +244,20 @@ fun GameSettingsScreen(
 
                     TextInputSettingsCard(
                         modifier = Modifier.fillMaxWidth(),
-                        position = CardPosition.Bottom,
+                        position = CardPosition.Middle,
                         unit = AllSettings.jvmArgs,
                         title = stringResource(R.string.settings_game_jvm_args_title),
                         summary = stringResource(R.string.settings_game_jvm_args_summary)
+                    )
+
+                    ListSettingsCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        position = CardPosition.Bottom,
+                        unit = AllSettings.audioBackend,
+                        items = com.movtery.zalithlauncher.setting.enums.AudioBackend.entries,
+                        title = "Audio Backend (OpenAL)",
+                        summary = "Choose OpenSL ES for maximum compatibility or Oboe for lower latency / audio fix on some devices",
+                        getItemText = { it.displayName }
                     )
                 }
             }

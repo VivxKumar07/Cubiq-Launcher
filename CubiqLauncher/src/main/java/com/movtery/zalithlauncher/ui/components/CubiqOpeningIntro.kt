@@ -7,6 +7,8 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -36,11 +38,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -49,6 +55,7 @@ import com.movtery.zalithlauncher.R
 import com.movtery.zalithlauncher.ui.sound.MinecraftSoundHelper
 import com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager
 import com.movtery.zalithlauncher.ui.theme.MinecraftFontFamily
+import com.movtery.zalithlauncher.ui.theme.UiSoundMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -56,31 +63,47 @@ import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.tanh
 import kotlin.random.Random
 
-private val CubicInEasing = CubicBezierEasing(0.32f, 0.0f, 0.67f, 0.0f)
-private val ShatterZoomEasing = CubicBezierEasing(0.16f, 1.0f, 0.3f, 1.0f)
-private const val BEAT_DROP_MS = 1850L
+private val CubicOutEasing = CubicBezierEasing(0.16f, 1.0f, 0.3f, 1.0f)
+private const val BREAK_MOMENT_MS = 980L
 
-private data class ShatterShard(
-    val startOffsetX: Float,
-    val startOffsetY: Float,
-    val velocityX: Float,
-    val velocityY: Float,
-    val sizeDp: Float,
+// 5x7 crisp pixel grids to render "2026" breaking cleanly into individual voxel shards
+private val PIXEL_2 = arrayOf("01110", "10001", "00001", "00110", "01000", "10000", "11111")
+private val PIXEL_0 = arrayOf("01110", "10001", "10011", "10101", "11001", "10001", "01110")
+private val PIXEL_6 = arrayOf("01110", "10000", "11110", "10001", "10001", "10001", "01110")
+private val DIGITS_2026 = listOf(PIXEL_2, PIXEL_0, PIXEL_2, PIXEL_6)
+
+private data class ShatterVoxel(
+    val normX: Float, // offset relative to 2026 lockup width (-0.5..0.5)
+    val normY: Float, // offset relative to 2026 lockup height (-0.5..0.5)
+    val vx: Float,
+    val vy: Float,
     val spinDeg: Float,
-    val isAccent: Boolean,
-    val delayFactor: Float,
+    val sizeFactor: Float,
+    val isGold: Boolean,
+    val isBright: Boolean,
+)
+
+private data class AmbientStar(
+    val x: Float,
+    val y: Float,
+    val radiusDp: Float,
+    val speed: Float,
+    val phase: Float,
+    val isGold: Boolean,
 )
 
 /**
- * Dynamic cold-launch intro animation (works in both portrait and landscape):
- * 1) Cubiq Launcher logo rises from the bottom to the center.
- * 2) Once the logo reaches the middle, typography rises in separately.
- * 3) On the audio resolve (1850ms), the lockup bursts into fragments, then pulls into
- *    a Millida-style pixel dissolve that reveals the launcher.
+ * New Year 2027 Cinematic Cold-Launch Intro:
+ * 1) Glowing "2026" appears on a warm obsidian-gold canvas with tiny diamond stars (no chunky grid!).
+ * 2) A golden lightning crack slices down "2026" and it SHATTERS into tumbling voxel shards.
+ * 3) Out of the flash, vibrant pixelated "2027" foil balloons burst forward with fireworks,
+ *    Cubiq emblem & "HAPPY NEW YEAR 2027".
+ * 4) Smooth golden radial fade-and-zoom dissolve reveals the launcher.
  */
 @Composable
 fun CubiqOpeningIntroOverlay(
@@ -91,38 +114,72 @@ fun CubiqOpeningIntroOverlay(
     val colors = remember(customState.themePackId, customState.accentId, customState.customAccentHex) {
         customState.resolveColors()
     }
+    val isNewYear = customState.isNewYearThemeActive
+
     var shattered by remember { mutableStateOf(false) }
 
-    val logoOffsetY = remember { Animatable(92f) }
-    val logoAlpha = remember { Animatable(0f) }
-    val logoScale = remember { Animatable(0.72f) }
+    val year2026Alpha = remember { Animatable(0f) }
+    val year2026Scale = remember { Animatable(0.84f) }
+    val year2026Shake = remember { Animatable(0f) }
+    val crackProgress = remember { Animatable(0f) }
 
-    val textOffsetY = remember { Animatable(30f) }
-    val textAlpha = remember { Animatable(0f) }
-    val textScale = remember { Animatable(0.90f) }
+    val shardProgress = remember { Animatable(0f) }
+    val flashAlpha = remember { Animatable(0f) }
+    val fireworkProgress = remember { Animatable(0f) }
 
-    val lockupZoom = remember { Animatable(1f) }
-    val lockupAlpha = remember { Animatable(1f) }
-    val backgroundAlpha = remember { Animatable(0f) }
-    val shatterProgress = remember { Animatable(0f) }
-    val waveProgress = remember { Animatable(0f) }
+    val revealScale = remember { Animatable(0.58f) }
+    val revealAlpha = remember { Animatable(0f) }
+    val revealOffsetY = remember { Animatable(38f) }
 
-    val introAudio = remember { IntroBeatPlayer() }
+    val exitAlpha = remember { Animatable(1f) }
+    val exitZoom = remember { Animatable(1f) }
+    val starTime = remember { Animatable(0f) }
 
-    val shards = remember {
-        val rng = Random(2026)
-        List(56) { idx ->
-            val angle = (idx / 56f) * (2f * PI.toFloat()) + rng.nextFloat() * 0.28f
-            val speed = 150f + rng.nextFloat() * 340f
-            ShatterShard(
-                startOffsetX = (rng.nextFloat() - 0.5f) * 140f,
-                startOffsetY = (rng.nextFloat() - 0.5f) * 90f,
-                velocityX = cos(angle) * speed,
-                velocityY = sin(angle) * speed,
-                sizeDp = 6f + rng.nextFloat() * 14f,
-                spinDeg = (rng.nextFloat() - 0.5f) * 420f,
-                isAccent = idx % 3 != 0,
-                delayFactor = rng.nextFloat() * 0.14f,
+    val introAudio = remember { IntroFanfarePlayer() }
+
+    // Precompute actual voxel shards directly from the "2026" pixel coordinates!
+    val voxels = remember {
+        val rng = Random(2027)
+        val out = ArrayList<ShatterVoxel>(140)
+        val totalCols = 4 * 6 - 1
+        DIGITS_2026.forEachIndexed { dIdx, grid ->
+            val colStart = dIdx * 6
+            for (r in grid.indices) {
+                for (c in grid[r].indices) {
+                    if (grid[r][c] == '1') {
+                        val nx = ((colStart + c) / totalCols.toFloat()) - 0.5f
+                        val ny = (r / 6f) - 0.5f
+                        val angle = kotlin.math.atan2(ny.toDouble(), nx.toDouble()).toFloat() + (rng.nextFloat() - 0.5f) * 0.7f
+                        val speed = 170f + rng.nextFloat() * 340f
+                        out.add(
+                            ShatterVoxel(
+                                normX = nx,
+                                normY = ny,
+                                vx = cos(angle) * speed + nx * 160f,
+                                vy = sin(angle) * speed - 90f - rng.nextFloat() * 140f,
+                                spinDeg = (rng.nextFloat() - 0.5f) * 720f,
+                                sizeFactor = 0.85f + rng.nextFloat() * 0.5f,
+                                isGold = rng.nextFloat() < 0.55f,
+                                isBright = rng.nextFloat() < 0.30f,
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    val stars = remember {
+        val rng = Random(77)
+        List(28) {
+            AmbientStar(
+                x = rng.nextFloat(),
+                y = rng.nextFloat(),
+                radiusDp = 1.4f + rng.nextFloat() * 2.8f,
+                speed = 0.02f + rng.nextFloat() * 0.05f,
+                phase = rng.nextFloat() * 6.283f,
+                isGold = it % 3 != 0,
             )
         }
     }
@@ -132,8 +189,13 @@ fun CubiqOpeningIntroOverlay(
     }
 
     LaunchedEffect(Unit) {
+        // Play ambient twinkle continuously during intro
+        launch {
+            starTime.animateTo(10f, tween(3400, easing = LinearEasing))
+        }
+
         if (
-            customState.soundMode != com.movtery.zalithlauncher.ui.theme.UiSoundMode.OFF &&
+            customState.soundMode != UiSoundMode.OFF &&
             customState.soundVolumePct > 0 &&
             !MinecraftSoundHelper.isDeviceAudioMuted()
         ) {
@@ -145,64 +207,66 @@ fun CubiqOpeningIntroOverlay(
             }
         }
 
-        launch {
-            delay(420L)
-            backgroundAlpha.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
-        }
+        if (isNewYear) {
+            // Phase 1: 2026 appears & pulses with anticipation
+            launch { year2026Alpha.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
+            launch { year2026Scale.animateTo(1.04f, tween(580, easing = FastOutSlowInEasing)) }
+            delay(460L)
 
-        // Phase 1 (0ms -> 550ms): Logo rises from bottom to center
-        val logoJob = launch {
-            launch { logoAlpha.animateTo(1f, tween(320, easing = FastOutSlowInEasing)) }
+            // Crack spreads through 2026 + subtle micro-shake
+            launch { crackProgress.animateTo(1f, tween(430, easing = FastOutSlowInEasing)) }
             launch {
-                logoScale.animateTo(1.06f, tween(430, easing = FastOutSlowInEasing))
-                logoScale.animateTo(1f, tween(120, easing = FastOutSlowInEasing))
+                repeat(6) { idx ->
+                    year2026Shake.animateTo(if (idx % 2 == 0) 6f else -6f, tween(55))
+                }
+                year2026Shake.animateTo(0f, tween(50))
             }
-            logoOffsetY.animateTo(0f, tween(550, easing = FastOutSlowInEasing))
+            delay(480L)
+
+            // Phase 2: 2026 SHATTERS into voxel shards!
+            shattered = true
+            launch {
+                flashAlpha.snapTo(0.88f)
+                flashAlpha.animateTo(0f, tween(460, easing = CubicOutEasing))
+            }
+            launch { shardProgress.animateTo(1f, tween(1150, easing = CubicOutEasing)) }
+            launch {
+                delay(120L)
+                fireworkProgress.animateTo(1f, tween(1350, easing = LinearEasing))
+            }
+
+            // Phase 3: 2027 balloons + Cubiq lockup soar in!
+            delay(160L)
+            launch { revealAlpha.animateTo(1f, tween(400, easing = FastOutSlowInEasing)) }
+            launch { revealOffsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)) }
+            revealScale.animateTo(1f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow))
+
+            delay(980L)
+        } else {
+            // Clean non-New-Year fallback reveal
+            shattered = true
+            launch { revealAlpha.animateTo(1f, tween(420, easing = FastOutSlowInEasing)) }
+            launch { revealOffsetY.animateTo(0f, tween(520, easing = FastOutSlowInEasing)) }
+            revealScale.animateTo(1f, tween(580, easing = CubicOutEasing))
+            delay(1150L)
         }
-        logoJob.join()
 
-        // Phase 2 (550ms -> 1150ms): Typography rises in separately after logo is in middle
-        launch { textAlpha.animateTo(1f, tween(380, easing = FastOutSlowInEasing)) }
-        launch { textScale.animateTo(1f, tween(480, easing = FastOutSlowInEasing)) }
-        textOffsetY.animateTo(0f, tween(520, easing = FastOutSlowInEasing))
-
-        launch {
-            delay(250L)
-            logoScale.animateTo(1.035f, tween(220, easing = FastOutSlowInEasing))
-            logoScale.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
-        }
-
-        delay((BEAT_DROP_MS - 1070L).coerceAtLeast(200L))
-
-        // The lockup bursts outward, then its fragments converge into the pixel reveal.
-        shattered = true
-        val dropJob = launch {
-            launch { lockupZoom.animateTo(2.5f, tween(420, easing = ShatterZoomEasing)) }
-            launch { lockupAlpha.animateTo(0f, tween(260, easing = CubicInEasing)) }
-            launch { shatterProgress.animateTo(1f, tween(680, easing = FastOutSlowInEasing)) }
-            launch { waveProgress.animateTo(1f, tween(680, easing = LinearEasing)) }
-        }
-        dropJob.join()
-        delay(120L)
+        // Phase 4: Smooth golden fade + gentle scale exit (no clunky square wipe!)
+        launch { exitZoom.animateTo(1.12f, tween(420, easing = CubicOutEasing)) }
+        exitAlpha.animateTo(0f, tween(420, easing = FastOutSlowInEasing))
         onFinished()
     }
 
-    val bgTop = lerp(colors.accent, Color(0xFF0C0E12), 0.86f)
-    val bgBottom = Color(0xFF090A0E)
-    val dissolveWave = remember(colors.accent, bgTop) {
-        CubiqWaveInstance(
-            tone = CubiqWaveTone(
-                fill = bgTop,
-                flash = lerp(colors.accent, Color.White, 0.42f),
-            ),
-            seed = 777,
-        )
-    }
+    val bgTop = if (isNewYear) Color(0xFF1A1306) else colors.bg
+    val bgMid = if (isNewYear) Color(0xFF0E0A04) else colors.inset
+    val bgBottom = Color(0xFF060402)
+    val glowColor = if (isNewYear) Color(0xFFFFCA28) else colors.accent
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .graphicsLayer { alpha = exitAlpha.value }
+            .background(Brush.verticalGradient(listOf(bgTop, bgMid, bgBottom)))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -214,113 +278,225 @@ fun CubiqOpeningIntroOverlay(
         contentAlignment = Alignment.Center,
     ) {
         val isPortrait = maxHeight > maxWidth
-        val logoBoxSize = if (isPortrait) 78.dp else 88.dp
-        val logoImgSize = if (isPortrait) 58.dp else 66.dp
-        val titleSize = if (isPortrait) 20.sp else 23.sp
+        val lockup2026PixelDp = if (isPortrait) 8.5.dp else 11.dp
+        val balloonPixelDp = if (isPortrait) 5.5.dp else 7.dp
+        val logoBoxSize = if (isPortrait) 62.dp else 70.dp
+        val logoImgSize = if (isPortrait) 46.dp else 52.dp
+        val titleSize = if (isPortrait) 19.sp else 23.sp
 
-        if (!shattered) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = backgroundAlpha.value }
-                    .background(Brush.verticalGradient(listOf(bgTop, bgBottom))),
+        // Background: silky golden radial glow, floating bokeh & crisp 4-point diamond stars (NO ugly squares!)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val t = starTime.value
+            val center = Offset(size.width / 2f, size.height / 2f)
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        glowColor.copy(alpha = if (shattered) 0.28f else 0.18f),
+                        glowColor.copy(alpha = 0.06f),
+                        Color.Transparent,
+                    ),
+                    center = center,
+                    radius = size.maxDimension * 0.56f,
+                ),
+                center = center,
+                radius = size.maxDimension * 0.56f,
             )
 
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = backgroundAlpha.value },
-            ) {
-                val cell = 36.dp.toPx()
-                val cols = (size.width / cell).toInt() + 1
-                val rows = (size.height / cell).toInt() + 1
-                val tint = colors.accent.copy(alpha = 0.06f)
+            // Soft warm bokeh orbs floating gently upward
+            for (i in 0 until 7) {
+                val bx = ((i * 0.17f + 0.09f) % 1f) * size.width + sin(t * 0.5f + i) * 18.dp.toPx()
+                val by = (((1.1f - (i * 0.19f) - t * 0.04f) % 1f) + 1f) % 1f * size.height
+                val br = (22f + (i % 3) * 14f).dp.toPx()
+                val orbColor = if (i % 2 == 0) Color(0xFFFFD54F) else Color(0xFFFFF3B0)
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(colors.accent.copy(alpha = 0.24f), Color.Transparent),
-                        center = Offset(size.width / 2f, size.height / 2f),
-                        radius = size.minDimension * 0.64f,
+                        colors = listOf(orbColor.copy(alpha = 0.08f), Color.Transparent),
+                        center = Offset(bx, by),
+                        radius = br,
                     ),
-                    center = Offset(size.width / 2f, size.height / 2f),
-                    radius = size.minDimension * 0.64f,
-                    alpha = logoAlpha.value,
+                    center = Offset(bx, by),
+                    radius = br,
                 )
-                for (r in 0 until rows) {
-                    for (c in 0 until cols) {
-                        if (((r * 7 + c * 13) and 7) == 0) {
-                            drawRect(
-                                color = tint,
-                                topLeft = Offset(c * cell, r * cell),
-                                size = Size(cell - 2f, cell - 2f),
+            }
+
+            // Crisp twinkling 4-point starlight sparkles
+            stars.forEach { st ->
+                val twinkle = (sin(t * 1.6f + st.phase) * 0.5f + 0.5f)
+                val sx = st.x * size.width
+                val sy = (((st.y - t * st.speed * 0.35f) % 1f) + 1f) % 1f * size.height
+                val r = st.radiusDp.dp.toPx() * (0.65f + 0.55f * twinkle)
+                val sc = (if (st.isGold) Color(0xFFFFE082) else Color.White).copy(alpha = 0.25f + 0.65f * twinkle)
+                drawDiamondStar(Offset(sx, sy), r, sc)
+            }
+
+            // Phase 1: Draw glowing "2026" waiting to crack & shatter
+            if (isNewYear && !shattered && year2026Alpha.value > 0.01f) {
+                val px = lockup2026PixelDp.toPx()
+                val totalW = (4 * 6 - 1) * px
+                val totalH = 7 * px
+                val ox = center.x - totalW / 2f + year2026Shake.value.dp.toPx()
+                val oy = center.y - totalH / 2f
+                val sc = year2026Scale.value
+
+                val drawOx = center.x - (totalW * sc) / 2f + year2026Shake.value.dp.toPx()
+                val drawOy = center.y - (totalH * sc) / 2f
+                val spx = px * sc
+
+                DIGITS_2026.forEachIndexed { dIdx, grid ->
+                    val colStart = dIdx * 6
+                    for (r in grid.indices) {
+                        for (c in grid[r].indices) {
+                            if (grid[r][c] == '1') {
+                                val x = drawOx + (colStart + c) * spx
+                                val y = drawOy + r * spx
+                                // Depth shadow
+                                drawRect(
+                                    color = Color(0xFF4A310A).copy(alpha = year2026Alpha.value),
+                                    topLeft = Offset(x + spx * 0.16f, y + spx * 0.16f),
+                                    size = Size(spx, spx),
+                                )
+                                // Warm weathered antique-gold face
+                                val face = if (r <= 1) Color(0xFFD9B56A) else Color(0xFFA68544)
+                                drawRect(
+                                    color = face.copy(alpha = year2026Alpha.value),
+                                    topLeft = Offset(x, y),
+                                    size = Size(spx - 1f, spx - 1f),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Glowing golden lightning cracks slicing across 2026 before the shatter!
+                val cp = crackProgress.value
+                if (cp > 0.02f) {
+                    val crackPath = Path().apply {
+                        moveTo(ox + totalW * 0.50f, oy - 10.dp.toPx())
+                        lineTo(ox + totalW * 0.45f, oy + totalH * 0.28f * cp)
+                        lineTo(ox + totalW * 0.56f, oy + totalH * 0.58f * cp)
+                        lineTo(ox + totalW * 0.48f, oy + totalH * 1.05f * cp)
+                    }
+                    val branchPath = Path().apply {
+                        if (cp > 0.35f) {
+                            val bp = ((cp - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                            moveTo(ox + totalW * 0.45f, oy + totalH * 0.28f)
+                            lineTo(ox + totalW * (0.45f - 0.36f * bp), oy + totalH * (0.28f + 0.30f * bp))
+                            moveTo(ox + totalW * 0.56f, oy + totalH * 0.58f)
+                            lineTo(ox + totalW * (0.56f + 0.34f * bp), oy + totalH * (0.58f - 0.22f * bp))
+                        }
+                    }
+                    drawPath(crackPath, Color(0xFFFFF8E1).copy(alpha = cp), style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round))
+                    drawPath(crackPath, Color(0xFFFFCA28).copy(alpha = cp * 0.55f), style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round))
+                    drawPath(branchPath, Color(0xFFFFF59D).copy(alpha = cp * 0.9f), style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round))
+                }
+            }
+
+            // Phase 2: Tumbling voxel shards from the broken 2026!
+            if (isNewYear && shattered && shardProgress.value in 0.001f..0.99f) {
+                val p = shardProgress.value
+                val baseW = (4 * 6 - 1) * lockup2026PixelDp.toPx()
+                val baseH = 7 * lockup2026PixelDp.toPx()
+                val shardBase = lockup2026PixelDp.toPx() * 0.92f
+                val alpha = (1f - p * p).coerceIn(0f, 1f)
+                voxels.forEach { v ->
+                    val sx = center.x + v.normX * baseW + v.vx.dp.toPx() * p
+                    val sy = center.y + v.normY * baseH + v.vy.dp.toPx() * p + 210.dp.toPx() * p * p
+                    val sz = shardBase * v.sizeFactor * (1f - 0.35f * p)
+                    val col = when {
+                        v.isBright -> Color(0xFFFFF5CC)
+                        v.isGold -> Color(0xFFFFCA28)
+                        else -> Color(0xFF7A5A20)
+                    }.copy(alpha = alpha)
+                    rotate(degrees = v.spinDeg * p, pivot = Offset(sx, sy)) {
+                        drawRect(color = col, topLeft = Offset(sx - sz / 2f, sy - sz / 2f), size = Size(sz, sz))
+                    }
+                }
+            }
+
+            // Celebratory starburst fireworks behind the 2027 reveal!
+            if (isNewYear && fireworkProgress.value in 0.01f..0.99f) {
+                val fp = fireworkProgress.value
+                val bursts = listOf(
+                    Triple(0.20f, 0.28f, Color(0xFFFFD54F)),
+                    Triple(0.80f, 0.26f, Color(0xFF4FE0FF)),
+                    Triple(0.26f, 0.72f, Color(0xFFFF78C4)),
+                    Triple(0.76f, 0.74f, Color(0xFFFFE57F)),
+                )
+                bursts.forEachIndexed { idx, (fx, fy, col) ->
+                    val local = ((fp - idx * 0.12f) / 0.65f).coerceIn(0f, 1f)
+                    if (local in 0.01f..0.99f) {
+                        val bAlpha = (1f - local * local).coerceIn(0f, 1f)
+                        val cx = fx * size.width
+                        val cy = fy * size.height
+                        val rad = (12f + 78f * (1f - (1f - local) * (1f - local))).dp.toPx()
+                        for (ray in 0 until 12) {
+                            val ang = (ray / 12f) * 6.28318f + idx * 0.3f
+                            val ex = cx + cos(ang) * rad
+                            val ey = cy + sin(ang) * rad
+                            val tx = cx + cos(ang) * (rad * 0.58f)
+                            val ty = cy + sin(ang) * (rad * 0.58f)
+                            drawLine(
+                                color = col.copy(alpha = bAlpha * 0.85f),
+                                start = Offset(tx, ty),
+                                end = Offset(ex, ey),
+                                strokeWidth = 2.5.dp.toPx(),
+                                cap = StrokeCap.Round,
                             )
+                            drawDiamondStar(Offset(ex, ey), 3.dp.toPx() * (1f - local * 0.4f), Color.White.copy(alpha = bAlpha))
                         }
                     }
                 }
             }
-        } else {
-            // Millida pixel dissolve wave mixed with zooming shatter shards
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawCubiqPixelDissolve(dissolveWave, waveProgress.value * 310f)
 
-                val p = shatterProgress.value
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val zoomFactor = 1f + p * 2.2f
-                shards.forEach { shard ->
-                    val localP = ((p - shard.delayFactor) / (1f - shard.delayFactor)).coerceIn(0f, 1f)
-                    if (localP > 0f && localP < 1f) {
-                        val localBurst = (localP / 0.42f).coerceIn(0f, 1f)
-                        val localGather = ((localP - 0.42f) / 0.58f).coerceIn(0f, 1f)
-                        val alpha = (1f - localGather) * 0.95f
-                        val sx = cx + (
-                            shard.startOffsetX.dp.toPx() +
-                                shard.velocityX.dp.toPx() * 0.38f * localBurst
-                            ) * zoomFactor
-                        val sy = cy + (
-                            shard.startOffsetY.dp.toPx() +
-                                shard.velocityY.dp.toPx() * 0.38f * localBurst
-                            ) * zoomFactor
-                        val sz = shard.sizeDp.dp.toPx() * (1f + localBurst * 1.5f)
-                        val shardColor = if (shard.isAccent) {
-                            lerp(colors.accent, Color.White, 0.35f).copy(alpha = alpha)
-                        } else {
-                            Color.White.copy(alpha = alpha)
-                        }
-                        rotate(degrees = shard.spinDeg * localP, pivot = Offset(sx, sy)) {
-                            drawRect(
-                                color = shardColor,
-                                topLeft = Offset(sx - sz / 2f, sy - sz / 2f),
-                                size = Size(sz, sz),
-                            )
-                        }
-                    }
-                }
+            // Golden break flash pulse
+            if (flashAlpha.value > 0.01f) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFFF8E1).copy(alpha = flashAlpha.value),
+                            Color(0xFFFFCA28).copy(alpha = flashAlpha.value * 0.45f),
+                            Color.Transparent,
+                        ),
+                        center = center,
+                        radius = size.maxDimension * 0.6f,
+                    ),
+                    center = center,
+                    radius = size.maxDimension * 0.6f,
+                )
             }
         }
 
-        if (lockupAlpha.value > 0.01f) {
+        // Phase 3: Shiny pixelated 2027 balloons + Cubiq emblem & title!
+        if (revealAlpha.value > 0.01f) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .padding(horizontal = 24.dp)
                     .graphicsLayer {
-                        scaleX = lockupZoom.value
-                        scaleY = lockupZoom.value
-                        alpha = lockupAlpha.value
+                        translationY = revealOffsetY.value * density
+                        scaleX = revealScale.value * exitZoom.value
+                        scaleY = revealScale.value * exitZoom.value
+                        alpha = revealAlpha.value
                     },
             ) {
+                if (isNewYear) {
+                    Minecraft2027Balloons(
+                        digitPixelSize = balloonPixelDp,
+                        stringLength = 18.dp,
+                        showStrings = true,
+                        showCaption = false,
+                        motionOn = true,
+                        interactive = false,
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .size(logoBoxSize)
-                        .graphicsLayer {
-                            translationY = logoOffsetY.value * density
-                            scaleX = logoScale.value
-                            scaleY = logoScale.value
-                            alpha = logoAlpha.value
-                        }
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(colors.accent.copy(alpha = 0.18f)),
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(glowColor.copy(alpha = 0.20f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(
@@ -332,31 +508,35 @@ fun CubiqOpeningIntroOverlay(
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.graphicsLayer {
-                        translationY = textOffsetY.value * density
-                        scaleX = textScale.value
-                        scaleY = textScale.value
-                        alpha = textAlpha.value
-                    },
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = "CUBIQ LAUNCHER",
-                        color = Color.White,
+                        color = Color(0xFFFFFBF0),
                         fontFamily = MinecraftFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = titleSize,
                         letterSpacing = 2.sp,
                         textAlign = TextAlign.Center,
+                        style = TextStyle(
+                            shadow = Shadow(
+                                color = Color(0xFF5A3B00),
+                                offset = Offset(2f, 2f),
+                                blurRadius = 0f,
+                            )
+                        ),
                     )
-
                     Text(
-                        text = if (customState.isSantaThemeActive) "CHRISTMAS SEASON • JAVA & CUBIQ" else "MINECRAFT JAVA & CUBIQ EDITION",
-                        color = colors.accentText,
+                        text = when {
+                            isNewYear -> "HAPPY NEW YEAR 2027 • GOLDEN EDITION"
+                            customState.isSantaThemeActive -> "CHRISTMAS SEASON • JAVA & CUBIQ"
+                            else -> "MINECRAFT JAVA & CUBIQ EDITION"
+                        },
+                        color = if (isNewYear) Color(0xFFFFE066) else colors.accentText,
                         fontFamily = MinecraftFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.5.sp,
-                        letterSpacing = 1.2.sp,
+                        letterSpacing = 1.4.sp,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -365,89 +545,139 @@ fun CubiqOpeningIntroOverlay(
     }
 }
 
-private class IntroBeatPlayer {
+private fun DrawScope.drawDiamondStar(center: Offset, radius: Float, color: Color) {
+    val path = Path().apply {
+        moveTo(center.x, center.y - radius * 1.4f)
+        lineTo(center.x + radius * 0.42f, center.y - radius * 0.42f)
+        lineTo(center.x + radius * 1.4f, center.y)
+        lineTo(center.x + radius * 0.42f, center.y + radius * 0.42f)
+        lineTo(center.x, center.y + radius * 1.4f)
+        lineTo(center.x - radius * 0.42f, center.y + radius * 0.42f)
+        lineTo(center.x - radius * 1.4f, center.y)
+        lineTo(center.x - radius * 0.42f, center.y - radius * 0.42f)
+        close()
+    }
+    drawPath(path, color)
+}
+
+/**
+ * Brand-new cinematic New Year 2027 fanfare synthesized cleanly in stereo:
+ * - Warm rising shimmer countdown (0.0 -> 0.98s)
+ * - Crisp crystalline break / celebration drop right as "2026" shatters (0.98s)
+ * - Euphoric Dmaj9 golden brass-bell swell + sparkling high harp cascade (1.0 -> 3.25s)
+ */
+private class IntroFanfarePlayer {
     private companion object {
         const val SAMPLE_RATE = 22050
     }
 
-    @Volatile
-    private var track: AudioTrack? = null
-    @Volatile
-    private var stopped = false
-    @Volatile
-    private var preparedPcm: ShortArray? = null
+    @Volatile private var track: AudioTrack? = null
+    @Volatile private var stopped = false
+    @Volatile private var preparedPcm: ShortArray? = null
 
     fun prepare(volumePct: Int) {
         if (stopped || volumePct <= 0) return
-        val durationSec = 2.65
+        val durationSec = 3.25
         val totalSamples = (SAMPLE_RATE * durationSec).toInt()
-        val pcm = ShortArray(totalSamples * 2) // Stereo
-        val masterGain = (volumePct.coerceIn(0, 100) / 100.0) * 30000.0
-        val dropTime = BEAT_DROP_MS / 1000.0
-        val chimeTimes = doubleArrayOf(0.0, 0.55, 1.10, 1.55, dropTime)
-        val chimeFreqs = doubleArrayOf(392.0, 523.25, 587.33, 783.99, 1046.50)
-        val padFreqs = doubleArrayOf(261.63, 329.63, 392.0)
+        val pcm = ShortArray(totalSamples * 2)
+        val masterGain = (volumePct.coerceIn(0, 100) / 100.0) * 28500.0
+        val drop = BREAK_MOMENT_MS / 1000.0
+
+        // Euphoric D-major-9 celebratory chord frequencies
+        val fanfarePad = doubleArrayOf(146.83, 220.0, 293.66, 369.99, 440.0, 554.37, 659.25)
+        // Sparkling cascading celebration harp notes right after 2026 shatters
+        val sparkleNotes = doubleArrayOf(587.33, 739.99, 880.0, 1108.73, 1174.66, 1479.98, 1760.0)
+        // Subtle tension ticks leading up to break
+        val riserNotes = doubleArrayOf(293.66, 369.99, 440.0, 554.37)
+        var rngState = 20270101L
+        fun nextNoise(): Double {
+            rngState = rngState * 6364136223846793005L + 1442695040888963407L
+            return ((rngState ushr 33).toDouble() / Int.MAX_VALUE.toDouble()) * 2.0 - 1.0
+        }
 
         for (i in 0 until totalSamples) {
             val t = i.toDouble() / SAMPLE_RATE
             var left = 0.0
             var right = 0.0
 
-            val afterDrop = (t - dropTime).coerceAtLeast(0.0)
-            val padEnvelope = if (t < dropTime) {
-                0.16 + 0.08 * (t / dropTime)
-            } else {
-                0.24 * exp(-afterDrop * 1.8)
-            }
-            var pad = 0.0
-            for (frequency in padFreqs) {
-                pad += sin(2.0 * PI * frequency * t) / padFreqs.size
-            }
-            left += pad * padEnvelope * 0.46
-            right += pad * padEnvelope * 0.46
-
-            for (note in chimeTimes.indices) {
-                val noteStart = chimeTimes[note]
-                if (t >= noteStart) {
-                    val dt = t - noteStart
-                    if (dt < 0.9) {
-                        val frequency = chimeFreqs[note]
-                        val envelope = exp(-dt * 3.8) * 0.23
-                        val bell = sin(2.0 * PI * frequency * dt) +
-                            0.22 * sin(2.0 * PI * frequency * 2.01 * dt)
-                        left += bell * envelope
-                        right += bell * envelope
+            // 1) Anticipation shimmer riser before 2026 cracks
+            if (t < drop) {
+                val u = t / drop
+                val riserFreq = 220.0 + u * u * 660.0
+                val riser = sin(2.0 * PI * riserFreq * t) * (u * u) * 0.14
+                left += riser
+                right += riser
+                for (rIdx in riserNotes.indices) {
+                    val start = rIdx * 0.22
+                    if (t >= start) {
+                        val dt = t - start
+                        val env = exp(-dt * 7.5) * 0.16
+                        val bell = sin(2.0 * PI * riserNotes[rIdx] * dt) + 0.25 * sin(2.0 * PI * riserNotes[rIdx] * 2.0 * dt)
+                        val pan = if (rIdx % 2 == 0) 0.35 else 0.65
+                        left += bell * env * (1.0 - pan)
+                        right += bell * env * pan
                     }
                 }
             }
 
-            for (beat in chimeTimes.indices) {
-                val beatAge = t - chimeTimes[beat]
-                if (beatAge in 0.0..0.24) {
-                    val dropStrength = if (beat == chimeTimes.lastIndex) 0.46 else 0.24
-                    val kickFrequency = 46.0 + (1.0 - (beatAge / 0.24)) * 38.0
-                    val kick = sin(2.0 * PI * kickFrequency * beatAge) *
-                        exp(-beatAge * 17.0) * dropStrength
-                    val click = sin(2.0 * PI * 2600.0 * beatAge) *
-                        exp(-beatAge * 210.0) * if (beat == chimeTimes.lastIndex) 0.10 else 0.045
-                    left += kick + click
-                    right += kick + click
+            // 2) Shatter impact & crystalline sparkle pop right at BREAK_MOMENT_MS
+            val dtDrop = t - drop
+            if (dtDrop >= 0.0) {
+                // Warm deep sub-boom
+                if (dtDrop < 0.85) {
+                    val subFreq = 48.0 + 78.0 * exp(-dtDrop * 12.0)
+                    val boom = sin(2.0 * PI * subFreq * dtDrop) * exp(-dtDrop * 5.2) * 0.42
+                    left += boom
+                    right += boom
+                }
+                // Crisp crystalline burst (band-limited airy sparkle)
+                if (dtDrop < 0.38) {
+                    val crackEnv = exp(-dtDrop * 18.0) * 0.28
+                    val n1 = nextNoise()
+                    val n2 = nextNoise()
+                    left += n1 * crackEnv * sin(2.0 * PI * 3200.0 * dtDrop)
+                    right += n2 * crackEnv * sin(2.0 * PI * 3800.0 * dtDrop)
+                }
+
+                // 3) Lush golden major-9th celebratory swell
+                val swellAttack = (dtDrop / 0.16).coerceIn(0.0, 1.0)
+                val swellDecay = exp(-dtDrop * 0.95)
+                val swellEnv = swellAttack * swellDecay * 0.26
+                for (pIdx in fanfarePad.indices) {
+                    val f = fanfarePad[pIdx]
+                    val det = 1.0 + (pIdx - 3) * 0.0018
+                    val tone = sin(2.0 * PI * f * dtDrop) * 0.72 + sin(2.0 * PI * f * 2.0 * dtDrop) * 0.14 * exp(-dtDrop * 1.8)
+                    val pan = (pIdx.toDouble() / (fanfarePad.size - 1)).coerceIn(0.15, 0.85)
+                    left += tone * swellEnv * (1.0 - pan * 0.6)
+                    right += tone * swellEnv * (0.4 + pan * 0.6)
+                }
+
+                // 4) Joyful twinkling bell arpeggio announcing 2027!
+                for (sIdx in sparkleNotes.indices) {
+                    val start = 0.04 + sIdx * 0.095
+                    val dt = dtDrop - start
+                    if (dt in 0.0..1.6) {
+                        val f = sparkleNotes[sIdx]
+                        val env = (1.0 - exp(-dt * 180.0)) * exp(-dt * 2.8) * 0.19
+                        val chime = sin(2.0 * PI * f * dt) +
+                            0.35 * sin(2.0 * PI * f * 2.003 * dt) * exp(-dt * 4.5) +
+                            0.14 * sin(2.0 * PI * f * 3.006 * dt) * exp(-dt * 7.5)
+                        val pan = (sIdx.toDouble() / (sparkleNotes.size - 1))
+                        left += chime * env * cos(pan * PI * 0.5)
+                        right += chime * env * sin(pan * PI * 0.5)
+                    }
                 }
             }
 
-            val fadeInProgress = (t / 0.035).coerceIn(0.0, 1.0)
-            val fadeIn = 0.5 - 0.5 * cos(PI * fadeInProgress)
-            val fadeOut = if (t > 2.30) {
-                val fadeOutProgress = ((durationSec - t) / (durationSec - 2.30)).coerceIn(0.0, 1.0)
-                0.5 - 0.5 * cos(PI * fadeOutProgress)
-            } else {
-                1.0
-            }
-            val envelope = fadeIn * fadeOut
-            val outL = (tanh(left) * masterGain * envelope).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-            val outR = (tanh(right) * masterGain * envelope).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-            pcm[i * 2] = outL.toShort()
-            pcm[i * 2 + 1] = outR.toShort()
+            // Smooth cosine fade in & tail fade out
+            val fi = (t / 0.03).coerceIn(0.0, 1.0)
+            val fo = if (t > durationSec - 0.55) {
+                ((durationSec - t) / 0.55).coerceIn(0.0, 1.0)
+            } else 1.0
+            val env = (0.5 - 0.5 * cos(PI * fi)) * (0.5 - 0.5 * cos(PI * fo))
+
+            pcm[i * 2] = (tanh(left * 1.1) * masterGain * env).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+            pcm[i * 2 + 1] = (tanh(right * 1.1) * masterGain * env).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
         }
 
         if (!stopped) preparedPcm = pcm

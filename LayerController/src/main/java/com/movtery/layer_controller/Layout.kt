@@ -85,6 +85,7 @@ fun ControlBoxLayout(
     onReleasePointer: (PointerId) -> Unit = {},
     hideLayerWhen: HideLayerWhen = HideLayerWhen.None,
     isDark: Boolean = isSystemInDarkTheme(),
+    onTouchInput: () -> Unit = {},
     content: @Composable BoxScope.() -> Unit
 ) {
     when {
@@ -117,6 +118,7 @@ fun ControlBoxLayout(
                             isCursorGrabbing = isCursorGrabbing,
                             hideLayerWhen = hideLayerWhen,
                             isDark = isDark,
+                            onTouchInput = onTouchInput,
                             content = content
                         )
                     }
@@ -143,6 +145,7 @@ private fun BoxWithConstraintsScope.BaseControlBoxLayout(
     isCursorGrabbing: Boolean,
     hideLayerWhen: HideLayerWhen,
     isDark: Boolean,
+    onTouchInput: () -> Unit,
     content: @Composable BoxScope.() -> Unit
 ) {
     val layers by observedLayout.layers.collectAsStateWithLifecycle()
@@ -177,6 +180,7 @@ private fun BoxWithConstraintsScope.BaseControlBoxLayout(
 
     val currentTouchProcessor by rememberUpdatedState(touchProcessor)
     val currentMarkPointerAsMoveOnly by rememberUpdatedState(markPointerAsMoveOnly)
+    val currentOnTouchInput by rememberUpdatedState(onTouchInput)
 
     CompositionLocalProvider(LocalButtonScale provides buttonScale) {
         Box(
@@ -195,6 +199,10 @@ private fun BoxWithConstraintsScope.BaseControlBoxLayout(
                                     widget.onReleaseEvent(eventHandler, reversedLayers)
                                 }
                                 return@forEach
+                            }
+
+                            if (change.type == androidx.compose.ui.input.pointer.PointerType.Touch) {
+                                currentOnTouchInput()
                             }
 
                             if (change.isConsumed || currentCheckOccupiedPointers(pointerId)) {

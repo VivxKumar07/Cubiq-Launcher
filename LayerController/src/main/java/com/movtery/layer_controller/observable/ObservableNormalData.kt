@@ -78,11 +78,17 @@ class ObservableNormalData(data: NormalData) : ObservableWidget() {
             }
         }
 
-        // GUI Button: clicking a button labeled "GUI" toggles visibility for all other controls without touching layer definitions
+        // GUI Button: only use temporary visibility toggle when the button has no explicit layer click events,
+        // otherwise onSwitchLayer below handles visibility and running both causes layers to desync/hide unexpectedly.
+        val hasExplicitLayerEvents = clickEvents.any {
+            it.type == ClickEvent.Type.SwitchLayer ||
+                it.type == ClickEvent.Type.ShowLayer ||
+                it.type == ClickEvent.Type.HideLayer
+        }
         val isGuiButton = text.default.equals("GUI", ignoreCase = true) ||
                 text.matchQueue.any { it.value.equals("GUI", ignoreCase = true) } ||
                 icon.equals("gui", ignoreCase = true)
-        if (isGuiButton && isPressed) {
+        if (isGuiButton && isPressed && !hasExplicitLayerEvents) {
             val isAnyWidgetVisible = allLayers.filter { !it.hide }.any { layer ->
                 layer.normalButtons.value.any { it.uuid != this.uuid && !it.isTemporarilyHidden } ||
                 layer.joystickButtons.value.any { !it.isTemporarilyHidden } ||

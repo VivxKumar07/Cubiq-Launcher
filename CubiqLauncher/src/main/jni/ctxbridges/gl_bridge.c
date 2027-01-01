@@ -8,7 +8,7 @@
 #include <dlfcn.h>
 #include <stdbool.h>
 #include <environ/environ.h>
-#include <unistd.h>
+#include <pthread.h>
 #include "gl_bridge.h"
 #include "egl_loader.h"
 
@@ -19,6 +19,9 @@
 static const char* g_LogTag = "GLBridge";
 static __thread gl_render_window_t* currentBundle;
 static EGLDisplay g_EglDisplay;
+static pthread_mutex_t windowLock = PTHREAD_MUTEX_INITIALIZER;
+static ANativeWindow* pendingWindow;
+static int appliedSwapInterval = -1;
 
 bool gl_init() {
     dlsym_EGL();
@@ -102,7 +105,7 @@ gl_render_window_t* gl_init_context(gl_render_window_t *share) {
             printf("EGLBridge: Binding to OpenGL ES\n");
             bindResult = eglBindAPI_p(EGL_OPENGL_ES_API);
         }
-        if (!bindResult) printf("EGLBridge: bind failed: %p\n", eglGetError_p());
+        if (!bindResult) printf("EGLBridge: bind failed: %04x\n", eglGetError_p());
     }
 
     int libgl_es = strtol(getenv("LIBGL_ES"), NULL, 0);
@@ -121,135 +124,104 @@ gl_render_window_t* gl_init_context(gl_render_window_t *share) {
     return bundle;
 }
 
-void gl_swap_surface(gl_render_window_t* bundle) {
-    // 有新 Surface 待切换，这里直接切换
-    if (bundle->newNativeSurface != NULL)
-    {
-        __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "Switching to new native surface");
-        bundle->nativeSurface = bundle->newNativeSurface;
-        bundle->newNativeSurface = NULL;
-        ANativeWindow_acquire(bundle->nativeSurface);
-        ANativeWindow_setBuffersGeometry(bundle->nativeSurface, 0, 0, bundle->format);
-        bundle->surface = eglCreateWindowSurface_p(g_EglDisplay, bundle->config, bundle->nativeSurface, NULL);
-        if (bundle->surface == EGL_NO_SURFACE) {
-            EGLint err = eglGetError_p();
-            printf("EGLBridge: eglCreateWindowSurface_p() failed with error: %04x\n", err);
-            __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "eglCreateWindowSurface_p() failed with error: %04x", err);
-        }
-        return;
-    }
+static ANativeWindow* take_pending_window(void) {
+    pthread_mutex_lock(&windowLock);
+    ANativeWindow* window = pendingWindow;
+    pendingWindow = NULL;
+    pthread_mutex_unlock(&windowLock);
+    return window;
+}
 
-    /*
-     * In some cases (see MinecraftGLSurface.start(), android kills the surface automatically for
-     * us, if we try to release/destroy it, we SIGSEGV. Check if we are -19x-19 or some other
-     * invalid value and skip the release because Android decided to handle releasing it for us.
-     * This goes against every piece of documentation I have ever seen but who actually reads those?
-     *
-     * Some drivers take forever to properly destroy the surface, they do it part at a time or
-     * some other garbage while SIGSEGVing us if we try releasing while they're in the middle of
-     * turning the surface dead. This makes the width and height make it look valid when it actually
-     * isn't so we wait for them and hope there is no race condition of both us and Android trying
-     * to release the surface. This seems driver dependent as AVD and Waydroid do not need 0.75s
-     * to set the bloody height and width to their proper values. They just do it, instantly.
-     */
-    usleep(750000); // An overkill amount of time to wait for a surface to finish dying
-    int32_t nativeWindowWidth = ANativeWindow_getWidth(pojav_environ->pojavWindow);
-    int32_t nativeWindowHeight = ANativeWindow_getHeight(pojav_environ->pojavWindow);
-    if ((nativeWindowWidth > 0) || (nativeWindowHeight > 0)) {
-        __android_log_print(ANDROID_LOG_INFO, g_LogTag, "Native surface dimensions (%d x %d)\n",
-                            nativeWindowWidth, nativeWindowHeight);
-        if (bundle->nativeSurface != NULL) {
-            ANativeWindow_release(bundle->nativeSurface);
-        }
-        if (bundle->surface != NULL) eglDestroySurface_p(g_EglDisplay, bundle->surface);
-    } else {
-        __android_log_print(ANDROID_LOG_WARN, g_LogTag,
-                            "Native surface dimensions (%d x %d) are invalid! Assuming android has already released window.\n",
-                            nativeWindowWidth, nativeWindowHeight);
+static void gl_swap_surface(gl_render_window_t* bundle, ANativeWindow* window) {
+    eglMakeCurrent_p(g_EglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (bundle->surface != EGL_NO_SURFACE) {
+        eglDestroySurface_p(g_EglDisplay, bundle->surface);
     }
-
-    // 无新窗口可用，回退到 1x1 pbuffer 避免渲染彻底中断
-    __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "No new native surface, switching to 1x1 pbuffer");
+    if (bundle->nativeSurface != NULL) {
+        ANativeWindow_release(bundle->nativeSurface);
+    }
     bundle->nativeSurface = NULL;
-    const EGLint pbuffer_attrs[] = {EGL_WIDTH, 1 , EGL_HEIGHT, 1, EGL_NONE};
-    bundle->surface = eglCreatePbufferSurface_p(g_EglDisplay, bundle->config, pbuffer_attrs);
+    bundle->surface = EGL_NO_SURFACE;
+
+    if (window != NULL) {
+        ANativeWindow_setBuffersGeometry(window, 0, 0, bundle->format);
+        bundle->surface = eglCreateWindowSurface_p(g_EglDisplay, bundle->config, window, NULL);
+        if (bundle->surface != EGL_NO_SURFACE) {
+            bundle->nativeSurface = window;
+        } else {
+            __android_log_print(ANDROID_LOG_WARN, g_LogTag,
+                                "Unable to attach replacement surface: %04x", eglGetError_p());
+            ANativeWindow_release(window);
+        }
+    }
+
+    if (bundle->surface == EGL_NO_SURFACE) {
+        const EGLint attributes[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
+        bundle->surface = eglCreatePbufferSurface_p(g_EglDisplay, bundle->config, attributes);
+    }
 }
 
 void gl_make_current(gl_render_window_t* bundle) {
-
-    if (bundle == NULL)
-    {
-        if (eglMakeCurrent_p(g_EglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT))
-        {
+    if (bundle == NULL) {
+        if (eglMakeCurrent_p(g_EglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
             currentBundle = NULL;
         }
         return;
     }
 
-    bool hasSetMainWindow = false;
-    if (pojav_environ->mainWindowBundle == NULL)
-    {
+    if (pojav_environ->mainWindowBundle == NULL) {
         pojav_environ->mainWindowBundle = (basic_render_window_t*)bundle;
-        __android_log_print(ANDROID_LOG_INFO, g_LogTag, "Main window bundle is now %p", pojav_environ->mainWindowBundle);
-        pojav_environ->mainWindowBundle->newNativeSurface = pojav_environ->pojavWindow;
-        hasSetMainWindow = true;
+    }
+    if (bundle->surface == EGL_NO_SURFACE) {
+        ANativeWindow* window = (basic_render_window_t*)bundle == pojav_environ->mainWindowBundle
+                ? take_pending_window() : NULL;
+        gl_swap_surface(bundle, window);
     }
 
-    if (bundle->surface == NULL)
-        gl_swap_surface(bundle);
-
-    if (eglMakeCurrent_p(g_EglDisplay, bundle->surface, bundle->surface, bundle->context))
-    {
+    if (eglMakeCurrent_p(g_EglDisplay, bundle->surface, bundle->surface, bundle->context)) {
         currentBundle = bundle;
     } else {
-        if (hasSetMainWindow)
-        {
-            pojav_environ->mainWindowBundle->newNativeSurface = NULL;
-            gl_swap_surface((gl_render_window_t*)pojav_environ->mainWindowBundle);
-            pojav_environ->mainWindowBundle = NULL;
-        }
-        EGLint err = eglGetError_p();
-        printf("EGLBridge: eglMakeCurrent returned with error: %04x (surface=%p, context=%p)\n", err, bundle->surface, bundle->context);
-        __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "eglMakeCurrent returned with error: %04x", err);
+        __android_log_print(ANDROID_LOG_ERROR, g_LogTag, "eglMakeCurrent failed: %04x", eglGetError_p());
     }
-
 }
 
 void gl_swap_buffers() {
-    if (currentBundle->state == STATE_RENDERER_NEW_WINDOW)
-    {
-        eglMakeCurrent_p(g_EglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        gl_swap_surface(currentBundle);
-        eglMakeCurrent_p(g_EglDisplay, currentBundle->surface, currentBundle->surface, currentBundle->context);
-        currentBundle->state = STATE_RENDERER_ALIVE;
+    gl_render_window_t* bundle = currentBundle;
+    if (bundle == NULL) return;
+
+    if ((basic_render_window_t*)bundle == pojav_environ->mainWindowBundle) {
+        ANativeWindow* window = take_pending_window();
+        if (window != NULL) {
+            gl_swap_surface(bundle, window);
+            if (eglMakeCurrent_p(g_EglDisplay, bundle->surface, bundle->surface, bundle->context) &&
+                appliedSwapInterval >= 0) {
+                eglSwapInterval_p(g_EglDisplay, appliedSwapInterval);
+            }
+        }
     }
 
-    if (currentBundle->surface != NULL)
-        if (!eglSwapBuffers_p(g_EglDisplay, currentBundle->surface) && eglGetError_p() == EGL_BAD_SURFACE)
-        {
-            eglMakeCurrent_p(g_EglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-            currentBundle->newNativeSurface = NULL;
-            gl_swap_surface(currentBundle);
-            eglMakeCurrent_p(g_EglDisplay, currentBundle->surface, currentBundle->surface, currentBundle->context);
-            // 清理过期状态，避免下一帧重复进入 gl_swap_surface 导致回退到 1×1 pbuffer
-            if (currentBundle->nativeSurface != NULL && currentBundle->state == STATE_RENDERER_NEW_WINDOW) {
-                currentBundle->state = STATE_RENDERER_ALIVE;
-            }
-            __android_log_print(ANDROID_LOG_INFO, g_LogTag, "The window has died, awaiting window change");
-        }
-
+    if (bundle->nativeSurface == NULL || eglSwapBuffers_p(g_EglDisplay, bundle->surface)) return;
+    EGLint error = eglGetError_p();
+    if (error == EGL_BAD_SURFACE || error == EGL_BAD_NATIVE_WINDOW) {
+        // A surface published during this swap remains queued for the next frame.
+        gl_swap_surface(bundle, NULL);
+        eglMakeCurrent_p(g_EglDisplay, bundle->surface, bundle->surface, bundle->context);
+    }
 }
 
 void gl_setup_window() {
-    if (pojav_environ->mainWindowBundle != NULL)
-    {
-        __android_log_print(ANDROID_LOG_INFO, g_LogTag, "Main window bundle is not NULL, changing state");
-        pojav_environ->mainWindowBundle->state = STATE_RENDERER_NEW_WINDOW;
-        pojav_environ->mainWindowBundle->newNativeSurface = pojav_environ->pojavWindow;
-    }
+    ANativeWindow* window = pojav_environ->pojavWindow;
+    if (window == NULL) return;
+    ANativeWindow_acquire(window);
+
+    pthread_mutex_lock(&windowLock);
+    if (pendingWindow != NULL) ANativeWindow_release(pendingWindow);
+    pendingWindow = window;
+    pthread_mutex_unlock(&windowLock);
 }
 
 void gl_swap_interval(int swapInterval) {
+    appliedSwapInterval = swapInterval;
     eglSwapInterval_p(g_EglDisplay, swapInterval);
 }
 

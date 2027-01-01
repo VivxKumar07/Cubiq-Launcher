@@ -228,6 +228,11 @@ class Version(
             return configured
         }
 
+        if (AllSettings.automaticGameTuning.getValue()) {
+            return com.movtery.zalithlauncher.utils.device.DeviceAutoProfiler
+                .getBestRendererForVersion(GlobalContext, mcVer).getUniqueIdentifier()
+        }
+
         val global = AllSettings.renderer.getValue()
         if (global.isNotEmpty()) {
             return global
@@ -285,7 +290,15 @@ class Version(
 
     fun getRamAllocation(context: Context = GlobalContext): Int = versionConfig.ramAllocation.takeIf { it >= 256 }?.let {
         min(it, getMaxMemoryForSettings(context))
-    } ?: AllSettings.ramAllocation.getOrMin()
+    } ?: if (AllSettings.automaticGameTuning.getValue()) {
+        val profiler = com.movtery.zalithlauncher.utils.device.DeviceAutoProfiler
+        val profile = profiler.lastProfile ?: profiler.analyze(context)
+        val minecraftVersion = getVersionInfo()?.minecraftVersion ?: getVersionName()
+        val legacy = runCatching { GameVersionNumber.compare(minecraftVersion, "1.16.5") <= 0 }
+            .getOrDefault(false)
+        val target = if (legacy) profile.recommendedRamMb.coerceAtMost(2048) else profile.recommendedRamMb
+        min(target, getMaxMemoryForSettings(context))
+    } else AllSettings.ramAllocation.getOrMin()
 
     fun getTouchVibrateDuration(): Int? = versionConfig.touchVibrateDuration.takeIf { it >= 80 }
 

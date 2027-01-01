@@ -95,14 +95,24 @@ fun MinecraftButton(
     val isPressed by interactionSource.collectIsPressedAsState()
     val actuallyPressed = isPressed && enabled && !isLoading
     val customState = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state
-    val isSanta = customState.isSantaThemeActive
+    val isNewYear = customState.isNewYearThemeActive
+    val isSanta = customState.isSantaThemeActive && !isNewYear
     val customColors = customState.resolveColors()
 
-    // Colors matching official Minecraft UI button textures + Santa / active theme harmony
+    // Colors matching official Minecraft UI button textures + New Year 2027 / Santa / active theme harmony
     val (outerBorder, highlightBar, shadowBar, gradientBody, textColor, textShadow) = when (style) {
         MinecraftButtonStyle.GREEN -> {
             if (!enabled) {
-                if (isSanta) {
+                if (isNewYear) {
+                    Tuple6(
+                        Color(0xFF3A2C12),
+                        Color(0xFF56421B),
+                        Color(0xFF211808),
+                        listOf(Color(0xFF30240E), Color(0xFF241B0A)),
+                        Color(0xFF9F8E6B),
+                        Color(0xFF110C04)
+                    )
+                } else if (isSanta) {
                     Tuple6(
                         Color(0xFF4E2326),
                         Color(0xFF5D2629),
@@ -122,7 +132,16 @@ fun MinecraftButton(
                     )
                 }
             } else if (actuallyPressed) {
-                if (isSanta) {
+                if (isNewYear) {
+                    Tuple6(
+                        Color(0xFF4FE0FF),
+                        Color(0xFF8C5B00),
+                        Color(0xFFFFD54F),
+                        listOf(Color(0xFFC98A00), Color(0xFFA87000)),
+                        Color(0xFF1A1200),
+                        Color(0x55FFF5CC)
+                    )
+                } else if (isSanta) {
                     Tuple6(
                         Color(0xFFFFD54F),
                         Color(0xFF640C0C),
@@ -141,6 +160,15 @@ fun MinecraftButton(
                         Color(0xFF081F0E)
                     )
                 }
+            } else if (isNewYear) {
+                Tuple6(
+                    Color(0xFF4E3400),
+                    Color(0xFFFFF2A6), // Champagne gold top bevel
+                    Color(0xFF9C6900),
+                    listOf(Color(0xFFFFD54F), Color(0xFFE5A400)), // Rich New Year 2027 gold face
+                    Color(0xFF1C1300),
+                    Color(0x44FFF8E1)
+                )
             } else if (isSanta) {
                 Tuple6(
                     Color(0xFF4C0909),
@@ -177,21 +205,62 @@ fun MinecraftButton(
             // Authentic Minecraft GUI Slate/Stone 3D button (harmonized with Santa crimson/gold when active)
             if (!enabled) {
                 Tuple6(
-                    if (isSanta) Color(0xFF3A1A1F) else Color(0xFF222224),
-                    if (isSanta) Color(0xFF582D34) else Color(0xFF3A3A3E),
-                    if (isSanta) Color(0xFF241013) else Color(0xFF1A1A1C),
-                    if (isSanta) listOf(Color(0xFF3B1E23), Color(0xFF2D161A)) else listOf(Color(0xFF2E2E32), Color(0xFF252528)),
+                    when {
+                        isNewYear -> Color(0xFF33260F)
+                        isSanta -> Color(0xFF3A1A1F)
+                        else -> Color(0xFF222224)
+                    },
+                    when {
+                        isNewYear -> Color(0xFF4E3B18)
+                        isSanta -> Color(0xFF582D34)
+                        else -> Color(0xFF3A3A3E)
+                    },
+                    when {
+                        isNewYear -> Color(0xFF1E1608)
+                        isSanta -> Color(0xFF241013)
+                        else -> Color(0xFF1A1A1C)
+                    },
+                    when {
+                        isNewYear -> listOf(Color(0xFF2F230E), Color(0xFF22190A))
+                        isSanta -> listOf(Color(0xFF3B1E23), Color(0xFF2D161A))
+                        else -> listOf(Color(0xFF2E2E32), Color(0xFF252528))
+                    },
                     Color(0xFF8C7B7D),
                     Color(0xFF121214)
                 )
             } else if (actuallyPressed) {
                 Tuple6(
-                    if (isSanta) Color(0xFF2A1014) else Color(0xFF18181A),
-                    if (isSanta) Color(0xFF3A181D) else Color(0xFF222226),
-                    if (isSanta) Color(0xFF8C3B43) else Color(0xFF55555C),
-                    if (isSanta) listOf(Color(0xFF411E24), Color(0xFF32161B)) else listOf(Color(0xFF2D2D32), Color(0xFF242428)),
+                    when {
+                        isNewYear -> Color(0xFF241A08)
+                        isSanta -> Color(0xFF2A1014)
+                        else -> Color(0xFF18181A)
+                    },
+                    when {
+                        isNewYear -> Color(0xFF36270D)
+                        isSanta -> Color(0xFF3A181D)
+                        else -> Color(0xFF222226)
+                    },
+                    when {
+                        isNewYear -> Color(0xFFC99B32)
+                        isSanta -> Color(0xFF8C3B43)
+                        else -> Color(0xFF55555C)
+                    },
+                    when {
+                        isNewYear -> listOf(Color(0xFF3B2B10), Color(0xFF2A1E0A))
+                        isSanta -> listOf(Color(0xFF411E24), Color(0xFF32161B))
+                        else -> listOf(Color(0xFF2D2D32), Color(0xFF242428))
+                    },
                     Color(0xFFEADCDC),
                     Color(0xFF101012)
+                )
+            } else if (isNewYear) {
+                Tuple6(
+                    Color(0xFF4B3711), // Deep bronze-gold border
+                    Color(0xFFFFD54F), // Crisp champagne gold top bevel
+                    Color(0xFF1C1406),
+                    listOf(Color(0xFF3D2E12), Color(0xFF2A1F0C)), // Warm obsidian-gold velvet stone
+                    Color(0xFFFFFBF0),
+                    Color(0xFF140E04)
                 )
             } else if (isSanta) {
                 Tuple6(
@@ -216,10 +285,22 @@ fun MinecraftButton(
         MinecraftButtonStyle.DARK -> {
             if (!enabled) {
                 Tuple6(
-                    if (isSanta) Color(0xFF2E1216) else Color(0xFF161618),
-                    if (isSanta) Color(0xFF481F25) else Color(0xFF2A2A2E),
+                    when {
+                        isNewYear -> Color(0xFF281D0A)
+                        isSanta -> Color(0xFF2E1216)
+                        else -> Color(0xFF161618)
+                    },
+                    when {
+                        isNewYear -> Color(0xFF402F12)
+                        isSanta -> Color(0xFF481F25)
+                        else -> Color(0xFF2A2A2E)
+                    },
                     Color(0xFF1A1A1C),
-                    if (isSanta) listOf(Color(0xFF32161B), Color(0xFF241014)) else listOf(Color(0xFF222226), Color(0xFF1A1A1E)),
+                    when {
+                        isNewYear -> listOf(Color(0xFF261C0A), Color(0xFF1C1407))
+                        isSanta -> listOf(Color(0xFF32161B), Color(0xFF241014))
+                        else -> listOf(Color(0xFF222226), Color(0xFF1A1A1E))
+                    },
                     Color(0xFF7B6B6E),
                     Color(0xFF101012)
                 )
@@ -227,10 +308,23 @@ fun MinecraftButton(
                 Tuple6(
                     Color(0xFF111113),
                     Color(0xFF1C1C20),
-                    Color(0xFF4A4A52),
-                    if (isSanta) listOf(Color(0xFF3B1B21), Color(0xFF2C1318)) else listOf(Color(0xFF26262B), Color(0xFF1F1F23)),
+                    if (isNewYear) Color(0xFFB58927) else Color(0xFF4A4A52),
+                    when {
+                        isNewYear -> listOf(Color(0xFF32250D), Color(0xFF241A08))
+                        isSanta -> listOf(Color(0xFF3B1B21), Color(0xFF2C1318))
+                        else -> listOf(Color(0xFF26262B), Color(0xFF1F1F23))
+                    },
                     Color(0xFFD0D0D0),
                     Color(0xFF111113)
+                )
+            } else if (isNewYear) {
+                Tuple6(
+                    Color(0xFF3D2C10),
+                    Color(0xFFAA8430),
+                    Color(0xFF161005),
+                    listOf(Color(0xFF2E220D), Color(0xFF201708)),
+                    Color(0xFFFFFBF0),
+                    Color(0xFF100B03)
                 )
             } else if (isSanta) {
                 Tuple6(
@@ -340,6 +434,7 @@ fun MinecraftButton(
                 fontFamily = MinecraftFontFamily,
                 letterSpacing = 0.5.sp,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 style = TextStyle(
                     shadow = Shadow(
@@ -546,7 +641,7 @@ private fun MinecraftPCNavItem(
     val isPressed by interactionSource.collectIsPressedAsState()
     val customState = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state
     val customColors = customState.resolveColors()
-    val isClassicEmerald = !customState.isSantaThemeActive && customState.accentId == "emerald" && customState.themePackId == "cubiq_classic"
+    val isClassicEmerald = !customState.isNewYearThemeActive && !customState.isSantaThemeActive && customState.accentId == "emerald" && customState.themePackId == "cubiq_classic"
 
     // Selected = Theme-aware accent tab with dark background so icons stay natural
     val selBorder = if (isClassicEmerald) Color(0xFF22C55E) else customColors.accent

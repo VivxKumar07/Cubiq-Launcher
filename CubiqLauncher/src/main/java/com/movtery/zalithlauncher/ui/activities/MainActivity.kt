@@ -457,7 +457,7 @@ class MainActivity : BaseAppCompatActivity() {
                             scene = if (customState.festiveScene != com.movtery.zalithlauncher.ui.theme.FestiveScene.OFF) {
                                 customState.festiveScene
                             } else {
-                                com.movtery.zalithlauncher.ui.theme.FestiveScene.WINTER
+                                com.movtery.zalithlauncher.ui.theme.FestiveScene.NEW_YEAR
                             },
                             snow = customState.festiveSnowEnabled,
                             motionOn = customState.wallpaperMotionOn,
@@ -484,6 +484,12 @@ class MainActivity : BaseAppCompatActivity() {
                         accentKey = "${customState.themePackId}:${customState.accentId}:${customState.customAccentHex}",
                         modifier = Modifier.fillMaxSize(),
                     )
+
+                    if (customState.isNewYearThemeActive) {
+                        com.movtery.zalithlauncher.ui.components.NewYear2027FireworkBurstOverlay(
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
                     //节日彩蛋效果层
                     FestivalEffects(

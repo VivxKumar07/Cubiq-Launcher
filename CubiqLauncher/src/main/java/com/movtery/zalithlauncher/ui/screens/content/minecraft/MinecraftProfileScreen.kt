@@ -5537,13 +5537,26 @@ private fun VideoSettingsTab(
 
                                 }
 
+                                val finalId = if (target.extension.equals("zip", ignoreCase = true)) {
+                                    val destDir = File(customDir, target.nameWithoutExtension)
+                                    val extracted = DriverPluginManager.extractDriverZip(target, destDir)
+                                    if (!extracted) {
+                                        target.delete()
+                                        error("ZIP archive does not contain a Vulkan driver .so library")
+                                    }
+                                    target.delete()
+                                    destDir.name
+                                } else {
+                                    target.name
+                                }
+
                                 DriverPluginManager.initDriver(context)
 
-                                onVulkanDriverChange(name)
+                                onVulkanDriverChange(finalId)
 
-                                AllSettings.vulkanDriver.save(name)
+                                AllSettings.vulkanDriver.save(finalId)
 
-                                Toast.makeText(context, "Loaded custom driver: $name", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Loaded custom driver: $finalId", Toast.LENGTH_SHORT).show()
 
                             }.onFailure { e ->
 

@@ -140,9 +140,9 @@ class OfflineYggdrasilServer(
         }
     }
 
-    fun stop() {
+    fun stop(exitingProcess: Boolean = false) {
         isServerRunning = false
-        server?.stop(1000, 5000)
+        if (exitingProcess) server?.stop(0, 0) else server?.stop(1000, 5000)
         serverStartedLatch.countDown()
     }
 

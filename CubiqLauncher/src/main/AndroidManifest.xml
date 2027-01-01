@@ -136,6 +136,7 @@
         <activity
             android:name=".ui.activities.MainActivity"
             android:launchMode="singleTop"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
             android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|keyboard|navigation"
             android:screenOrientation="sensorLandscape" />
 
@@ -153,6 +154,7 @@
         <activity
             android:name=".ui.activities.VMActivity"
             android:theme="@style/AppTheme.Fullscreen"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustNothing"
             android:configChanges="keyboardHidden|orientation|screenSize|smallestScreenSize|screenLayout|keyboard|navigation"
             android:process=":game"
             android:launchMode="standard"
@@ -285,7 +287,7 @@
             android:exported="true"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|density|screenLayout"
-            android:windowSoftInputMode="adjustResize"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
             android:theme="@style/HorizonGameTheme">
             <meta-data android:name="android.app.lib_name" android:value="horizon_android" />
         </activity>

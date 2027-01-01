@@ -54,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.nonInteractiveScrollbar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -440,7 +441,125 @@ fun LauncherSettingsScreen(
                     )
                 }
             }
+
+            AnimatedItem(scope) { yOffset ->
+                DiscordRpcSettingsSection(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .offset { IntOffset(x = 0, y = yOffset.roundToPx()) }
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun DiscordRpcSettingsSection(
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val rpcStatus by com.movtery.zalithlauncher.social.DiscordRpcManager.status.collectAsState()
+    var showTokenDialog by remember { mutableStateOf(false) }
+    var showAppIdDialog by remember { mutableStateOf(false) }
+
+    SettingsCardColumn(modifier = modifier) {
+        SwitchSettingsCard(
+            modifier = Modifier.fillMaxWidth(),
+            position = CardPosition.Top,
+            unit = AllSettings.discordRpcEnabled,
+            title = "Discord Rich Presence",
+            summary = "Show your Minecraft status on Discord • Status: ${rpcStatus.label}",
+            onCheckedChange = {
+                com.movtery.zalithlauncher.social.DiscordRpcManager.notifySettingsChanged(context)
+            }
+        )
+
+        SettingsCard(
+            modifier = Modifier.fillMaxWidth(),
+            position = CardPosition.Middle,
+            onClick = { showTokenDialog = true }
+        ) {
+            val hasToken = AllSettings.discordRpcToken.state.isNotBlank()
+            TitleAndSummary(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                title = "Discord Account Token",
+                summary = if (hasToken) {
+                    "Token saved locally (tap to update or clear)"
+                } else {
+                    "Required on Android (no local Discord IPC). Stored on-device only."
+                }
+            )
+        }
+
+        SettingsCard(
+            modifier = Modifier.fillMaxWidth(),
+            position = CardPosition.Middle,
+            onClick = { showAppIdDialog = true }
+        ) {
+            val appId = AllSettings.discordRpcAppId.state
+            TitleAndSummary(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                title = "Custom Discord Application ID (Optional)",
+                summary = if (appId.isBlank()) "Using default presence format" else "App ID: $appId"
+            )
+        }
+
+        SwitchSettingsCard(
+            modifier = Modifier.fillMaxWidth(),
+            position = CardPosition.Middle,
+            unit = AllSettings.discordRpcShowVersion,
+            title = "Show Minecraft Version",
+            summary = "Display the active version or instance name in Discord status"
+        )
+
+        SwitchSettingsCard(
+            modifier = Modifier.fillMaxWidth(),
+            position = CardPosition.Bottom,
+            unit = AllSettings.discordRpcShowAccount,
+            title = "Show Minecraft Username",
+            summary = "Display your in-game username in Discord Rich Presence"
+        )
+    }
+
+    if (showTokenDialog) {
+        var tokenInput by remember { mutableStateOf(AllSettings.discordRpcToken.getValue()) }
+        SimpleEditDialog(
+            title = "Discord Account Token",
+            value = tokenInput,
+            onValueChange = { tokenInput = it },
+            label = { Text("Discord Token") },
+            supportingText = {
+                Text(
+                    text = "Stored only on your device and sent directly to wss://gateway.discord.gg. Note: automated user tokens may violate Discord ToS."
+                )
+            },
+            onDismissRequest = { showTokenDialog = false },
+            onConfirm = {
+                AllSettings.discordRpcToken.save(tokenInput.trim())
+                com.movtery.zalithlauncher.social.DiscordRpcManager.notifySettingsChanged(context)
+                showTokenDialog = false
+            }
+        )
+    }
+
+    if (showAppIdDialog) {
+        var appIdInput by remember { mutableStateOf(AllSettings.discordRpcAppId.getValue()) }
+        SimpleEditDialog(
+            title = "Discord Application ID",
+            value = appIdInput,
+            onValueChange = { appIdInput = it.filter { ch -> ch.isDigit() } },
+            label = { Text("Numeric Application ID (optional)") },
+            onDismissRequest = { showAppIdDialog = false },
+            onConfirm = {
+                AllSettings.discordRpcAppId.save(appIdInput.trim())
+                com.movtery.zalithlauncher.social.DiscordRpcManager.notifySettingsChanged(context)
+                showAppIdDialog = false
+            }
+        )
     }
 }
 

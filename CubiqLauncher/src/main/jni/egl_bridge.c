@@ -95,10 +95,13 @@ Java_com_movtery_zalithlauncher_bridge_ZLBridge_releaseBridgeWindow(ABI_COMPAT J
 }
 
 EXTERNAL_API void* pojavGetCurrentContext() {
+    // SDL can own the GL window without ever initializing the GLFW bridge.
+    // A GLFW probe must then report no GLFW context, even on the render thread.
+    if (!pojav_environ) return NULL;
     if (pojav_environ->config_renderer == RENDERER_VIRGL)
         return virglGetCurrentContext();
 
-    return br_get_current();
+    return br_get_current ? br_get_current() : NULL;
 }
 
 static void set_vulkan_ptr(void* ptr) {
@@ -270,7 +273,7 @@ EXTERNAL_API void pojavSwapBuffers() {
     if (pojav_environ->config_renderer == RENDERER_VK_ZINK
      || pojav_environ->config_renderer == RENDERER_GL4ES)
     {
-        br_swap_buffers();
+        if (br_swap_buffers) br_swap_buffers();
     }
 
     if (pojav_environ->config_renderer == RENDERER_VIRGL)
@@ -284,7 +287,7 @@ EXTERNAL_API void pojavMakeCurrent(void* window) {
     if (pojav_environ->config_renderer == RENDERER_VK_ZINK
      || pojav_environ->config_renderer == RENDERER_GL4ES)
     {
-        br_make_current((basic_render_window_t*)window);
+        if (br_make_current) br_make_current((basic_render_window_t*)window);
     }
 
     if (pojav_environ->config_renderer == RENDERER_VIRGL)
@@ -301,7 +304,7 @@ EXTERNAL_API void* pojavCreateContext(void* contextSrc) {
     if (pojav_environ->config_renderer == RENDERER_VIRGL)
         return virglCreateContext(contextSrc);
 
-    return br_init_context((basic_render_window_t*)contextSrc);
+    return br_init_context ? br_init_context((basic_render_window_t*)contextSrc) : NULL;
 }
 
 void* maybe_load_vulkan() {
@@ -365,7 +368,7 @@ EXTERNAL_API void pojavSwapInterval(int interval) {
     if (pojav_environ->config_renderer == RENDERER_VK_ZINK
      || pojav_environ->config_renderer == RENDERER_GL4ES)
     {
-        br_swap_interval(interval);
+        if (br_swap_interval) br_swap_interval(interval);
     }
 
     if (pojav_environ->config_renderer == RENDERER_VIRGL)

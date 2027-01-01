@@ -18,11 +18,10 @@
 
 package com.movtery.zalithlauncher.game.launch
 
-import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import android.os.FileObserver
-import com.movtery.zalithlauncher.context.copyAssetFile
+import com.movtery.zalithlauncher.game.version.installed.MobileOptimizationPreset
 import com.movtery.zalithlauncher.event.single.MCOptionChangeEvent
 import com.movtery.zalithlauncher.game.version.installed.Version
 import com.movtery.zalithlauncher.utils.logging.Logger
@@ -31,7 +30,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.greenrobot.eventbus.EventBus
-import org.json.JSONObject
 import org.lwjgl.glfw.CallbackBridge
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -41,6 +39,7 @@ private const val TAG = "MCOptions"
 object MCOptions {
     private val lock = Any()
     private val parameterMap = ConcurrentHashMap<String, String>()
+    private val pendingChanges = mutableMapOf<String, String>()
     private var fileObserver: FileObserver? = null
     private lateinit var version: Version
 
@@ -52,110 +51,29 @@ object MCOptions {
      * 初始化 Minecraft 选项配置
      */
     fun setup(context: Context, version: Version) {
-        this.version = version
         synchronized(lock) {
+            this.version = version
             parameterMap.clear()
+            pendingChanges.clear()
             fileObserver?.stopWatching()
 
             val optionsFile = getOptionsFile()
             optionsFile.parentFile?.takeIf { !it.exists() }?.mkdirs()
             if (!optionsFile.exists()) {
-                optionsFile.createWithDefaults(context)
+                MobileOptimizationPreset.seedForVersion(context, version)
             }
 
             loadInternal()
-            enforceSafeRenderDistance(context, version)
-            applyPowerProfileFpsCap()
             setupFileObserver()
-        }
-    }
-
-    /**
-     * Bug 1A: Auto-cap render distance based on physical device RAM & allocated heap to prevent Android OOM crashes
-     */
-    private fun enforceSafeRenderDistance(context: Context, version: Version) {
-        runCatching {
-            val actManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val memInfo = ActivityManager.MemoryInfo()
-            actManager?.getMemoryInfo(memInfo)
-            val totalRamMb = (memInfo.totalMem / (1024 * 1024)).toInt()
-            val allocatedRamMb = version.getRamAllocation(context)
-
-            // Safe maximum chunks for mobile memory constraints:
-            // <= 3.5GB RAM or <= 1.5GB allocated: 5 chunks max
-            // <= 4.5GB RAM or <= 2.3GB allocated: 6 chunks max
-            // <= 6.5GB RAM or <= 3.5GB allocated: 8 chunks max
-            val safeMaxDistance = when {
-                totalRamMb <= 3500 || allocatedRamMb <= 1536 -> 5
-                totalRamMb <= 4500 || allocatedRamMb <= 2304 -> 6
-                totalRamMb <= 6500 || allocatedRamMb <= 3500 -> 8
-                else -> 12
-            }
-
-            // Check options.txt
-            val currentDistance = get("renderDistance")?.toIntOrNull()
-            if (currentDistance != null && currentDistance > safeMaxDistance) {
-                Logger.info(TAG, "Sub-bug 1A: Capping renderDistance from $currentDistance to safe limit $safeMaxDistance (RAM: ${totalRamMb}MB total, ${allocatedRamMb}MB alloc)")
-                set("renderDistance", safeMaxDistance.toString())
-                save()
-            }
-
-            // Check Sodium options if present
-            val sodiumOptionsFile = File(version.getGameDir(), "config/sodium-options.json")
-            if (sodiumOptionsFile.exists()) {
-                val json = JSONObject(sodiumOptionsFile.readText())
-                val quality = json.optJSONObject("quality") ?: json
-                if (quality.has("view_distance")) {
-                    val sodiumDistance = quality.getInt("view_distance")
-                    if (sodiumDistance > safeMaxDistance) {
-                        quality.put("view_distance", safeMaxDistance)
-                        sodiumOptionsFile.writeText(json.toString(2))
-                        Logger.info(TAG, "Sub-bug 1A: Capped Sodium view_distance from $sodiumDistance to $safeMaxDistance")
-                    }
-                }
-            }
-        }.onFailure {
-            Logger.warning(TAG, "Failed to enforce safe render distance", it)
-        }
-    }
-
-    private fun applyPowerProfileFpsCap() {
-        runCatching {
-            val profile = com.movtery.zalithlauncher.setting.AllSettings.powerProfile.getValue()
-            val currentMaxFps = get("maxFps")?.toIntOrNull()
-            if (currentMaxFps == null || currentMaxFps > profile.maxFps) {
-                set("maxFps", profile.maxFps.toString())
-                save()
-            }
-        }.onFailure {
-            Logger.warning(TAG, "Failed to apply power profile FPS cap", it)
-        }
-    }
-
-    private fun File.createWithDefaults(context: Context) {
-        runCatching {
-            context.copyAssetFile(
-                "game/options.txt",
-                parentFile?.absolutePath ?: return,
-                false
-            )
-        }.onFailure {
-            Logger.warning(TAG, "Failed to unpack options.txt!", it)
         }
     }
 
     private fun loadInternal() {
         val optionsFile = getOptionsFile()
         runCatching {
-            val newMap = optionsFile.readLines()
-                .mapNotNull { line ->
-                    line.indexOf(':').takeIf { it > 0 }?.let { idx ->
-                        line.take(idx) to line.substring(idx + 1)
-                    }
-                }.toMap()
-
+            val latest = readOptions(optionsFile)
             parameterMap.clear()
-            parameterMap.putAll(newMap)
+            parameterMap.putAll(latest + pendingChanges)
 
             _refreshKey.update { it.not() }
             EventBus.getDefault().post(MCOptionChangeEvent())
@@ -164,7 +82,17 @@ object MCOptions {
         }
     }
 
-    fun set(key: String, value: String) = parameterMap.put(key, value)
+    private fun readOptions(file: File): Map<String, String> = file.useLines { lines ->
+        lines.mapNotNull { line ->
+            val separator = line.indexOf(':')
+            if (separator > 0) line.take(separator) to line.substring(separator + 1) else null
+        }.toMap()
+    }
+
+    fun set(key: String, value: String) = synchronized(lock) {
+        if (parameterMap[key] != value) pendingChanges[key] = value
+        parameterMap.put(key, value)
+    }
 
     fun set(key: String, value: List<String>) {
         set(key, value.joinToString(prefix = "[", postfix = "]") { "\"$it\"" })
@@ -194,13 +122,20 @@ object MCOptions {
 
     fun save() {
         synchronized(lock) {
-            getOptionsFile().takeIf { it.exists() }?.let { file ->
-                try {
-                    fileObserver?.stopWatching()
-                    writeFileAtomically(file)
-                } finally {
-                    fileObserver?.startWatching()
-                }
+            if (pendingChanges.isEmpty()) return
+            val file = getOptionsFile()
+            val tempFile = File(file.parentFile, "${file.name}.tmp")
+            runCatching {
+                // Minecraft may have saved since the last observer event.
+                val latest = if (file.exists()) readOptions(file) else emptyMap()
+                val merged = latest + pendingChanges
+                tempFile.writeText(merged.entries.joinToString("\n", postfix = "\n") { "${it.key}:${it.value}" })
+                check(tempFile.renameTo(file)) { "Could not replace ${file.name}" }
+                pendingChanges.clear()
+                loadInternal()
+            }.onFailure {
+                Logger.error(TAG, "Failed to save options.txt!", it)
+                tempFile.delete()
             }
         }
     }
@@ -216,22 +151,6 @@ object MCOptions {
         }
     }
 
-    private fun writeFileAtomically(targetFile: File) {
-        val tempFile = File(targetFile.parent, "${targetFile.name}.tmp").apply {
-            deleteOnExit()
-        }
-
-        runCatching {
-            tempFile.writeText(
-                parameterMap.entries.joinToString("\n") { "${it.key}:${it.value}" }
-            )
-            tempFile.renameTo(targetFile)
-        }.onFailure {
-            Logger.error(TAG, "Failed to save options.txt!", it)
-            tempFile.delete()
-        }
-    }
-
     private fun getOptionsFile() = File(version.getGameDir(), "options.txt")
 
     private fun setupFileObserver() {
@@ -243,26 +162,19 @@ object MCOptions {
 
     @Suppress("DEPRECATION")
     private fun createPlatformFileObserver(): FileObserver {
-        val observeTarget = getOptionsFile()
-
+        val file = getOptionsFile()
+        val directory = checkNotNull(file.parentFile)
+        val mask = FileObserver.CLOSE_WRITE or FileObserver.MOVED_TO
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            object : FileObserver(observeTarget, MODIFY) {
+            object : FileObserver(directory, mask) {
                 override fun onEvent(event: Int, path: String?) {
-                    if (event and MODIFY != 0) {
-                        synchronized(lock) {
-                            loadInternal()
-                        }
-                    }
+                    if (path == file.name) synchronized(lock) { loadInternal() }
                 }
             }
         } else {
-            object : FileObserver(observeTarget.absolutePath, MODIFY) {
+            object : FileObserver(directory.absolutePath, mask) {
                 override fun onEvent(event: Int, path: String?) {
-                    if (event and MODIFY != 0) {
-                        synchronized(lock) {
-                            loadInternal()
-                        }
-                    }
+                    if (path == file.name) synchronized(lock) { loadInternal() }
                 }
             }
         }

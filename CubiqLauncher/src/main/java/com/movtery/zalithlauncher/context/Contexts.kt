@@ -119,6 +119,14 @@ fun Context.writeLocalFile(
     outputUri: Uri,
     mimeType: String
 ) {
+    // Support direct document URIs from ACTION_CREATE_DOCUMENT as well as tree URIs from ACTION_OPEN_DOCUMENT_TREE.
+    if (!DocumentsContract.isTreeUri(outputUri)) {
+        contentResolver.openOutputStream(outputUri, "wt")?.use { out ->
+            FileUtils.copyFile(inputFile, out)
+            return
+        } ?: throw IOException("Failed to open output stream for: $outputUri")
+    }
+
     val baseDocId = DocumentsContract.getTreeDocumentId(outputUri)
     val fileUri =
         DocumentsContract.buildDocumentUriUsingTree(outputUri, "$baseDocId/${inputFile.name}")

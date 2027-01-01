@@ -171,7 +171,7 @@ private class TouchControllerInputConnection(
                                     RectF(
                                         inputAreaRect.left.toFloat(),
                                         inputAreaRect.top.toFloat(),
-                                        inputAreaRect.bottom.toFloat(),
+                                        inputAreaRect.right.toFloat(),
                                         inputAreaRect.bottom.toFloat(),
                                     )
                                 )
@@ -600,13 +600,52 @@ private class TouchControllerInputModifierNode(
     var screenSize: IntSize,
     var onCursorRectUpdated: (IntRect?) -> Unit,
     var onInputAreaRectUpdated: (IntRect?) -> Unit,
-) : Modifier.Node(), PlatformTextInputModifierNode {
+) : Modifier.Node(), PlatformTextInputModifierNode, androidx.compose.ui.node.PointerInputModifierNode {
     private val cursorRect = MutableStateFlow<IntRect?>(null)
     private val inputAreaRect = MutableStateFlow<IntRect?>(null)
-    private val inputStateChannel = Channel<TextInputState?>()
+    private val inputStateChannel = Channel<TextInputState?>(Channel.BUFFERED, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+    private val taps = org.libsdl.app.FieldTapGate()
+    private var pending: TextInputState? = null
+    private var editing = false
+
+    override fun onPointerEvent(
+        pointerEvent: androidx.compose.ui.input.pointer.PointerEvent,
+        pass: PointerEventPass,
+        bounds: IntSize,
+    ) {
+        if (pass != PointerEventPass.Initial) return
+        pointerEvent.changes.fastForEach { change ->
+            if (!change.isConsumed && change.changedToDownIgnoreConsumed()) {
+                taps.record(change.position.x, change.position.y, change.uptimeMillis)
+                tryStartEditing()
+            }
+        }
+    }
+
+    override fun onCancelPointerInput() = taps.clear()
+
+    @Synchronized
+    private fun tryStartEditing() {
+        val state = pending ?: return
+        val area = inputAreaRect.value ?: return
+        if (!editing && taps.consume(area.left, area.top, area.width, area.height,
+                android.os.SystemClock.uptimeMillis())) {
+            editing = true
+            inputStateChannel.trySend(state)
+        }
+    }
+
     private val inputHandler = object : LauncherProxyClient.InputHandler {
-        override fun updateState(textInputState: TextInputState?) {
-            inputStateChannel.trySend(textInputState)
+        override fun updateState(textInputState: TextInputState?) = synchronized(this@TouchControllerInputModifierNode) {
+            pending = textInputState
+            if (editing) inputStateChannel.trySend(textInputState)
+            if (textInputState == null) {
+                editing = false
+                taps.clear()
+                inputAreaRect.value = null
+            } else {
+                tryStartEditing()
+            }
         }
 
         private fun FloatRect.toIntRect() = IntRect(
@@ -626,7 +665,22 @@ private class TouchControllerInputModifierNode(
             val rect = inputAreaRect?.toIntRect()
             this@TouchControllerInputModifierNode.inputAreaRect.value = rect
             onInputAreaRectUpdated(rect)
+            tryStartEditing()
         }
+    }
+
+    override fun onDetach() {
+        proxyClient.value?.let { client ->
+            if (client.inputHandler === inputHandler) client.inputHandler = null
+        }
+        synchronized(this) {
+            pending = null
+            editing = false
+            taps.clear()
+            inputAreaRect.value = null
+            while (inputStateChannel.tryReceive().isSuccess) { /* discard detached session */ }
+        }
+        super.onDetach()
     }
 
     override fun onAttach() {
@@ -676,8 +730,9 @@ private class TouchControllerInputModifierNode(
                                     )
                                     initialSelStart = notNullState.selection.start
                                     initialSelEnd = notNullState.selection.end
-                                    inputType =
-                                        InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_NORMAL
+                                    inputType = InputType.TYPE_CLASS_TEXT or
+                                        InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+                                        InputType.TYPE_TEXT_VARIATION_NORMAL
                                 }
                                 connection
                             }

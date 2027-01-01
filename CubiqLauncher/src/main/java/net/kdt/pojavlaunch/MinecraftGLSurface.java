@@ -141,6 +141,9 @@ public class MinecraftGLSurface extends View implements GrabListener {
 
         if (useSurfaceView) {
             SurfaceView surfaceView = new SurfaceView(getContext());
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                surfaceView.setSurfaceLifecycle(SurfaceView.SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT);
+            }
             surfaceView.getHolder().setFormat(PixelFormat.RGBX_8888);
             if (surfaceCallback != null) {
                 surfaceView.getHolder().addCallback(surfaceCallback);

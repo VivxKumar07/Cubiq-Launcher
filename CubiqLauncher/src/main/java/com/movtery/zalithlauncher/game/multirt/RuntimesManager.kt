@@ -29,6 +29,7 @@ import com.movtery.zalithlauncher.utils.device.Architecture
 import com.movtery.zalithlauncher.utils.file.child
 import com.movtery.zalithlauncher.utils.file.ensureDirectory
 import com.movtery.zalithlauncher.utils.file.ensureParentDirectory
+import com.movtery.zalithlauncher.utils.file.resolveInside
 import com.movtery.zalithlauncher.utils.logging.Logger
 import com.movtery.zalithlauncher.utils.math.findNearestPositive
 import com.movtery.zalithlauncher.utils.string.compareVersion
@@ -685,13 +686,20 @@ object RuntimesManager {
             ZipInputStream(bis).use { zipIn ->
                 generateSequence { zipIn.nextEntry }.forEach { entry ->
                     ensureActive()
-                    val cleanEntryName = entry.name.replace('\\', '/').trimStart('/', '.')
-                    if (cleanEntryName.isEmpty() || cleanEntryName.contains("..")) return@forEach
+                    val cleanEntryName = entry.name.replace('\\', '/').removePrefix("./").trimStart('/')
+                    if (cleanEntryName.isEmpty()) return@forEach
+                    val destPath = try {
+                        dest.resolveInside(cleanEntryName)
+                    } catch (e: SecurityException) {
+                        Logger.warning(TAG, "Skipping unsafe zip entry: ${entry.name} (${e.message})")
+                        return@forEach
+                    }
+                    if (destPath == dest.canonicalFile && !entry.isDirectory) return@forEach
                     updateProgress(R.string.generic_unpacking, arrayOf(cleanEntryName))
-                    val destPath = File(dest, cleanEntryName).ensureParentDirectory()
                     if (entry.isDirectory) {
                         destPath.ensureDirectory()
                     } else {
+                        destPath.ensureParentDirectory()
                         FileOutputStream(destPath).use { os ->
                             IOUtils.copyLarge(zipIn, os, buffer)
                         }
@@ -708,22 +716,42 @@ object RuntimesManager {
             TarArchiveInputStream(tarStream).use { tarIn ->
                 generateSequence { tarIn.nextEntry }.forEach { tarEntry ->
                     ensureActive()
-                    val cleanEntryName = tarEntry.name.replace('\\', '/').trimStart('/', '.')
-                    if (cleanEntryName.isEmpty() || cleanEntryName.contains("..")) return@forEach
+                    val cleanEntryName = tarEntry.name.replace('\\', '/').removePrefix("./").trimStart('/')
+                    if (cleanEntryName.isEmpty()) return@forEach
+                    val destPath = try {
+                        dest.resolveInside(cleanEntryName)
+                    } catch (e: SecurityException) {
+                        Logger.warning(TAG, "Skipping unsafe tar entry: ${tarEntry.name} (${e.message})")
+                        return@forEach
+                    }
+                    if (destPath == dest.canonicalFile && !tarEntry.isDirectory) return@forEach
                     updateProgress(R.string.generic_unpacking, arrayOf(cleanEntryName))
-
-                    val destPath = File(dest, cleanEntryName).ensureParentDirectory()
 
                     when {
                         tarEntry.isSymbolicLink -> try {
+                            // Verify symlink targets stay within the runtime root directory
+                            val linkName = tarEntry.linkName
+                            val parentDir = destPath.parentFile ?: dest
+                            val resolvedTarget = if (linkName.startsWith("/")) {
+                                dest.resolveInside(linkName.trimStart('/'))
+                            } else {
+                                parentDir.toPath().resolve(linkName).normalize().toFile()
+                            }
+                            val rootCanonical = dest.canonicalFile.toPath().normalize()
+                            if (!resolvedTarget.toPath().normalize().startsWith(rootCanonical)) {
+                                Logger.warning(TAG, "Skipping escaping symbolic link: ${tarEntry.name} -> $linkName")
+                                return@forEach
+                            }
+                            destPath.ensureParentDirectory()
                             if (destPath.exists()) destPath.delete()
-                            Os.symlink(tarEntry.linkName, destPath.absolutePath)
+                            Os.symlink(linkName, destPath.absolutePath)
                         } catch (e: Throwable) {
                             Logger.warning(TAG, "Failed to create symbolic link: ${destPath.absolutePath} -> ${tarEntry.linkName} (${e.message})")
                         }
 
                         tarEntry.isDirectory -> destPath.ensureDirectory()
                         else -> {
+                            destPath.ensureParentDirectory()
                             FileOutputStream(destPath).use { os ->
                                 IOUtils.copyLarge(tarIn, os, buffer)
                             }

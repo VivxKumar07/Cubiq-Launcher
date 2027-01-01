@@ -186,15 +186,15 @@ fun CustomizationSettingsColumn(
         // 0. Master Seasonal Theme & Effects Switch
         CubiqSettingsCard {
             CubiqSectionHeader(
-                title = "SANTA CLAUS SEASONAL THEME & EFFECTS",
-                subtitle = "Turn holiday garland lights, falling snow & crimson buttons ON or OFF to restore classic look."
+                title = "NEW YEAR 2027 SEASONAL THEME & EFFECTS",
+                subtitle = "Turn 2027 pixel balloons, fireworks, confetti & champagne-gold buttons ON or OFF anytime."
             )
             CubiqSwitchRow(
-                title = "Seasonal Effects & Santa Claus Theme",
+                title = "New Year 2027 Theme & Effects",
                 summary = if (customState.isSeasonalEnabled) {
-                    "ON: Santa crimson/gold buttons, snowfall & holiday garland lights active"
+                    "ON: Obsidian-gold UI, 2027 balloons, golden lights, fireworks & New Year chimes active"
                 } else {
-                    "OFF: Restored normal classic Cubiq emerald theme without seasonal overlays"
+                    "OFF: Restored classic Cubiq emerald theme without seasonal overlays"
                 },
                 checked = customState.isSeasonalEnabled,
                 accent = accent,
@@ -206,15 +206,24 @@ fun CustomizationSettingsColumn(
         CubiqSettingsCard {
             CubiqSectionHeader(
                 title = "ONE-TAP LAUNCHER LAYOUTS & PRESETS",
-                subtitle = "Switch effortlessly between Cubiq PC Classic, Cubiq Reimagined, Cubiq Obsidian Glass, or Santa Holiday."
+                subtitle = "Switch effortlessly between New Year 2027 Gold, Cubiq PC Classic, Reimagined, Obsidian Glass, or Santa Holiday."
             )
             val presetItems = buildList {
+                add(
+                    CubiqTileData(
+                        title = "New Year 2027 Gold",
+                        subtitle = "Obsidian gold, 2027 balloons & fireworks",
+                        selected = customState.themePackId == "new_year_2027" && customState.festiveScene == FestiveScene.NEW_YEAR,
+                        tileAccent = Color(0xFFFFCA28),
+                        onClick = { CubiqCustomizationManager.applyNewYearPreset() }
+                    )
+                )
                 LauncherUiStylePreset.entries.forEach { preset ->
                     add(
                         CubiqTileData(
                             title = preset.label,
                             subtitle = preset.subtitle,
-                            selected = customState.uiStylePreset == preset,
+                            selected = customState.uiStylePreset == preset && customState.themePackId != "new_year_2027" && customState.themePackId != "christmas_eve",
                             tileAccent = accent,
                             onClick = { CubiqCustomizationManager.applyStylePreset(preset) }
                         )
@@ -222,7 +231,7 @@ fun CustomizationSettingsColumn(
                 }
                 add(
                     CubiqTileData(
-                        title = "Santa Claus Holiday",
+                        title = "Santa Claus Holiday (Retro)",
                         subtitle = "Santa crimson, garland & snow",
                         selected = customState.themePackId == "christmas_eve" && customState.festiveScene == FestiveScene.WINTER,
                         tileAccent = Color(0xFFE53935),
@@ -621,11 +630,11 @@ fun CustomizationSettingsColumn(
             }
         }
 
-        // 5. Stage Wallpapers & Christmas Festive Layer
+        // 5. Stage Wallpapers & New Year 2027 Festive Layer
         CubiqSettingsCard {
             CubiqSectionHeader(
-                title = "STAGE BACKDROP & FESTIVE CHRISTMAS UI",
-                subtitle = "Live MP4 worlds, stills, custom gallery wallpapers, holiday garland lights, and falling snow."
+                title = "STAGE BACKDROP & NEW YEAR 2027 UI",
+                subtitle = "Live MP4 worlds, stills, custom gallery wallpapers, fireworks, midnight lights & pixel confetti."
             )
             CubiqUniformTileGrid(
                 items = StageBackdrop.entries.map { backdrop ->
@@ -703,8 +712,8 @@ fun CustomizationSettingsColumn(
             )
 
             CubiqSwitchRow(
-                title = "Snowfall Particles",
-                summary = "Pixel snowflakes drifting over the launcher stage",
+                title = "Confetti & Snowfall Particles",
+                summary = "Pixel confetti (New Year 2027) or snowfall drifting over the launcher stage",
                 checked = customState.festiveSnowEnabled,
                 accent = accent,
                 onCheckedChange = { on -> CubiqCustomizationManager.update { it.copy(festiveSnowEnabled = on) } }
@@ -718,7 +727,7 @@ fun CustomizationSettingsColumn(
                 CubiqSectionHeader(
                     title = "LOBBY MUSIC, CLICK SOUNDS & HAPTICS",
                     subtitle = engine?.nowPlayingTitle?.takeIf { it.isNotBlank() }?.let { "Now playing: $it" }
-                        ?: "Minecraft OST, Christmas Chiptune, Evening Chill, Arcade Chiptunes & sound packs."
+                        ?: "New Year 2027 Chimes, Minecraft OST, Evening Chill & sound packs."
                 )
                 CubiqSwitchRow(
                     title = "Enable Launcher Music",

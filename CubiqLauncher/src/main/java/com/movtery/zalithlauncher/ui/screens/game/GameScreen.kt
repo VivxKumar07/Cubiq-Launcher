@@ -1208,7 +1208,7 @@ fun GameScreen(
             viewModel.viewModelScope.launch {
                 // Bug 19: Allow Minecraft & Sodium 1200ms to flush configs & save data to disk
                 kotlinx.coroutines.delay(1200)
-                ZLNativeInvoker.jvmExit(0, false)
+                ZLNativeInvoker.closeFromMenu()
             }
         },
 
@@ -1357,8 +1357,7 @@ fun GameScreen(
             }
 
             val hideTouchForExternalInput = AllSettings.autoHideTouchOnExternalInput.state &&
-                    (com.movtery.zalithlauncher.utils.device.PhysicalMouseChecker.hasAnyExternalInput ||
-                            viewModel.controlLayerHideState == HideLayerWhen.WhenGamepad ||
+                    (viewModel.controlLayerHideState == HideLayerWhen.WhenGamepad ||
                             viewModel.controlLayerHideState == HideLayerWhen.WhenMouse)
 
             //控制布局层 (Cubiq Native Controls)
@@ -1374,7 +1373,8 @@ fun GameScreen(
                 onReleasePointer = { viewModel.occupiedPointers.remove(it) },
                 isCursorGrabbing = isGrabbing,
                 hideLayerWhen = viewModel.controlLayerHideState,
-                isDark = isLauncherInDarkTheme()
+                isDark = isLauncherInDarkTheme(),
+                onTouchInput = { viewModel.switchControlLayer(HideLayerWhen.None) }
             ) {
                 mouseControlContent()
             }
@@ -1699,7 +1699,7 @@ fun GameScreen(
                                 CallbackBridge.sendKeyPress(LwjglGlfwKeycode.GLFW_KEY_ESCAPE.toInt(), 0, false)
                                 CallbackBridge.nativeSetWindowAttrib(0x00020001, 1)
                             }
-                            kotlin.system.exitProcess(0)
+                            ZLNativeInvoker.closeFromMenu()
                         },
                         modifier = Modifier.height(34.dp),
                         fontSize = 11.sp

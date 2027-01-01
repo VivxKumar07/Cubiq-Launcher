@@ -82,29 +82,33 @@ fun UnpackScreen(
         val customColors = remember(customState.themePackId, customState.accentId, customState.customAccentHex) {
             customState.resolveColors()
         }
-        val isSanta = customState.isSantaThemeActive || customState.isSeasonalEnabled
+        val isNewYear = customState.isNewYearThemeActive
+        val isSanta = !isNewYear && customState.isSantaThemeActive
+        val isFestive = isNewYear || isSanta || customState.isSeasonalEnabled
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    if (isSanta) {
-                        Brush.verticalGradient(
+                    when {
+                        isNewYear -> Brush.verticalGradient(
+                            colors = listOf(Color(0xFF221908), Color(0xFF140F05), Color(0xFF0A0703))
+                        )
+                        isSanta -> Brush.verticalGradient(
                             colors = listOf(Color(0xFF1E0B0F), Color(0xFF13080B), Color(0xFF0E0608))
                         )
-                    } else {
-                        Brush.verticalGradient(
+                        else -> Brush.verticalGradient(
                             colors = listOf(customColors.bg, customColors.inset)
                         )
                     }
                 )
         ) {
-            if (isSanta) {
+            if (isFestive) {
                 FestiveLayer(
-                    scene = if (customState.festiveScene != FestiveScene.OFF) customState.festiveScene else FestiveScene.WINTER,
+                    scene = if (customState.festiveScene != FestiveScene.OFF) customState.festiveScene else FestiveScene.NEW_YEAR,
                     snow = true,
                     motionOn = true,
-                    santaPalette = true,
+                    santaPalette = isSanta,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -117,7 +121,23 @@ fun UnpackScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (isSanta) {
+                if (isNewYear) {
+                    item {
+                        com.movtery.zalithlauncher.ui.components.HappyNewYear2027Badge(
+                            accentColor = customColors.accent
+                        )
+                    }
+                    item {
+                        com.movtery.zalithlauncher.ui.components.Minecraft2027Balloons(
+                            digitPixelSize = 4.5.dp,
+                            stringLength = 14.dp,
+                            showStrings = true,
+                            showCaption = false,
+                            motionOn = true,
+                            interactive = true,
+                        )
+                    }
+                } else if (isSanta) {
                     item {
                         MerryChristmasHeaderBadge(accentColor = customColors.accent)
                     }
@@ -171,8 +191,12 @@ fun UnpackScreen(
                 item {
                     MinecraftBlockCard(
                         modifier = Modifier.fillMaxWidth(),
-                        backgroundColor = if (isSanta) Color(0xCC211116) else Color(0xFF1C1C1E),
-                        borderColor = if (isSanta) customColors.accent.copy(alpha = 0.45f) else Color(0xFF383838)
+                        backgroundColor = when {
+                            isNewYear -> Color(0xCC1C1509)
+                            isSanta -> Color(0xCC211116)
+                            else -> Color(0xFF1C1C1E)
+                        },
+                        borderColor = if (isNewYear || isSanta) customColors.accent.copy(alpha = 0.55f) else Color(0xFF383838)
                     ) {
                         Text(
                             modifier = Modifier.padding(10.dp),

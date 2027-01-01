@@ -47,24 +47,25 @@ enum class StageBackdrop(
 
 enum class FestiveScene(val id: String, val label: String) {
     OFF("off", "Off"),
-    WINTER("winter", "Christmas Garland & Snow"),
-    NEW_YEAR("new_year", "New Year Fireworks & Snow");
+    NEW_YEAR("new_year", "New Year 2027 Fireworks & Confetti"),
+    WINTER("winter", "Christmas Garland & Snow");
 
     companion object {
-        fun fromId(id: String): FestiveScene = entries.find { it.id == id } ?: WINTER
+        fun fromId(id: String): FestiveScene = entries.find { it.id == id } ?: NEW_YEAR
     }
 }
 
 enum class MusicStation(val id: String, val label: String, val subtitle: String) {
-    FESTIVE("festive", "Christmas Chiptune", "Cozy holiday chiptune medley (from MeliDa)"),
+    NEW_YEAR("new_year", "New Year 2027 Chimes", "Auld Lang Syne note-block & sparkling midnight chimes"),
+    FESTIVE("festive", "Christmas Chiptune", "Cozy holiday chiptune medley (legacy)"),
     MOJANG("mojang", "Minecraft OST", "C418 & Lena Raine Overworld & Menu tracks"),
     AMBIENT("ambient", "Evening Chill", "Warm calm lobby ambience & gentle piano"),
     NETHER_CAVE("nether_cave", "Deep Caves & Nether", "Minecraft Nether, Ocean & Deep Dark OST"),
     CREATIVE_MENU("creative_menu", "Creative & Updates", "Minecraft Creative Mode & Wild/Trails OST"),
-    SHUFFLE_ALL("shuffle_all", "All Minecraft Mix", "Rotates across all real Minecraft OST & festive");
+    SHUFFLE_ALL("shuffle_all", "All Minecraft Mix", "Rotates across Minecraft OST & New Year 2027");
 
     companion object {
-        fun fromId(id: String): MusicStation = entries.find { it.id == id } ?: FESTIVE
+        fun fromId(id: String): MusicStation = entries.find { it.id == id } ?: NEW_YEAR
     }
 }
 
@@ -153,6 +154,8 @@ data class CubiqThemePack(
 data class CubiqAccent(val id: String, val label: String, val color: Color)
 
 val CubiqAccents: List<CubiqAccent> = listOf(
+    CubiqAccent("new_year_gold", "Champagne Gold", Color(0xFFFFCA28)),
+    CubiqAccent("new_year_cyan", "Midnight Cyan", Color(0xFF29D3F5)),
     CubiqAccent("emerald", "Creeper Green", Color(0xFF5EC64D)),
     CubiqAccent("christmas_red", "Holly Crimson", Color(0xFFE53935)),
     CubiqAccent("christmas_gold", "Starlight Gold", Color(0xFFF5C93B)),
@@ -172,6 +175,36 @@ val CubiqAccents: List<CubiqAccent> = listOf(
 )
 
 val CubiqThemePacks: List<CubiqThemePack> = listOf(
+    CubiqThemePack(
+        id = "new_year_2027",
+        name = "New Year 2027 Gold",
+        subtitle = "Obsidian champagne gold + warm lantern glow, 2027 balloons & fireworks",
+        defaultAccentId = "new_year_gold",
+        baseColors = CubiqColors(
+            bg = Color(0xFF120E06),
+            surface = Color(0xFF1C1509),
+            surface2 = Color(0xFF271E0D),
+            raised = Color(0xFF342812),
+            inset = Color(0xFF0A0803),
+            fg = Color(0xFFFFFBF0),
+            fgMuted = Color(0xD8FFFBF0),
+            fgSubtle = Color(0xB3F5E6C4),
+            fgFaint = Color(0x8CD9C498),
+            accent = Color(0xFFFFCA28),
+            accentSoft = Color(0x36FFCA28),
+            onAccent = Color(0xFF1C1200),
+            accentText = Color(0xFFFFE066),
+            border = Color(0x38FFD54F),
+            borderStrong = Color(0x78FFD54F),
+            danger = Color(0xFFFF6B5E),
+            warning = Color(0xFFFFD54F),
+            info = Color(0xFF8BE8FF),
+            dark = true,
+            pedestalTop = Color(0xFFC89B2E),
+            pedestalSide = Color(0xFF594112),
+            pedestalAccent = Color(0xFFFFE066),
+        ),
+    ),
     CubiqThemePack(
         id = "christmas_eve",
         name = "Santa Claus Holiday",
@@ -417,17 +450,17 @@ val CubiqThemePacks: List<CubiqThemePack> = listOf(
 @Immutable
 data class CubiqCustomizationState(
     val uiStylePreset: LauncherUiStylePreset = LauncherUiStylePreset.CUBIQ_REIMAGINED,
-    val themePackId: String = "christmas_eve",
-    val accentId: String = "christmas_red",
+    val themePackId: String = "new_year_2027",
+    val accentId: String = "new_year_gold",
     val customAccentHex: String = "",
     val backdrop: StageBackdrop = StageBackdrop.FIREPLACE_VIDEO,
     val customWallpaperUri: String = "",
     val wallpaperMotionOn: Boolean = true,
     val wallpaperDimPct: Int = 35,
-    val festiveScene: FestiveScene = FestiveScene.WINTER,
+    val festiveScene: FestiveScene = FestiveScene.NEW_YEAR,
     val festiveSnowEnabled: Boolean = true,
     val musicEnabled: Boolean = true,
-    val musicStation: MusicStation = MusicStation.FESTIVE,
+    val musicStation: MusicStation = MusicStation.NEW_YEAR,
     val musicVolumePct: Int = 45,
     val soundMode: UiSoundMode = UiSoundMode.ALL,
     val clickSoundPack: ClickSoundPack = ClickSoundPack.MINECRAFT,
@@ -450,10 +483,13 @@ data class CubiqCustomizationState(
     val homeSectionOrder: List<String> = listOf("hero", "rust", "news", "changelog"),
 ) {
     val isSeasonalEnabled: Boolean
-        get() = festiveScene != FestiveScene.OFF || festiveSnowEnabled || themePackId == "christmas_eve"
+        get() = festiveScene != FestiveScene.OFF || festiveSnowEnabled || themePackId == "new_year_2027" || themePackId == "christmas_eve"
+
+    val isNewYearThemeActive: Boolean
+        get() = themePackId == "new_year_2027" || festiveScene == FestiveScene.NEW_YEAR
 
     val isSantaThemeActive: Boolean
-        get() = themePackId == "christmas_eve" || (festiveScene != FestiveScene.OFF && accentId == "christmas_red")
+        get() = themePackId == "christmas_eve" || (festiveScene == FestiveScene.WINTER && accentId == "christmas_red")
     fun resolveColors(): CubiqColors {
         val pack = CubiqThemePacks.firstOrNull { it.id == themePackId } ?: CubiqThemePacks.first()
         val parsedCustom = customAccentHex.trim().takeIf { it.isNotEmpty() }?.let { hex ->
@@ -519,19 +555,32 @@ object CubiqCustomizationManager {
         prefs = p
         val orderRaw = p.getString("home_order", "hero,rust,news,changelog").orEmpty()
         val parsedOrder = orderRaw.split(",").filter { it.isNotBlank() }.ifEmpty { listOf("hero", "rust", "news", "changelog") }
+        val migrationVer = p.getInt("seasonal_migration_ver", 0)
+        val rawThemePack = p.getString("theme_pack", "new_year_2027") ?: "new_year_2027"
+        val rawAccentId = p.getString("accent_id", "new_year_gold") ?: "new_year_gold"
+        val rawScene = FestiveScene.fromId(p.getString("festive_scene", FestiveScene.NEW_YEAR.id) ?: FestiveScene.NEW_YEAR.id)
+        val rawStation = MusicStation.fromId(p.getString("music_station", MusicStation.NEW_YEAR.id) ?: MusicStation.NEW_YEAR.id)
+
+        // Automatically upgrade users coming from the old Christmas season default to New Year 2027
+        val shouldMigrateTo2027 = migrationVer < 2027
+        val finalThemePack = if (shouldMigrateTo2027 && rawThemePack == "christmas_eve") "new_year_2027" else rawThemePack
+        val finalAccentId = if (shouldMigrateTo2027 && (rawAccentId == "christmas_red" || rawAccentId == "christmas_gold")) "new_year_gold" else rawAccentId
+        val finalScene = if (shouldMigrateTo2027 && rawScene == FestiveScene.WINTER) FestiveScene.NEW_YEAR else rawScene
+        val finalStation = if (shouldMigrateTo2027 && rawStation == MusicStation.FESTIVE) MusicStation.NEW_YEAR else rawStation
+
         state = CubiqCustomizationState(
             uiStylePreset = LauncherUiStylePreset.fromId(p.getString("ui_preset", LauncherUiStylePreset.CUBIQ_REIMAGINED.id) ?: LauncherUiStylePreset.CUBIQ_REIMAGINED.id),
-            themePackId = p.getString("theme_pack", "christmas_eve") ?: "christmas_eve",
-            accentId = p.getString("accent_id", "christmas_red") ?: "christmas_red",
+            themePackId = finalThemePack,
+            accentId = finalAccentId,
             customAccentHex = p.getString("custom_accent_hex", "") ?: "",
             backdrop = StageBackdrop.fromId(p.getString("backdrop", StageBackdrop.FIREPLACE_VIDEO.id) ?: StageBackdrop.FIREPLACE_VIDEO.id),
             customWallpaperUri = p.getString("custom_wallpaper_uri", "") ?: "",
             wallpaperMotionOn = p.getBoolean("wallpaper_motion", true),
             wallpaperDimPct = p.getInt("wallpaper_dim", 35),
-            festiveScene = FestiveScene.fromId(p.getString("festive_scene", FestiveScene.WINTER.id) ?: FestiveScene.WINTER.id),
+            festiveScene = finalScene,
             festiveSnowEnabled = p.getBoolean("festive_snow", true),
             musicEnabled = p.getBoolean("music_enabled", true),
-            musicStation = MusicStation.fromId(p.getString("music_station", MusicStation.FESTIVE.id) ?: MusicStation.FESTIVE.id),
+            musicStation = finalStation,
             musicVolumePct = p.getInt("music_volume", 45),
             soundMode = UiSoundMode.fromId(p.getString("sound_mode", UiSoundMode.ALL.id) ?: UiSoundMode.ALL.id),
             clickSoundPack = ClickSoundPack.fromId(p.getString("click_pack", ClickSoundPack.MINECRAFT.id) ?: ClickSoundPack.MINECRAFT.id),
@@ -553,6 +602,15 @@ object CubiqCustomizationManager {
             onboardingCompleted = p.getBoolean("onboarding_completed", false),
             homeSectionOrder = parsedOrder,
         )
+        if (shouldMigrateTo2027) {
+            p.edit()
+                .putInt("seasonal_migration_ver", 2027)
+                .putString("theme_pack", finalThemePack)
+                .putString("accent_id", finalAccentId)
+                .putString("festive_scene", finalScene.id)
+                .putString("music_station", finalStation.id)
+                .apply()
+        }
     }
 
     fun update(transform: (CubiqCustomizationState) -> CubiqCustomizationState) {
@@ -572,7 +630,7 @@ object CubiqCustomizationManager {
                     festiveScene = FestiveScene.OFF,
                     festiveSnowEnabled = false,
                     backdrop = if (cur.backdrop == StageBackdrop.FIREPLACE_VIDEO) StageBackdrop.NONE else cur.backdrop,
-                    musicStation = if (cur.musicStation == MusicStation.FESTIVE) MusicStation.MOJANG else cur.musicStation,
+                    musicStation = if (cur.musicStation == MusicStation.NEW_YEAR || cur.musicStation == MusicStation.FESTIVE) MusicStation.MOJANG else cur.musicStation,
                     sidebarCollapsed = false,
                     sidebarSide = SidebarSide.LEFT,
                     cardCornerDp = 4,
@@ -583,12 +641,12 @@ object CubiqCustomizationManager {
                 )
                 LauncherUiStylePreset.CUBIQ_REIMAGINED -> cur.copy(
                     uiStylePreset = preset,
-                    themePackId = "christmas_eve",
-                    accentId = "christmas_red",
+                    themePackId = "new_year_2027",
+                    accentId = "new_year_gold",
                     customAccentHex = "",
-                    festiveScene = FestiveScene.WINTER,
+                    festiveScene = FestiveScene.NEW_YEAR,
                     festiveSnowEnabled = true,
-                    musicStation = MusicStation.FESTIVE,
+                    musicStation = MusicStation.NEW_YEAR,
                     sidebarCollapsed = true,
                     sidebarSide = SidebarSide.LEFT,
                     cardCornerDp = 10,
@@ -618,6 +676,21 @@ object CubiqCustomizationManager {
         }
     }
 
+    fun applyNewYearPreset() {
+        update { cur ->
+            cur.copy(
+                themePackId = "new_year_2027",
+                accentId = "new_year_gold",
+                customAccentHex = "",
+                backdrop = StageBackdrop.FIREPLACE_VIDEO,
+                festiveScene = FestiveScene.NEW_YEAR,
+                festiveSnowEnabled = true,
+                musicEnabled = true,
+                musicStation = MusicStation.NEW_YEAR,
+            )
+        }
+    }
+
     fun applyChristmasPreset() {
         update { cur ->
             cur.copy(
@@ -635,17 +708,17 @@ object CubiqCustomizationManager {
 
     fun setSeasonalEnabled(enabled: Boolean) {
         if (enabled) {
-            applyChristmasPreset()
+            applyNewYearPreset()
         } else {
             update { cur ->
                 cur.copy(
-                    themePackId = if (cur.themePackId == "christmas_eve") "cubiq_classic" else cur.themePackId,
-                    accentId = if (cur.accentId == "christmas_red" || cur.accentId == "christmas_gold") "emerald" else cur.accentId,
+                    themePackId = if (cur.themePackId == "new_year_2027" || cur.themePackId == "christmas_eve") "cubiq_classic" else cur.themePackId,
+                    accentId = if (cur.accentId in setOf("new_year_gold", "new_year_cyan", "christmas_red", "christmas_gold")) "emerald" else cur.accentId,
                     customAccentHex = "",
                     backdrop = if (cur.backdrop == StageBackdrop.FIREPLACE_VIDEO) StageBackdrop.NONE else cur.backdrop,
                     festiveScene = FestiveScene.OFF,
                     festiveSnowEnabled = false,
-                    musicStation = if (cur.musicStation == MusicStation.FESTIVE) MusicStation.MOJANG else cur.musicStation,
+                    musicStation = if (cur.musicStation == MusicStation.NEW_YEAR || cur.musicStation == MusicStation.FESTIVE) MusicStation.MOJANG else cur.musicStation,
                 )
             }
         }
@@ -676,6 +749,7 @@ object CubiqCustomizationManager {
 
     private fun persist(s: CubiqCustomizationState) {
         prefs?.edit()?.apply {
+            putInt("seasonal_migration_ver", 2027)
             putString("ui_preset", s.uiStylePreset.id)
             putString("theme_pack", s.themePackId)
             putString("accent_id", s.accentId)

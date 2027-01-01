@@ -111,7 +111,7 @@ class ResumeContext private constructor(
         countUncompressed += count
     }
 
-    fun ifRange(): String = strongETag ?: lastModified!!
+    fun ifRange(): String? = strongETag ?: lastModified?.takeIf { it.isNotBlank() }
 
     /** 206 响应是否与既有分段匹配：校验长度、验证器与 Content-Range 的逐字段一致性 */
     fun canResume(code: Int, response: ResponseInfo): Boolean {
@@ -122,10 +122,13 @@ class ResumeContext private constructor(
         if (contentLength != bodyLength + countUncompressed) return false
 
         if (strongETag != null) {
-            if (strongETag != response.header("etag")) return false
-        } else {
-            if (url != response.url) return false
-            if (lastModified != response.header("last-modified").orEmpty()) return false
+            val responseETag = response.header("etag")
+            if (!responseETag.isNullOrBlank() && strongETag != responseETag) return false
+        } else if (!lastModified.isNullOrBlank()) {
+            val responseLastModified = response.header("last-modified").orEmpty()
+            if (responseLastModified.isNotBlank() && lastModified != responseLastModified) return false
+        } else if (url != response.url) {
+            return false
         }
 
         val match = CONTENT_RANGE_PATTERN.find(response.header("content-range").orEmpty())
@@ -157,7 +160,7 @@ class ResumeContext private constructor(
             val eTag = response.header("etag")
             val strongETag = eTag?.takeIf { it.isNotBlank() && !it.startsWith("W/", ignoreCase = true) }
             val lastModified = response.header("last-modified").orEmpty()
-            if (strongETag == null && lastModified.isBlank()) return null
+            if (strongETag == null && lastModified.isBlank() && contentLength <= 0L) return null
 
             return ResumeContext(response.url, contentLength, strongETag, lastModified)
         }
@@ -192,6 +195,17 @@ object Fetcher {
     private const val MAX_REDIRECTS = 20
     private const val RETRY_BACKOFF_MILLIS = 500L
     private const val BUFFER_SIZE = 128 * 1024
+    /** Initial grace period before evaluating mirror throughput. */
+    private const val SLOW_SOURCE_GRACE_MILLIS = 4_000L
+    /** Sustained low-speed threshold (bytes/sec) before switching to another candidate mirror. */
+    private const val SLOW_SOURCE_MIN_BPS = 16L * 1024L
+    /** Duration a candidate mirror must remain below [SLOW_SOURCE_MIN_BPS] before failover. */
+    private const val SLOW_SOURCE_STALL_MILLIS = 8_000L
+    /** Extra reconnect attempts allowed when downloading from the final candidate source. */
+    private const val LAST_SOURCE_EXTRA_RETRIES = 2
+
+    /** Exception signaling that a candidate mirror is too slow and another mirror should be tried. */
+    private class SlowSourceException(message: String) : IOException(message)
 
     /**
      * 按候选源顺序下载文件；全部候选耗尽后抛 [AllSourcesFailedException]，
@@ -210,7 +224,10 @@ object Fetcher {
         require(retry > 0) { "Retry count must be greater than 0" }
 
         val failures = mutableListOf<DownloadException>()
-        for (candidate in urls) {
+        for ((index, candidate) in urls.withIndex()) {
+            val isLastCandidate = index == urls.lastIndex
+            val abortIfSlow = !isLastCandidate
+            val extraReconnects = if (isLastCandidate) LAST_SOURCE_EXTRA_RETRIES else 0
             val url = try {
                 URL(candidate)
             } catch (e: Exception) {
@@ -218,7 +235,7 @@ object Fetcher {
                 continue
             }
             try {
-                downloadCandidate(url, targetFile, sha1, retry, onBytes)
+                downloadCandidate(url, targetFile, sha1, retry, abortIfSlow, extraReconnects, onBytes)
                 return
             } catch (e: CancellationException) {
                 throw e
@@ -256,12 +273,15 @@ object Fetcher {
         targetFile: File,
         sha1: String?,
         retry: Int,
+        abortIfSlow: Boolean,
+        extraReconnects: Int,
         onBytes: (Long) -> Unit
     ) {
         val state = CandidateState()
         val exceptions = mutableListOf<Exception>()
         var retryLimit = retry
         var retryTime = 0
+        var extraUsed = 0
         try {
             while (retryTime < retryLimit) {
                 currentCoroutineContext().ensureActive()
@@ -272,13 +292,16 @@ object Fetcher {
 
                 try {
                     val result = runInterruptible(Dispatchers.IO) {
-                        attempt(url, targetFile, sha1, state, onBytes, attempt + 1, retryLimit, startTime)
+                        attempt(url, targetFile, sha1, state, onBytes, attempt + 1, retryLimit, startTime, abortIfSlow)
                     }
                     if (result == AttemptResult.DONE) return
                     //续传失效或 416：从头重来且不消耗重试次数
                     retryLimit++
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: SlowSourceException) {
+                    Logger.warning(TAG, "[Fetcher] host=${url.host} too slow, switching mirror: ${e.message}")
+                    throw DownloadException(url.toString(), e)
                 } catch (e: HttpResultException) {
                     val elapsed = System.currentTimeMillis() - startTime
                     val received = state.resume?.countUncompressed ?: 0L
@@ -295,6 +318,12 @@ object Fetcher {
                     val sanitizedError = e.javaClass.simpleName + (e.message?.let { ": $it" } ?: "")
                     Logger.warning(TAG, "[Fetcher] host=${url.host}, code=-1, expected=-1, received=$received, elapsed=${elapsed}ms, attempt=${attempt + 1}/$retryLimit, error=$sanitizedError")
                     exceptions += e
+                    // On the final candidate source, allow bounded extra reconnects for transient
+                    // network/IO failures, while respecting the caller's retry cap for checksum errors.
+                    if (e !is ChecksumMismatchException && retryTime >= retryLimit && extraUsed < extraReconnects) {
+                        extraUsed++
+                        retryLimit++
+                    }
                     if (attempt < retryLimit - 1) {
                         val backoff = (RETRY_BACKOFF_MILLIS * (1L shl attempt.coerceAtMost(4))).milliseconds
                         delay(backoff)
@@ -319,7 +348,8 @@ object Fetcher {
         onBytes: (Long) -> Unit,
         attemptNumber: Int = 1,
         maxAttempts: Int = DEFAULT_RETRY,
-        startTime: Long = System.currentTimeMillis()
+        startTime: Long = System.currentTimeMillis(),
+        abortIfSlow: Boolean = false
     ): AttemptResult {
         var redirects: MutableList<URL>? = null
 
@@ -328,7 +358,7 @@ object Fetcher {
         if (resumeRequested) {
             val resume = state.resume!!
             headers["range"] = "bytes=${resume.countUncompressed}-"
-            headers["if-range"] = resume.ifRange()
+            resume.ifRange()?.let { headers["if-range"] = it }
         }
 
         var currentUri = url
@@ -400,7 +430,7 @@ object Fetcher {
         var bodyConsumed = false
         try {
             inputStream = connection.inputStream
-            transfer(state.sink!!, state.resume, inputStream, contentLength, contentEncoding, onBytes)
+            transfer(state.sink!!, state.resume, inputStream, contentLength, contentEncoding, abortIfSlow, onBytes)
             inputStream = null
             bodyConsumed = true
         } catch (e: Throwable) {
@@ -438,9 +468,14 @@ object Fetcher {
         rawInput: InputStream,
         contentLength: Long,
         contentEncoding: ContentEncoding,
+        abortIfSlow: Boolean,
         onBytes: (Long) -> Unit
     ) {
         val counter = CountingInputStream(rawInput)
+        val transferStartMs = System.currentTimeMillis()
+        var windowStartMs = transferStartMs
+        var windowBytes = 0L
+        var slowSinceMs = 0L
         contentEncoding.wrap(counter).use { input ->
             val buffer = ByteArray(BUFFER_SIZE)
             var lastDownloaded = 0L
@@ -450,8 +485,30 @@ object Fetcher {
                 if (len == -1) break
                 sink.write(buffer, 0, len)
                 resume?.addBytes(len.toLong())
-                onBytes(counter.downloaded - lastDownloaded)
+                val delta = counter.downloaded - lastDownloaded
+                onBytes(delta)
                 lastDownloaded = counter.downloaded
+
+                if (abortIfSlow) {
+                    val now = System.currentTimeMillis()
+                    windowBytes += delta
+                    val elapsedSinceStart = now - transferStartMs
+                    val windowElapsed = now - windowStartMs
+                    if (elapsedSinceStart >= SLOW_SOURCE_GRACE_MILLIS && windowElapsed >= 1_000L) {
+                        val bps = (windowBytes * 1_000L) / windowElapsed
+                        if (bps < SLOW_SOURCE_MIN_BPS) {
+                            if (slowSinceMs == 0L) {
+                                slowSinceMs = now
+                            } else if (now - slowSinceMs >= SLOW_SOURCE_STALL_MILLIS) {
+                                throw SlowSourceException("Speed ${bps / 1024} KB/s below threshold for ${SLOW_SOURCE_STALL_MILLIS / 1000}s")
+                            }
+                        } else {
+                            slowSinceMs = 0L
+                        }
+                        windowStartMs = now
+                        windowBytes = 0L
+                    }
+                }
             }
             if (Thread.currentThread().isInterrupted) throw InterruptedIOException("Cancelled")
             onBytes(counter.downloaded - lastDownloaded)

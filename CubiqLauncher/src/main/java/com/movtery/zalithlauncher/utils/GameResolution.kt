@@ -31,6 +31,17 @@ import kotlin.math.roundToInt
 private const val CUSTOM_RESOLUTION_MIN_SCALE = 0.2f    // 20%
 private const val CUSTOM_RESOLUTION_MAX_SCALE = 3f      // 300%
 
+// Set once in the isolated :game process. Rendering and touch mapping must
+// use the same dimensions, including when Android letterboxes a portrait host.
+internal var vulkanLandscape = false
+
+internal fun IntSize.landscapeIfNeeded(landscape: Boolean): IntSize =
+    if (landscape && width < height) IntSize(height, width) else this
+
+internal fun needsGameLetterbox(screenSize: IntSize) =
+    AllSettings.resolutionRule.state == ResolutionRule.CUSTOM ||
+        (vulkanLandscape && screenSize.width < screenSize.height)
+
 /**
  * 自定义分辨率的合法范围
  */
@@ -77,22 +88,26 @@ fun computeGameRenderSize(
     rule: ResolutionRule,
     percentage: Int,
     customWidth: Int,
-    customHeight: Int
+    customHeight: Int,
+    landscape: Boolean = vulkanLandscape
 ): IntSize {
+    val target = screenSize.landscapeIfNeeded(landscape)
+    val custom = IntSize(customWidth, customHeight)
+        .landscapeIfNeeded(landscape && customWidth > 0 && customHeight > 0)
     return if (rule == ResolutionRule.CUSTOM) {
         fun fixCustomSide(value: Int, screenSide: Int): Int {
             val sanitized = value.takeIf { it > 0 } ?: screenSide
             return getDisplayFriendlyRes(sanitized.coerceIn(customResolutionRange(screenSide)), 1f)
         }
         IntSize(
-            width = fixCustomSide(customWidth, screenSize.width),
-            height = fixCustomSide(customHeight, screenSize.height)
+            width = fixCustomSide(custom.width, target.width),
+            height = fixCustomSide(custom.height, target.height)
         )
     } else {
         val scale = percentage / 100f
         IntSize(
-            width = getDisplayFriendlyRes(screenSize.width, scale),
-            height = getDisplayFriendlyRes(screenSize.height, scale)
+            width = getDisplayFriendlyRes(target.width, scale),
+            height = getDisplayFriendlyRes(target.height, scale)
         )
     }
 }
@@ -129,7 +144,7 @@ fun rememberGameRenderSize(screenSize: IntSize): IntSize {
  */
 fun currentGameDisplayLayout(screenSize: IntSize): GameDisplayLayout {
     val renderSize = computeGameRenderSize(screenSize)
-    return if (AllSettings.resolutionRule.state == ResolutionRule.CUSTOM) {
+    return if (needsGameLetterbox(screenSize)) {
         computeGameDisplayLayout(screenSize, renderSize)
     } else {
         GameDisplayLayout(

@@ -35,8 +35,84 @@ object DriverPluginManager: ApkPluginManager() {
 
     fun getDriverList(): List<Driver> = driverList.toList()
 
-    fun getDriver(driverId: String): Driver =
-        driverList.find { it.id == driverId } ?: driverList[0]
+    fun getDriver(driverId: String): Driver {
+        return driverList.find { it.id == driverId }
+            ?: driverList.firstOrNull()
+            ?: Driver(
+                id = AllSettings.vulkanDriver.defaultValue,
+                appName = "",
+                appVersion = "",
+                name = "Turnip (Default)",
+                summary = "Default bundled Turnip driver for Adreno GPUs",
+                path = "",
+                isLauncher = true
+            )
+    }
+
+    /**
+     * Safely unpacks an imported AdrenoTools Turnip `.zip` driver archive into a dedicated
+     * directory so `loadTurnipVulkan` can locate the contained `.so` library.
+     */
+    fun extractDriverZip(zipFile: java.io.File, destDir: java.io.File): Boolean {
+        if (!zipFile.isFile) return false
+        val staging = java.io.File(destDir.parentFile, "${destDir.name}.tmp").apply {
+            if (exists()) deleteRecursively()
+            mkdirs()
+        }
+        val canonicalRoot = staging.canonicalPath + java.io.File.separator
+        var extractedSo = false
+        return try {
+            java.util.zip.ZipFile(zipFile).use { zip ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (entry.isDirectory) continue
+                    val outFile = java.io.File(staging, entry.name)
+                    if (!outFile.canonicalPath.startsWith(canonicalRoot)) {
+                        throw SecurityException("Blocked zip slip entry: ${entry.name}")
+                    }
+                    outFile.parentFile?.mkdirs()
+                    zip.getInputStream(entry).use { input ->
+                        outFile.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    if (outFile.extension.equals("so", ignoreCase = true)) {
+                        extractedSo = true
+                    }
+                }
+            }
+            if (!extractedSo) {
+                staging.deleteRecursively()
+                false
+            } else {
+                if (destDir.exists()) destDir.deleteRecursively()
+                staging.renameTo(destDir)
+            }
+        } catch (_: Throwable) {
+            staging.deleteRecursively()
+            false
+        }
+    }
+
+    private fun resolveDriverLibraryDir(entry: java.io.File): java.io.File? {
+        if (entry.isDirectory) {
+            val direct = entry.listFiles()?.any { it.isFile && it.extension.equals("so", ignoreCase = true) } == true
+            if (direct) return entry
+            return entry.walkTopDown().maxDepth(3).firstOrNull {
+                it.isFile && it.extension.equals("so", ignoreCase = true)
+            }?.parentFile
+        }
+        if (entry.extension.equals("so", ignoreCase = true)) return entry.parentFile
+        if (entry.extension.equals("zip", ignoreCase = true)) {
+            val unpackedDir = java.io.File(entry.parentFile, entry.nameWithoutExtension)
+            if (!unpackedDir.isDirectory) {
+                extractDriverZip(entry, unpackedDir)
+            }
+            if (unpackedDir.isDirectory) {
+                return resolveDriverLibraryDir(unpackedDir)
+            }
+        }
+        return null
+    }
 
     /**
      * 初始化驱动器
@@ -57,20 +133,25 @@ object DriverPluginManager: ApkPluginManager() {
         )
         // Load custom imported drivers from internal storage
         val customDriversDir = java.io.File(context.filesDir, "custom_drivers").apply { mkdirs() }
+        val seenIds = mutableSetOf<String>()
         customDriversDir.listFiles()?.forEach { file ->
-            if (file.isDirectory || file.extension.lowercase() in listOf("so", "zip")) {
-                driverList.add(
-                    Driver(
-                        id = file.name,
-                        appName = file.nameWithoutExtension,
-                        appVersion = "Custom",
-                        name = file.nameWithoutExtension,
-                        summary = "Imported custom driver: ${file.name}",
-                        path = if (file.isDirectory) file.absolutePath else file.parentFile?.absolutePath ?: file.absolutePath,
-                        isLauncher = false
-                    )
+            if (file.name.endsWith(".tmp")) return@forEach
+            val isCandidate = file.isDirectory || file.extension.lowercase() in listOf("so", "zip")
+            if (!isCandidate) return@forEach
+            val libDir = resolveDriverLibraryDir(file) ?: return@forEach
+            val id = if (file.extension.equals("zip", ignoreCase = true)) file.nameWithoutExtension else file.name
+            if (!seenIds.add(id)) return@forEach
+            driverList.add(
+                Driver(
+                    id = id,
+                    appName = file.nameWithoutExtension,
+                    appVersion = "Custom",
+                    name = file.nameWithoutExtension,
+                    summary = "Imported custom driver: ${file.name}",
+                    path = libDir.absolutePath,
+                    isLauncher = false
                 )
-            }
+            )
         }
     }
 

@@ -24,6 +24,9 @@ import org.json.JSONObject
 object CubiqCloudSync {
     private const val PREFS_SYNC = "cubiq_cloud_sync_meta"
     private const val KEY_UPDATED_AT = "last_updated_at"
+    private const val KEY_LAST_SYNCED_HASH = "last_synced_hash"
+    private const val PUSH_DEBOUNCE_MS = 8_000L
+    private const val PULL_COOLDOWN_MS = 60_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pushJob: Job? = null
@@ -31,6 +34,10 @@ object CubiqCloudSync {
     internal var appContext: Context? = null
     @Volatile
     private var suppressPush = false
+    @Volatile
+    private var lastPullAtMs = 0L
+    @Volatile
+    private var lastPullUserId: String? = null
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -71,39 +78,59 @@ object CubiqCloudSync {
         val ctx = context?.applicationContext ?: appContext ?: return
         appContext = ctx
         val now = System.currentTimeMillis()
-        ctx.getSharedPreferences(PREFS_SYNC, Context.MODE_PRIVATE)
-            .edit()
+        val prefs = ctx.getSharedPreferences(PREFS_SYNC, Context.MODE_PRIVATE)
+        prefs.edit()
             .putLong(KEY_UPDATED_AT, now)
             .apply()
 
         val session = CubiqSessionStore.session.value ?: return
         pushJob?.cancel()
         pushJob = scope.launch {
-            delay(1200L)
+            delay(PUSH_DEBOUNCE_MS)
             val payload = buildSyncPayload(ctx, now)
-            CubiqFriendsClient.pushCloudSync(session, payload)
+            val contentHash = payloadContentHash(payload)
+            if (contentHash == prefs.getString(KEY_LAST_SYNCED_HASH, null)) {
+                return@launch
+            }
+            CubiqFriendsClient.pushCloudSync(session, payload).onSuccess {
+                prefs.edit().putString(KEY_LAST_SYNCED_HASH, contentHash).apply()
+            }
         }
     }
 
-    fun pullAndApply(context: Context) {
+    fun pullAndApply(context: Context, force: Boolean = false) {
         val ctx = context.applicationContext
         appContext = ctx
         val session = CubiqSessionStore.session.value ?: return
         ensureLinkedRoomAccount(session, selectIfUnsetOrCubiq = true)
 
+        val now = System.currentTimeMillis()
+        if (!force && lastPullUserId == session.userId && (now - lastPullAtMs) < PULL_COOLDOWN_MS) {
+            return
+        }
+        lastPullUserId = session.userId
+        lastPullAtMs = now
+
         scope.launch {
-            val remote = CubiqFriendsClient.pullCloudSync(session).getOrNull()
-            val localTs = ctx.getSharedPreferences(PREFS_SYNC, Context.MODE_PRIVATE)
-                .getLong(KEY_UPDATED_AT, 0L)
+            val prefs = ctx.getSharedPreferences(PREFS_SYNC, Context.MODE_PRIVATE)
+            val remoteResult = CubiqFriendsClient.pullCloudSync(session)
+            if (remoteResult.isFailure) {
+                lastPullAtMs = 0L
+                return@launch
+            }
+            val remote = remoteResult.getOrNull()
+            val localTs = prefs.getLong(KEY_UPDATED_AT, 0L)
             val remoteTs = remote?.optLong("updatedAt", 0L) ?: 0L
 
             if (remote != null && remoteTs > localTs) {
+                pushJob?.cancel()
                 suppressPush = true
                 try {
                     applySyncPayload(ctx, remote)
-                    ctx.getSharedPreferences(PREFS_SYNC, Context.MODE_PRIVATE)
-                        .edit()
+                    val remoteHash = payloadContentHash(remote)
+                    prefs.edit()
                         .putLong(KEY_UPDATED_AT, remoteTs)
+                        .putString(KEY_LAST_SYNCED_HASH, remoteHash)
                         .apply()
                 } finally {
                     suppressPush = false
@@ -111,9 +138,18 @@ object CubiqCloudSync {
             } else if (remote == null || remoteTs == 0L) {
                 val ts = if (localTs > 0L) localTs else System.currentTimeMillis()
                 val payload = buildSyncPayload(ctx, ts)
-                CubiqFriendsClient.pushCloudSync(session, payload)
+                val contentHash = payloadContentHash(payload)
+                CubiqFriendsClient.pushCloudSync(session, payload).onSuccess {
+                    prefs.edit().putString(KEY_LAST_SYNCED_HASH, contentHash).apply()
+                }
             }
         }
+    }
+
+    private fun payloadContentHash(payload: JSONObject): String {
+        val copy = JSONObject(payload.toString())
+        copy.remove("updatedAt")
+        return copy.toString().hashCode().toString()
     }
 
     private fun buildSyncPayload(context: Context, updatedAt: Long): JSONObject {
@@ -169,7 +205,7 @@ object CubiqCloudSync {
             if (s.has("showThermalHud")) AllSettings.showThermalHud.save(s.optBoolean("showThermalHud", true))
             if (s.has("showMenuBall")) AllSettings.showMenuBall.save(s.optBoolean("showMenuBall", true))
             if (s.has("gyroscopeControl")) AllSettings.gyroscopeControl.save(s.optBoolean("gyroscopeControl", false))
-            if (s.has("autoHideTouchOnExternalInput")) AllSettings.autoHideTouchOnExternalInput.save(s.optBoolean("autoHideTouchOnExternalInput", true))
+            if (s.has("autoHideTouchOnExternalInput")) AllSettings.autoHideTouchOnExternalInput.save(s.optBoolean("autoHideTouchOnExternalInput", false))
         }
         root.optJSONObject("wardrobe")?.let { w ->
             val prefs = context.getSharedPreferences("cubiq_millida_wardrobe", Context.MODE_PRIVATE)

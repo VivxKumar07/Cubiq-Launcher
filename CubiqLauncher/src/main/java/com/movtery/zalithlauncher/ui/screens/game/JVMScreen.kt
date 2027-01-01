@@ -59,7 +59,7 @@ fun JVMScreen(
         operation = forceCloseState,
         onChange = { forceCloseState = it },
         onForceClose = {
-            ZLNativeInvoker.jvmExit(0, false)
+            ZLNativeInvoker.closeFromMenu()
         },
         text = stringResource(R.string.game_dialog_force_close_message)
     )

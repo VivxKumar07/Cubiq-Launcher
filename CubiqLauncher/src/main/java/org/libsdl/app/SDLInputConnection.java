@@ -76,15 +76,31 @@ class SDLInputConnection extends BaseInputConnection
 
     @Override
     public boolean deleteSurroundingText(int beforeLength, int afterLength) {
-        // Workaround to capture backspace key. Ref: http://stackoverflow.com/questions>/14560344/android-backspace-in-webview-baseinputconnection
-        // and https://bugzilla.libsdl.org/show_bug.cgi?id=2265
+        // Keep mEditText and mCommittedText in sync with the game when IME deletes
+        // surrounding text; otherwise the next composing update emits bogus backspaces
+        // and duplicates characters.
         if (beforeLength > 0 && afterLength == 0) {
-            // backspace(s)
+            Editable content = getEditable();
+            if (content != null && content.length() > 0) {
+                int end = android.text.Selection.getSelectionEnd(content);
+                if (end < 0) end = content.length();
+                int start = Math.max(0, end - beforeLength);
+                int actualDeleted = end - start;
+                if (actualDeleted > 0) {
+                    content.delete(start, end);
+                    mCommittedText = content.toString();
+                }
+                while (beforeLength-- > 0) {
+                    nativeGenerateScancodeForUnichar('\b');
+                }
+                return true;
+            }
             while (beforeLength-- > 0) {
                 nativeGenerateScancodeForUnichar('\b');
             }
+            mCommittedText = "";
             return true;
-       }
+        }
 
         if (!super.deleteSurroundingText(beforeLength, afterLength)) {
             return false;

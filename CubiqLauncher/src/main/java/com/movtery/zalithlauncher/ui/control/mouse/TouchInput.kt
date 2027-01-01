@@ -534,8 +534,10 @@ private fun SimpleMouseCapture(
                             deltaY += event.getHistoricalAxisValue(MotionEvent.AXIS_RELATIVE_Y, i)
                         }
 
-                        currentOnMouse()
-                        currentOnMouseMove(Offset(deltaX, deltaY))
+                        if (deltaX != 0f || deltaY != 0f) {
+                            currentOnMouse()
+                            currentOnMouseMove(Offset(deltaX, deltaY))
+                        }
                         true
                     }
                     MotionEvent.ACTION_SCROLL -> {

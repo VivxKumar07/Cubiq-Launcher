@@ -970,6 +970,9 @@ fun HorizonSettingsDialog(
                                             value = packQuery,
                                             onValueChange = { packQuery = it },
                                             singleLine = true,
+                                            leadingIcon = {
+                                                Icon(painterResource(R.drawable.ic_search), contentDescription = null)
+                                            },
                                             placeholder = { Text("Search Modrinth resource packs...", color = Color(0xFF64748B), fontSize = 11.sp) },
                                             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Color(0xFF4ADE80), unfocusedBorderColor = Color(0xFF334155)),
                                             modifier = Modifier.weight(1f)
@@ -1052,6 +1055,9 @@ fun HorizonSettingsDialog(
                                             value = shaderQuery,
                                             onValueChange = { shaderQuery = it },
                                             singleLine = true,
+                                            leadingIcon = {
+                                                Icon(painterResource(R.drawable.ic_search), contentDescription = null)
+                                            },
                                             placeholder = { Text("Search Modrinth shaders...", color = Color(0xFF64748B), fontSize = 11.sp) },
                                             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Color(0xFF4ADE80), unfocusedBorderColor = Color(0xFF334155)),
                                             modifier = Modifier.weight(1f)

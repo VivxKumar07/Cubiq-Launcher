@@ -549,17 +549,10 @@ private fun NavigationUI(
 
                     val context = LocalContext.current
 
-                    val safLauncher = rememberLauncherForActivityResult(
-                        ActivityResultContracts.StartActivityForResult()
-                    ) { result ->
-                        val uri = result.data?.data?.let { uri ->
-                            //获取永久读写uri
-                            context.contentResolver.takePersistableUriPermission(
-                                uri,
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                            )
-                            uri
-                        }
+                    val exportInfo by viewModel.exportInfo.collectAsStateWithLifecycle()
+                    val createDocLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.CreateDocument("application/zip")
+                    ) { uri ->
                         if (uri != null) {
                             viewModel.startExport(
                                 context = context,
@@ -582,25 +575,6 @@ private fun NavigationUI(
                         viewModel.updateSelecting(false)
                     }
 
-                    var showSelectTip by remember { mutableStateOf(false) }
-                    if (showSelectTip) {
-                        SimpleAlertDialog(
-                            title = stringResource(R.string.versions_export_pack_select_folder_title),
-                            text = stringResource(R.string.versions_export_pack_select_folder_message),
-                            onDismiss = {
-                                showSelectTip = false
-                            },
-                            onConfirm = {
-                                showSelectTip = false
-                                //开始选择目录
-                                viewModel.updateSelecting(true)
-                                safLauncher.launch(
-                                    Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                                )
-                            }
-                        )
-                    }
-
                     ExportSelectFilesScreen(
                         allFiles = allFiles,
                         selectedFiles = selectedFiles,
@@ -612,7 +586,10 @@ private fun NavigationUI(
                         version = version,
                         backToMainScreen = backToMainScreen,
                         onFinish = {
-                            showSelectTip = true
+                            val ext = if (exportInfo.packType == PackType.Modrinth) "mrpack" else "zip"
+                            val safeName = exportInfo.name.trim().ifBlank { version.getVersionName() }
+                            viewModel.updateSelecting(true)
+                            createDocLauncher.launch("$safeName.$ext")
                         }
                     )
                 }

@@ -76,6 +76,7 @@ class GameHandler(
     onExit = onExit
 ) {
     private val version = config.version
+    val usesVulkan = version.getGraphicsApi() == GraphicsApi.VULKAN
     private val account = config.account
 
     private val _inputArea = MutableStateFlow<IntRect?>(null)
@@ -84,6 +85,10 @@ class GameHandler(
     var isGameRendering by mutableStateOf(false)
         private set
     private var showGameInfo by mutableStateOf(false)
+
+    var isZl1HostActive by mutableStateOf(false)
+
+    fun getAccountName(): String = account.username
 
     val enableTouchProxy: Boolean
         get() = version.enableTouchProxy
@@ -107,8 +112,8 @@ class GameHandler(
         MCOptions.setup(activity, version)
 
         MCOptions.apply {
-            set("fullscreen", "false")
-            set("touchscreen", "false")
+            if (!containsKey("fullscreen")) set("fullscreen", "false")
+            if (!containsKey("touchscreen")) set("touchscreen", "false")
 
 //            //关闭文本转语音功能
 //            set("options.narrator", "0")
@@ -118,10 +123,10 @@ class GameHandler(
             if (mcVersionStr.isLowerVer("1.13")) {
                 //fix: 牢版本按键事件
                 //shift + w -> 87 错误的触发了F11，切换全屏
-                set("key_key.fullscreen", "0")
+                if (!containsKey("key_key.fullscreen")) set("key_key.fullscreen", "0")
                 //输入字符@ -> 64 错误的触发了F6，触发“开始/停止直播”
-                set("key_key.streamStartStop", "0")
-                set("key_key.streamPauseUnpause", "0")
+                if (!containsKey("key_key.streamStartStop")) set("key_key.streamStartStop", "0")
+                if (!containsKey("key_key.streamPauseUnpause")) set("key_key.streamPauseUnpause", "0")
             }
 
             set("overrideWidth", screenSize.width.toString())
@@ -259,10 +264,11 @@ class GameHandler(
         val isZl1Active = androidx.compose.runtime.remember(currentControlLayout) {
             ControlManager.isZl1ControlModeActive()
         }
+        val zl1ControllerActive = isZl1HostActive || com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.isActiveState
         androidx.compose.runtime.LaunchedEffect(isZl1Active, currentControlLayout) {
             com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.notifyControlModeChanged(isZl1Active)
         }
-        if (isZl1Active && com.movtery.zalithlauncher.ui.control.zl1.ZL1InGameController.isActive()) {
+        if (isZl1Active && zl1ControllerActive) {
             androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize()) {
                 LogBox(
                     enableLog = logState.value,

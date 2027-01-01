@@ -1536,6 +1536,17 @@ fun LauncherScreen(
                                                 .verticalScroll(rememberScrollState())
                                                 .padding(bottom = 6.dp)
                                         ) {
+                                            if (com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.isNewYearThemeActive) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = contentPaddingHorizontal, vertical = 4.dp),
+                                                    horizontalArrangement = Arrangement.Center,
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    com.movtery.zalithlauncher.ui.components.NewYear2027CountdownPill(compact = true)
+                                                }
+                                            }
                                             val hasMultipleVersions = allVersions.size > 1
 
                                             if (!hasMultipleVersions) {
@@ -4950,7 +4961,11 @@ private fun HeroMinecraftCard(
         color = heroColors.surface.copy(alpha = heroCustomState.effectiveCardAlpha),
         border = BorderStroke(
             1.5.dp,
-            if (heroCustomState.isSantaThemeActive) Color(0x77FFD54F) else heroColors.borderStrong
+            when {
+                heroCustomState.isNewYearThemeActive -> Color(0x99FFD54F)
+                heroCustomState.isSantaThemeActive -> Color(0x77FFD54F)
+                else -> heroColors.borderStrong
+            }
         )
     ) {
 
@@ -5042,6 +5057,23 @@ private fun HeroMinecraftCard(
                     .height(76.dp),
                 contentScale = ContentScale.Fit
             )
+            }
+
+            if (heroCustomState.isNewYearThemeActive) {
+                com.movtery.zalithlauncher.ui.components.NewYear2027CornerOrnaments(
+                    modifier = Modifier.fillMaxSize()
+                )
+                com.movtery.zalithlauncher.ui.components.Minecraft2027Balloons(
+                    digitPixelSize = 3.6.dp,
+                    stringLength = 12.dp,
+                    showStrings = true,
+                    showCaption = false,
+                    motionOn = heroCustomState.wallpaperMotionOn,
+                    interactive = true,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 10.dp, top = 10.dp),
+                )
             }
 
             // Auto Scroll Toggle Badge in Portrait Mode

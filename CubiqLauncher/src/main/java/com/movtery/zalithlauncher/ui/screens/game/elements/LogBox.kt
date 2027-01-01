@@ -97,8 +97,12 @@ fun LogBox(
 
             LoggerBridge.setListener { log ->
                 synchronized(buffer) {
-                    val string = logHighlighter.highlight(log)
+                    val trimmed = if (log.length > 2048) log.substring(0, 2048) + "…" else log
+                    val string = logHighlighter.highlight(trimmed)
                     buffer.add(string)
+                    if (buffer.size > 500) {
+                        buffer.removeAt(0)
+                    }
                 }
             }
 
@@ -121,6 +125,10 @@ fun LogBox(
                         if (pending.isNotEmpty()) {
                             withContext(Dispatchers.Main) {
                                 logList.addAll(pending)
+                                val overflow = logList.size - 500
+                                if (overflow > 0) {
+                                    logList.removeRange(0, overflow)
+                                }
                                 if (autoScrollDown) {
                                     //尝试进行滚动
                                     scrollChannel.value?.trySend(Unit)

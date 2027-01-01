@@ -76,8 +76,7 @@ object CubiqFriendsClient {
                 refreshToken = refreshToken
             )
             CubiqSessionStore.save(session)
-            CubiqCloudSync.notifyChanged()
-            CubiqCloudSync.appContext?.let { CubiqCloudSync.pullAndApply(it) }
+            CubiqCloudSync.appContext?.let { CubiqCloudSync.pullAndApply(it, force = true) }
             session
         }
     }
@@ -137,9 +136,22 @@ object CubiqFriendsClient {
             )
             CubiqSessionStore.save(session)
             updatePresence(session, status = "online", playingVersion = null, terracottaCode = null)
-            CubiqCloudSync.appContext?.let { CubiqCloudSync.pullAndApply(it) }
+            CubiqCloudSync.appContext?.let { CubiqCloudSync.pullAndApply(it, force = true) }
             session
         }
+    }
+
+    @Volatile
+    private var useAuthMetadataSyncFallback = false
+
+    private class SupabaseHttpException(val statusCode: Int, message: String) : IllegalStateException(message)
+
+    private fun isMissingSyncColumnError(e: Throwable): Boolean {
+        val msg = e.message.orEmpty()
+        return msg.contains("cubiq_sync", ignoreCase = true) &&
+            (msg.contains("does not exist", ignoreCase = true) ||
+                msg.contains("could not find", ignoreCase = true) ||
+                msg.contains("schema cache", ignoreCase = true))
     }
 
     suspend fun pushCloudSync(
@@ -148,6 +160,26 @@ object CubiqFriendsClient {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val activeSession = ensureFreshSession(session)
+            if (!useAuthMetadataSyncFallback) {
+                try {
+                    val body = JSONObject().apply {
+                        put("cubiq_sync", syncPayload)
+                    }
+                    requestWithRefresh(
+                        session = activeSession,
+                        method = "PATCH",
+                        path = "/rest/v1/profiles?id=eq.${encode(activeSession.userId)}",
+                        body = body.toString()
+                    )
+                    return@runCatching
+                } catch (e: Throwable) {
+                    if (isMissingSyncColumnError(e)) {
+                        useAuthMetadataSyncFallback = true
+                    } else {
+                        throw e
+                    }
+                }
+            }
             val body = JSONObject().apply {
                 put("data", JSONObject().apply {
                     put("cubiq_sync", syncPayload)
@@ -168,6 +200,27 @@ object CubiqFriendsClient {
     ): Result<JSONObject?> = withContext(Dispatchers.IO) {
         runCatching {
             val activeSession = ensureFreshSession(session)
+            if (!useAuthMetadataSyncFallback) {
+                try {
+                    val res = requestWithRefresh(
+                        session = activeSession,
+                        method = "GET",
+                        path = "/rest/v1/profiles?id=eq.${encode(activeSession.userId)}&select=cubiq_sync"
+                    )
+                    val arr = JSONArray(res)
+                    return@runCatching if (arr.length() > 0) {
+                        arr.getJSONObject(0).optJSONObject("cubiq_sync")
+                    } else {
+                        null
+                    }
+                } catch (e: Throwable) {
+                    if (isMissingSyncColumnError(e)) {
+                        useAuthMetadataSyncFallback = true
+                    } else {
+                        throw e
+                    }
+                }
+            }
             val res = requestWithRefresh(
                 session = activeSession,
                 method = "GET",
@@ -213,7 +266,8 @@ object CubiqFriendsClient {
     ): String {
         return try {
             request(method = method, path = path, body = body, bearerToken = session.accessToken, extraHeaders = extraHeaders)
-        } catch (e: Throwable) {
+        } catch (e: SupabaseHttpException) {
+            if (e.statusCode != 401) throw e
             val refreshed = refreshSession(session) ?: throw e
             request(method = method, path = path, body = body, bearerToken = refreshed.accessToken, extraHeaders = extraHeaders)
         }
@@ -285,8 +339,8 @@ object CubiqFriendsClient {
                 }
             }
 
-            // 3. Short Unique ID prefix lookup (e.g. 8-char Cubiq ID)
-            if (targetId == null && clean.length >= 6 && clean.all { it.isLetterOrDigit() }) {
+            // 3. Short Unique ID prefix lookup (strictly hex, e.g. 8-char Cubiq ID)
+            if (targetId == null && clean.length in 6..12 && clean.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
                 val normalized = clean.lowercase()
                 val allRaw = request(
                     method = "GET",
@@ -484,7 +538,12 @@ object CubiqFriendsClient {
                     }
                 }
             }.getOrDefault(text)
-            error(msg.ifBlank { "HTTP $code" })
+            val finalMsg = when {
+                code == 429 && msg.isBlank() -> "Too many requests. Please wait a moment and try again."
+                msg.isBlank() -> "HTTP $code"
+                else -> msg
+            }
+            throw SupabaseHttpException(code, finalMsg)
         }
         return text
     }

@@ -16,6 +16,8 @@ import android.widget.CompoundButton
 import android.widget.SeekBar
 import android.widget.Toast
 import androidx.annotation.NonNull
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.view.GravityCompat
 import androidx.drawerlayout.widget.DrawerLayout
 import com.movtery.zalithlauncher.R
@@ -79,6 +81,9 @@ class ZL1InGameController(
     companion object {
         @Volatile
         private var activeController: WeakReference<ZL1InGameController>? = null
+
+        var isActiveState by androidx.compose.runtime.mutableStateOf(false)
+            private set
 
         @JvmStatic
         fun toggleKeyboard(): Boolean {
@@ -153,6 +158,7 @@ class ZL1InGameController(
 
     init {
         activeController = WeakReference(this)
+        isActiveState = true
 
         Tools.updateWindowSize(activity)
         AllStaticSettings.refresh(useTouchControllerProxy)
@@ -211,12 +217,6 @@ class ZL1InGameController(
         if (AllSettings.gyroscopeControl.getValue()) {
             gyroControl.enable()
         }
-
-        if (AllSettings.autoHideTouchOnExternalInput.getValue() &&
-            com.movtery.zalithlauncher.utils.device.PhysicalMouseChecker.hasAnyExternalInput
-        ) {
-            rootBinding.mainControlLayout.setControlVisible(false)
-        }
     }
 
     private fun loadConfiguredControlLayout() {
@@ -273,6 +273,7 @@ class ZL1InGameController(
 
     fun onControlModeChanged(isZl1: Boolean) {
         rootBinding.root.post {
+            gameMenuWrapper.setControllerActive(isZl1)
             if (isZl1) {
                 loadConfiguredControlLayout()
                 rootBinding.mainControlLayout.visibility = View.VISIBLE
@@ -336,6 +337,9 @@ class ZL1InGameController(
         AllStaticSettings.refresh(useTouchControllerProxy)
         Tools.updateWindowSize(activity)
         gameMenuWrapper.refreshSettingsState()
+        gameMenuWrapper.setVisibility(
+            AllSettings.showMenuBall.getValue() && !rootBinding.mainControlLayout.hasMenuButton()
+        )
         gyroControl.updateOrientation()
         if (AllSettings.gyroscopeControl.getValue()) {
             gyroControl.enable()
@@ -361,6 +365,7 @@ class ZL1InGameController(
     fun onDestroy() {
         if (activeController?.get() === this) {
             activeController = null
+            isActiveState = false
         }
         gyroControl.disable()
         gameMenuWrapper.release()
@@ -535,7 +540,7 @@ class ZL1InGameController(
                     } catch (_: Throwable) {}
                     lifecycleScope.launch {
                         delay(1200)
-                        ZLNativeInvoker.jvmExit(0, false)
+                        ZLNativeInvoker.closeFromMenu()
                     }
                 }
                 .showDialog()

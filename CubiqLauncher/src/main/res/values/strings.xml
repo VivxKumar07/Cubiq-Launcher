@@ -422,6 +422,8 @@
     <string name="game_menu_option_switch_log">Log Output</string>
     <string name="game_menu_option_input_method">Switch Input Method</string>
     <string name="game_menu_option_auto_show_ime">Auto-show Input Method (SDL)</string>
+    <string name="game_menu_option_ime_magnifier_auto_show">Show Magnifier by Default While Typing</string>
+    <string name="game_magnifier_show">Show Game Magnifier</string>
     <string name="game_menu_option_switch_fps">FPS Display</string>
     <string name="game_menu_option_switch_memory">Memory Display</string>
     <string name="game_menu_option_menu_ball_opacity">Menu Overlay Opacity</string>
@@ -1546,4 +1548,6 @@
     <string name="guide_tip_blank">Tap any blank area to continue to the next step</string>
     <!-- Next-step hint shown near a screen corner during the final guide step; tapping any blank area finishes the whole guide -->
     <string name="guide_tip_finish">Tap any blank area to finish the guide</string>
+    <string name="settings_renderer_automatic_tuning_title">Automatic game tuning</string>
+    <string name="settings_renderer_automatic_tuning_summary">Choose Java renderer and memory defaults for your device and game version, and manage sustained performance for both editions.</string>
 </resources>

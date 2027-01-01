@@ -3,18 +3,29 @@ package com.movtery.zalithlauncher.ui.screens.content.minecraft
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import com.movtery.zalithlauncher.path.createOkHttpClientBuilder
 import com.movtery.zalithlauncher.ui.components.CubiqCosmeticBox
 import com.movtery.zalithlauncher.ui.screens.content.CubiqStageWardrobeState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
 data class MillidaSkinItem(
@@ -69,11 +80,96 @@ object MillidaWardrobeCatalog {
     private const val KEY_GUEST_SKIN_URL = "guest_skin_url"
     private const val KEY_GUEST_SKIN_SLIM = "guest_skin_slim"
 
+    private const val DISK_CACHE_DIR = "cubiq_wardrobe_cache"
+    private const val BITMAP_CACHE_DIR = "cubiq_wardrobe_bitmaps"
+    private const val CATALOG_TTL_MS = 24L * 60L * 60L * 1000L
+    private const val SKINS_TTL_MS = 60L * 60L * 1000L
+    private const val CAPES_TTL_MS = 24L * 60L * 60L * 1000L
+
     private val bitmapCache = ConcurrentHashMap<String, Bitmap>()
+    private val inFlightMutex = Mutex()
+    private val inFlightBitmaps = HashMap<String, CompletableDeferred<Bitmap?>>()
+    private val downloadSemaphore = Semaphore(6)
+    private val capesDevSemaphore = Semaphore(8)
+
+    @Volatile
+    private var cacheRootDir: File? = null
+    @Volatile
+    private var bitmapDiskDir: File? = null
+
+    private val httpClient: OkHttpClient by lazy {
+        createOkHttpClientBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
     @Volatile
     private var cachedCosmetics: List<MillidaCosmeticItem>? = null
     @Volatile
     private var cachedCapes: List<MillidaCapeItem>? = null
+    @Volatile
+    private var cachedOfficialCapes: List<MillidaCapeItem>? = null
+    private val cachedStoreSkins = ConcurrentHashMap<String, List<MillidaSkinItem>>()
+    private val cachedCommunitySkinsPair = ConcurrentHashMap<String, Pair<List<MillidaSkinItem>, String?>>()
+
+    fun init(context: Context) {
+        if (cacheRootDir != null) return
+        val appCtx = context.applicationContext
+        val root = File(appCtx.cacheDir, DISK_CACHE_DIR).apply { mkdirs() }
+        val bmps = File(appCtx.cacheDir, BITMAP_CACHE_DIR).apply { mkdirs() }
+        cacheRootDir = root
+        bitmapDiskDir = bmps
+    }
+
+    private fun readDiskJson(key: String, maxAgeMs: Long): String? {
+        val dir = cacheRootDir ?: return null
+        val file = File(dir, "$key.json")
+        if (!file.exists() || file.length() <= 2L) return null
+        if (maxAgeMs > 0L && (System.currentTimeMillis() - file.lastModified()) > maxAgeMs) return null
+        return runCatching { file.readText() }.getOrNull()
+    }
+
+    private fun writeDiskJson(key: String, body: String) {
+        val dir = cacheRootDir ?: return
+        runCatching {
+            val file = File(dir, "$key.json")
+            file.writeText(body)
+        }
+    }
+
+    private fun urlCacheKey(url: String): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        return md.digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun normalizeHttps(url: String): String =
+        if (url.startsWith("http://textures.minecraft.net/")) {
+            "https://" + url.removePrefix("http://")
+        } else {
+            url
+        }
+
+    /**
+     * Computes exact UV scale unit for standard 64x32+ capes, 46x22/92x44 OptiFine capes,
+     * 22x17/44x34 LabyMod capes, and vertical animated spritesheets (e.g. 64x512, 64x1568).
+     */
+    fun capeUnitScale(width: Int, height: Int): Int {
+        if (width >= 64 && width % 64 == 0) return width / 64
+        if (width >= 46 && width % 46 == 0 && height * 46 == width * 22) return width / 46
+        if (width >= 22 && width % 22 == 0 && height * 22 == width * 17) return width / 22
+        return (width / 64).coerceAtLeast(1)
+    }
+
+    fun capeFrameHeight(width: Int, height: Int): Int {
+        val u = capeUnitScale(width, height)
+        if (width >= 64 && width % 64 == 0) {
+            val fh = 32 * u
+            return if (height >= fh) fh else height
+        }
+        return height
+    }
 
     val officialSkins: List<MillidaSkinItem> = listOf(
         mojangSkin("off-steve", "Steve", "31f477eb1a7beee631c2ca64d06f8f68fa93a3386d04452ab27f43acdf1b60cb", slim = false),
@@ -94,12 +190,32 @@ object MillidaWardrobeCatalog {
         MillidaCapeItem("off:mcc15", "MCC 15th Year", "Official", "LEGENDARY", "https://textures.minecraft.net/texture/56c35628fe1c4d59dd52561a3d03bfa4e1a76d397c8b9c476c2f77cb6aebb1df", null, null),
         MillidaCapeItem("off:vanilla", "Vanilla", "Official", "RARE", "https://textures.minecraft.net/texture/f9a76537647989f9a0b6d001e320dac591c378e9e4577f809b3f83a9f3e7b6bb", "capes/vanilla.png", null),
         MillidaCapeItem("off:pancape", "PanCape", "Official", "MYTHIC", "https://textures.minecraft.net/texture/28de4a81688ad18b49e735a273e086c18f1e3966956123ccb574034c06f5d336", null, null),
+        MillidaCapeItem("off:menace", "Menace", "Official", "EPIC", "https://textures.minecraft.net/texture/b1fc59bc3de3cda3ed4d99c3d65b721c57cec900ece350cbda6f451099e078e7", null, null),
+        MillidaCapeItem("off:home", "Home", "Official", "RARE", "https://textures.minecraft.net/texture/4b5de481e1b41f51c678155ff965c7e9526c7c641aaaf97a501916c7cb101c4b", null, null),
+        MillidaCapeItem("off:yearn", "Yearn", "Official", "RARE", "https://textures.minecraft.net/texture/308b32a9e303155a0b4262f9e5483ad4a22e3412e84fe8385a0bdd73dc41fa89", null, null),
+        MillidaCapeItem("off:common", "Common", "Official", "UNCOMMON", "https://textures.minecraft.net/texture/5ec930cdd2629c8771655c60eebeb867b4b6559b0e6d3bc71c40c96347fa03f0", null, null),
+        MillidaCapeItem("off:founders", "Founder's", "Official", "LEGENDARY", "https://textures.minecraft.net/texture/99aba02ef05ec6aa4d42db8ee43796d6cd50e4b2954ab29f0caeb85f96bf52a1", null, null),
+        MillidaCapeItem("off:copper", "Copper", "Official", "RARE", "https://textures.minecraft.net/texture/5e6f3193e74cd16cdd6637d9bae5484e3a37ff2a14c2d157c659a07810b1bdca", null, null),
+        MillidaCapeItem("off:zombiehorse", "Zombie Horse", "Official", "EPIC", "https://textures.minecraft.net/texture/a3f6e4f14801f3ea55e3d95b9b4ef3b5e8802d947f669de93d6ec4b9354a436b", null, null),
+        MillidaCapeItem("off:mojangoffice", "Mojang Office", "Official", "LEGENDARY", "https://textures.minecraft.net/texture/5c29410057e32abec02d870ecb52ec25fb45ea81e785a7854ae8429d7236ca26", null, null),
+        MillidaCapeItem("off:mcexp", "Minecraft Experience", "Official", "MYTHIC", "https://textures.minecraft.net/texture/7658c5025c77cfac7574aab3af94a46a8886e3b7722a895255fbf22ab8652434", null, null),
+        MillidaCapeItem("off:builder", "Builder", "Official", "EPIC", "https://textures.minecraft.net/texture/2c579968c64c1719740fd8c2a451461879b238002574fce48f7d1a7c36a1c7d4", null, null),
+        MillidaCapeItem("off:moonlight", "Moonlight Trail", "Official", "EPIC", "https://textures.minecraft.net/texture/fe8a02dfe9e390e44ff33d69feef9d3943f76d3901015bbd50f0b67722d288bd", null, null),
+        MillidaCapeItem("off:aurora", "Aurora", "Official", "LEGENDARY", "https://textures.minecraft.net/texture/7c418dfbd37412a55e9f1425c9807a591ad10cf71b1edb576a587be9114c277f", null, null),
+        MillidaCapeItem("off:hero", "Hero", "Official", "LEGENDARY", "https://textures.minecraft.net/texture/bb384a1079b9a6f2811520c7991b6e8150d02e5a96457e44509e30822f72f38e", null, null),
+        MillidaCapeItem("off:twisted", "Twisted", "Official", "EPIC", "https://textures.minecraft.net/texture/24aafc451aa2cc34ddc7265211678585c0ef4da4d32edb75ecec1bd8b5408381", null, null),
+        MillidaCapeItem("off:snowgolem", "Snow Golem", "Official", "RARE", "https://textures.minecraft.net/texture/8ceca07cadf7ab8ece2cb9506f440ea3c69c28f6e0aec1c01b7c0e995ab40295", null, null),
         MillidaCapeItem("off:minecon16", "Minecon 2016", "Official", "LEGENDARY", "https://textures.minecraft.net/texture/e7dfea16dc83c97df01a12fabbd1216359c0cd0ea42f9999b6e97c584963e980", "capes/minecon_2016.png", null),
         MillidaCapeItem("off:minecon15", "Minecon 2015", "Official", "LEGENDARY", "https://textures.minecraft.net/texture/b0cc08840700447322d953a02b965f1d65a13a603bf64b17c803c21446fe1635", "capes/minecon_2015.png", null),
         MillidaCapeItem("off:minecon13", "Minecon 2013", "Official", "LEGENDARY", "https://textures.minecraft.net/texture/153b1a0dfcbae953cdeb6f2c2bf6bf79943239b1372780da44bcbb29273131da", "capes/minecon_2013.png", null),
         MillidaCapeItem("off:minecon12", "Minecon 2012", "Official", "LEGENDARY", "https://textures.minecraft.net/texture/a2e8d97ec79100e90a75d369d1b3ba81273c4f82bc1b737e934eed4a854be1b6", "capes/minecon_2012.png", null),
         MillidaCapeItem("off:minecon11", "Minecon 2011", "Official", "LEGENDARY", "https://textures.minecraft.net/texture/953cac8b779fe41383e675ee2b86071a71658f2180f56fbce8aa315ea70e2ed6", "capes/minecon_2011.png", null),
     )
+
+    fun getCachedOfficialCapes(): List<MillidaCapeItem> = cachedOfficialCapes ?: mojangCapes
+    fun getCachedStoreSkins(kind: String): List<MillidaSkinItem>? = cachedStoreSkins["$kind:0"]
+    fun getCachedMillidaCapes(): List<MillidaCapeItem>? = cachedCapes
+    fun getCachedCommunityCapes(): List<MillidaCapeItem>? = cachedCommunityCapes
 
     fun byNick(nick: String, category: String = "Lookup", slim: Boolean = false): MillidaSkinItem {
         val clean = nick.trim().ifBlank { "Steve" }
@@ -116,12 +232,21 @@ object MillidaWardrobeCatalog {
     }
 
     /**
-     * Fetches live Cubic Store skins with offset pagination (kind={top|new|random}).
+     * Fetches live Cubic Store skins with offset pagination (kind={top|new|random})
+     * backed by in-memory + disk JSON cache for fast reloads.
      */
     suspend fun fetchStoreSkins(kind: String, limit: Int = 60, offset: Int = 0): List<MillidaSkinItem> = withContext(Dispatchers.IO) {
+        val memKey = "$kind:$offset"
+        if (offset == 0) {
+            cachedStoreSkins[memKey]?.let { if (it.isNotEmpty()) return@withContext it }
+        }
+        val diskKey = "skins_${kind}_${offset}_$limit"
+        val cachedBody = if (offset == 0) readDiskJson(diskKey, SKINS_TTL_MS) else null
         runCatching {
             val url = "$MILLIDA_API_BASE/players/showcase/list?kind=${URLEncoder.encode(kind, "UTF-8")}&limit=$limit&offset=$offset"
-            val body = httpGet(url) ?: return@runCatching emptyList()
+            val body = cachedBody ?: httpGet(url)?.also {
+                if (offset == 0) writeDiskJson(diskKey, it)
+            } ?: readDiskJson(diskKey, 0L) ?: return@runCatching emptyList()
             val arr = parseArrayEnvelope(body)
             val label = when (kind.lowercase()) {
                 "top" -> "Cubiq Top"
@@ -139,9 +264,9 @@ object MillidaWardrobeCatalog {
                 val views = o.optInt("views", 0)
                 val encName = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
                 val texUrl = if (texId.isNotBlank() && texId != "null") {
-                    "$MILLIDA_API_BASE/heads/texture/${URLEncoder.encode(texId, "UTF-8")}?kind=skin"
+                    "https://textures.minecraft.net/texture/${URLEncoder.encode(texId, "UTF-8")}"
                 } else {
-                    "$MILLIDA_API_BASE/heads/skin/$encName"
+                    "https://mc-heads.net/skin/$encName"
                 }
                 list += MillidaSkinItem(
                     id = "millida:$kind:$name:$texId",
@@ -149,24 +274,31 @@ object MillidaWardrobeCatalog {
                     category = label,
                     nick = name,
                     textureUrl = texUrl,
-                    headUrl = "$MILLIDA_API_BASE/heads/avatar/$encName?size=96",
+                    headUrl = "https://mc-heads.net/avatar/$encName/96",
                     slim = model == "slim" || model == "alex",
                     views = views,
                 )
+            }
+            if (offset == 0 && list.isNotEmpty()) {
+                cachedStoreSkins[memKey] = list
             }
             list
         }.getOrDefault(emptyList())
     }
 
     /**
-     * Fetches both real Millida 3D animated capes + cosmetics catalog from api.millida.net/v2/cosmetics/catalog.
+     * Fetches both real Millida 3D animated capes + cosmetics catalog from api.millida.net/v2/cosmetics/catalog
+     * with a 24h disk cache (avoids re-downloading the 1.75MB JSON on every app launch).
      */
     suspend fun fetchCatalog(): Pair<List<MillidaCapeItem>, List<MillidaCosmeticItem>> = withContext(Dispatchers.IO) {
         val cCapes = cachedCapes
         val cCosm = cachedCosmetics
         if (cCapes != null && cCosm != null) return@withContext cCapes to cCosm
 
-        val body = httpGet("$MILLIDA_API_BASE/cosmetics/catalog")
+        val diskKey = "millida_cosmetics_catalog"
+        val body = readDiskJson(diskKey, CATALOG_TTL_MS)
+            ?: httpGet("$MILLIDA_API_BASE/cosmetics/catalog")?.also { writeDiskJson(diskKey, it) }
+            ?: readDiskJson(diskKey, 0L)
         if (body.isNullOrBlank()) return@withContext emptyList<MillidaCapeItem>() to emptyList()
 
         val capes = ArrayList<MillidaCapeItem>()
@@ -227,10 +359,13 @@ object MillidaWardrobeCatalog {
                 }
             }
         }
-        cachedCapes = capes
-        cachedCosmetics = cosmetics
+        // Put FREE items first so users immediately see free 3D capes, objects, and e-pets.
+        val sortedCapes = capes.sortedByDescending { it.animatedHint }
+        val sortedCosmetics = cosmetics.sortedByDescending { it.free }
+        cachedCapes = sortedCapes
+        cachedCosmetics = sortedCosmetics
         cachedEmotes = emotes
-        capes to cosmetics
+        sortedCapes to sortedCosmetics
     }
 
     @Volatile
@@ -251,24 +386,77 @@ object MillidaWardrobeCatalog {
     private var cachedCommunityCapes: List<MillidaCapeItem>? = null
 
     /**
-     * Fetches community skins from MineSkin v2 + Nova Skin gallery so Cubiq Skins
-     * extends deeply with thousands of community skins.
+     * Fetches live official Mojang capes from MineSkin v2 merged with bundled Minecon capes,
+     * backed by disk cache so the Official list stays complete and fast.
+     */
+    suspend fun fetchOfficialCapes(): List<MillidaCapeItem> = withContext(Dispatchers.IO) {
+        cachedOfficialCapes?.let { return@withContext it }
+        val diskKey = "mineskin_official_capes"
+        val body = readDiskJson(diskKey, CAPES_TTL_MS)
+            ?: httpGet("https://api.mineskin.org/v2/capes")?.also { writeDiskJson(diskKey, it) }
+            ?: readDiskJson(diskKey, 0L)
+        if (body.isNullOrBlank()) return@withContext mojangCapes
+        val byHash = LinkedHashMap<String, MillidaCapeItem>()
+        for (cape in mojangCapes) {
+            val h = cape.textureUrl?.substringAfterLast("/")?.lowercase().orEmpty()
+            if (h.isNotBlank()) byHash[h] = cape
+        }
+        runCatching {
+            val root = JSONObject(body)
+            val arr = root.optJSONArray("capes") ?: return@runCatching
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val alias = o.optString("alias").ifBlank { continue }
+                val hash = o.optString("hash").lowercase()
+                val rawUrl = o.optString("url").ifBlank {
+                    if (hash.isNotBlank()) "https://textures.minecraft.net/texture/$hash" else continue
+                }
+                val url = normalizeHttps(rawUrl)
+                val key = hash.ifBlank { url.substringAfterLast("/").lowercase() }
+                if (key !in byHash) {
+                    val support = o.optString("support", "public").uppercase()
+                    byHash[key] = MillidaCapeItem(
+                        id = "off_ms:${key.take(12)}",
+                        name = alias,
+                        category = "Official",
+                        rarity = if (support == "PUBLIC") "RARE" else if (support == "OWNER") "EPIC" else "LEGENDARY",
+                        textureUrl = url,
+                        assetPath = null,
+                        previewUrl = null,
+                    )
+                }
+            }
+        }
+        val merged = byHash.values.toList()
+        if (merged.isNotEmpty()) cachedOfficialCapes = merged
+        merged.ifEmpty { mojangCapes }
+    }
+
+    /**
+     * Fetches community skins from MineSkin v2 (NovaSkin removed because its endpoint returns 403).
      */
     suspend fun fetchCommunitySkins(after: String? = null, size: Int = 24): Pair<List<MillidaSkinItem>, String?> =
         withContext(Dispatchers.IO) {
-            val novaList = if (after == null) fetchNovaSkinGallery() else emptyList()
+            val memKey = "${after.orEmpty()}:$size"
+            if (after == null) {
+                cachedCommunitySkinsPair[memKey]?.let { if (it.first.isNotEmpty()) return@withContext it }
+            }
+            val diskKey = "community_skins_first_$size"
             val suffix = if (after.isNullOrBlank()) "" else "&after=${URLEncoder.encode(after, "UTF-8")}"
-            val body = httpGet("https://api.mineskin.org/v2/skins?size=$size$suffix")
-                ?: return@withContext novaList to null
+            val body = (if (after == null) readDiskJson(diskKey, SKINS_TTL_MS) else null)
+                ?: httpGet("https://api.mineskin.org/v2/skins?size=$size$suffix")?.also {
+                    if (after == null) writeDiskJson(diskKey, it)
+                }
+                ?: (if (after == null) readDiskJson(diskKey, 0L) else null)
+                ?: return@withContext emptyList<MillidaSkinItem>() to null
             runCatching {
                 val root = JSONObject(body)
-                val arr = root.optJSONArray("skins") ?: return@runCatching novaList to null
+                val arr = root.optJSONArray("skins") ?: return@runCatching emptyList<MillidaSkinItem>() to null
                 val nextAfter = root.optJSONObject("pagination")
                     ?.optJSONObject("next")
                     ?.optString("after")
                     ?.takeIf { it.isNotBlank() && it != "null" }
-                val list = ArrayList<MillidaSkinItem>(novaList.size + arr.length())
-                list.addAll(novaList)
+                val list = ArrayList<MillidaSkinItem>(arr.length())
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     val uuid = o.optString("uuid").ifBlank { continue }
@@ -288,87 +476,161 @@ object MillidaWardrobeCatalog {
                         slim = slim,
                     )
                 }
-                list to nextAfter
-            }.getOrElse { novaList to null }
+                val pair = list to nextAfter
+                if (after == null && list.isNotEmpty()) {
+                    cachedCommunitySkinsPair[memKey] = pair
+                }
+                pair
+            }.getOrElse { emptyList<MillidaSkinItem>() to null }
         }
 
+    private val communityCapePlayers: List<String> = listOf(
+        // Batch 1 (iconic creators & legends)
+        "Notch", "Technoblade", "Grian", "MumboJumbo", "Ph1LzA", "CaptainSparklez", "Jeb_", "Dinnerbone",
+        "DanTDM", "TommyInnit", "Tubbo", "Ranboo", "Purpled", "Fruitberries", "Dream", "Sapnap",
+        "GeorgeNotFound", "Illumina", "Feinberg", "Couriway", "hannahxxrose", "Seapeekay", "Smajor1995", "Smallishbeans",
+        // Batch 2 (Hermitcraft, builders, technical)
+        "Etho", "BdoubleO100", "Docm77", "GoodTimesWithScar", "Geminitay", "PearlescentMoon", "ImpulseSV", "Tango",
+        "Wisp", "Punz", "Krinios", "Xisuma", "Zedaph", "Keralis", "VintageBeef", "Cubfan135",
+        "FalseSymmetry", "Iskall85", "RenDog", "JoeHills", "ZombieCleo", "Skizzleman", "Fwhip", "Shubble",
+        // Batch 3 (PvP, Bedwars, speedrun & SMP)
+        "ClownPierce", "Rekrap2", "Branzy", "Spoke", "Parrot", "Wemmbu", "JumperWho", "FlameFrags",
+        "Marlowww", "ItzRealMe", "Minemanner", "TapL", "Wallibear", "Gamerboy80", "Astelic", "Bombies",
+        "BedlessNoob", "Mydoeza", "Doogile", "K4yfour", "Silverr", "Dimeax", "Korbanoes", "Cxlvxn",
+        // Batch 4 (Community & content creators)
+        "Stampylonghead", "iBallisticSquid", "LDShadowLady", "Aphmau", "PrestonPlayz", "Unspeakable", "SSundee", "BajanCanadian",
+        "JeromeASF", "Vikkstar123", "HBomb94", "Antfrost", "BadBoyHalo", "Skeppy", "Quackity", "KarlJacobs",
+        "WilburSoot", "Ponk", "Puffy", "Foolish", "Sam", "Nihachu", "Fundy", "Eret",
+    )
+
+    private val capesDevProviders: List<Pair<String, String>> = listOf(
+        "optifine" to "OptiFine",
+        "minecraftcapes" to "MC Capes",
+        "labymod" to "LabyMod",
+        "tlauncher" to "TLauncher",
+        "skinmc" to "SkinMC",
+        "5zig" to "5zig",
+        "cloaksplus" to "Cloaks+",
+        "minecraft" to "Community",
+    )
+
+    val totalCommunityCapeBatches: Int
+        get() = (communityCapePlayers.size + 23) / 24
+
     /**
-     * Fetches popular skins from Nova Skin (minecraft.novaskin.me) public gallery/feed.
+     * Looks up ALL capes for ANY Minecraft player across 8 providers on capes.dev (3.69M+ capes indexed).
      */
-    private fun fetchNovaSkinGallery(): List<MillidaSkinItem> {
-        val body = httpGet("https://minecraft.novaskin.me/gallery/json?limit=24") ?: return emptyList()
-        return runCatching {
-            val arr = if (body.trimStart().startsWith("[")) org.json.JSONArray(body)
-            else JSONObject(body).optJSONArray("skins") ?: org.json.JSONArray()
-            val out = ArrayList<MillidaSkinItem>(arr.length())
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val id = o.optString("id").ifBlank { o.optString("url").substringAfterLast('/') }.ifBlank { continue }
-                val title = o.optString("title").ifBlank { o.optString("name") }.ifBlank { "NovaSkin #$id" }
-                val texUrl = o.optString("texture").takeIf { it.startsWith("http") }
-                    ?: "https://minecraft.novaskin.me/skin/$id/download"
-                val headUrl = o.optString("thumbnail").takeIf { it.startsWith("http") } ?: texUrl
-                out += MillidaSkinItem(
-                    id = "novaskin:$id",
-                    name = title,
-                    category = "Nova Skin",
-                    nick = id,
-                    textureUrl = texUrl,
-                    headUrl = headUrl,
-                    slim = o.optBoolean("slim", false),
-                )
-            }
-            out
-        }.getOrDefault(emptyList())
+    suspend fun lookupPlayerCapes(player: String): List<MillidaCapeItem> = withContext(Dispatchers.IO) {
+        val clean = player.trim()
+        if (clean.isBlank()) return@withContext emptyList()
+        val body = httpGet("https://api.capes.dev/load/${URLEncoder.encode(clean, "UTF-8")}")
+            ?: return@withContext emptyList()
+        parseCapesDevResponse(clean, body, ConcurrentHashMap.newKeySet())
     }
 
     /**
-     * Fetches community OptiFine / MinecraftCapes / LabyMod / SkinMC capes from capes.dev
-     * for iconic Minecraft players and appends them BELOW MeliDa & Official capes.
+     * Fetches community capes from capes.dev in paginated batches of 24 players across all 8 providers,
+     * backed by disk cache so reopening the Capes tab is instant.
      */
-    suspend fun fetchCommunityCapes(): List<MillidaCapeItem> = withContext(Dispatchers.IO) {
-        cachedCommunityCapes?.let { return@withContext it }
-        val players = listOf(
-            "Notch", "Technoblade", "Grian", "MumboJumbo", "Ph1LzA",
-            "CaptainSparklez", "xQc", "Jeb_", "Dinnerbone", "DanTDM",
-            "TommyInnit", "Tubbo", "Ranboo", "Purpled", "Fruitberries",
-            "Dream", "Sapnap", "GeorgeNotFound", "Illumina", "Feinberg",
-            "Couriway", "hannahxxrose", "Seapeekay", "Smajor1995", "Smallishbeans",
-        )
-        val seenHashes = HashSet<String>()
-        val result = ArrayList<MillidaCapeItem>()
-        for (player in players) {
-            val body = httpGet("https://api.capes.dev/load/${URLEncoder.encode(player, "UTF-8")}") ?: continue
-            runCatching {
-                val root = JSONObject(body)
-                val providers = listOf(
-                    "optifine" to "OptiFine",
-                    "minecraftcapes" to "MC Capes",
-                    "labymod" to "LabyMod",
-                    "skinmc" to "SkinMC",
-                    "minecraft" to "Community",
-                )
-                for ((key, tag) in providers) {
-                    val obj = root.optJSONObject(key) ?: continue
-                    if (!obj.optBoolean("exists", false)) continue
-                    val url = obj.optString("imageUrl").takeIf { it.startsWith("http") } ?: continue
-                    val imgHash = obj.optString("imageHash").ifBlank { url }
-                    if (!seenHashes.add(imgHash)) continue
-                    result += MillidaCapeItem(
-                        id = "comm_cape:${key}_${imgHash.take(12)}",
-                        name = "$player ($tag)",
-                        category = "Community Capes",
-                        rarity = tag.uppercase(),
-                        textureUrl = url,
-                        assetPath = null,
-                        previewUrl = null,
-                    )
-                }
+    suspend fun fetchCommunityCapes(batchIndex: Int = 0): List<MillidaCapeItem> = withContext(Dispatchers.IO) {
+        if (batchIndex == 0) {
+            cachedCommunityCapes?.let { if (it.isNotEmpty()) return@withContext it }
+        }
+        val start = batchIndex * 24
+        if (start >= communityCapePlayers.size) return@withContext emptyList()
+        val end = min(start + 24, communityCapePlayers.size)
+        val players = communityCapePlayers.subList(start, end)
+        val diskKey = "community_capes_batch_$batchIndex"
+        readDiskJson(diskKey, CAPES_TTL_MS)?.let { raw ->
+            val parsed = decodeCapeListJson(raw)
+            if (parsed.isNotEmpty()) {
+                if (batchIndex == 0) cachedCommunityCapes = parsed
+                return@withContext parsed
             }
         }
-        if (result.isNotEmpty()) cachedCommunityCapes = result
+
+        val seenHashes = ConcurrentHashMap.newKeySet<String>()
+        val result = ArrayList<MillidaCapeItem>()
+        val fetched = coroutineScope {
+            players.map { player ->
+                async(Dispatchers.IO) {
+                    capesDevSemaphore.withPermit {
+                        val body = httpGet("https://api.capes.dev/load/${URLEncoder.encode(player, "UTF-8")}")
+                            ?: return@withPermit emptyList()
+                        parseCapesDevResponse(player, body, seenHashes)
+                    }
+                }
+            }.awaitAll()
+        }
+        fetched.forEach { result.addAll(it) }
+        if (result.isNotEmpty()) {
+            writeDiskJson(diskKey, encodeCapeListJson(result))
+            if (batchIndex == 0) cachedCommunityCapes = result
+        }
         result
     }
+
+    private fun parseCapesDevResponse(
+        player: String,
+        body: String,
+        seenHashes: MutableSet<String>,
+    ): List<MillidaCapeItem> = runCatching {
+        val root = JSONObject(body)
+        val perPlayer = ArrayList<MillidaCapeItem>()
+        for ((key, tag) in capesDevProviders) {
+            val obj = root.optJSONObject(key) ?: continue
+            if (!obj.optBoolean("exists", false)) continue
+            val url = obj.optString("imageUrl").takeIf { it.startsWith("http") } ?: continue
+            val imgHash = obj.optString("imageHash").ifBlank { url }
+            if (!seenHashes.add(imgHash)) continue
+            perPlayer += MillidaCapeItem(
+                id = "comm_cape:${key}_${imgHash.take(12)}",
+                name = "$player ($tag)",
+                category = "Community Capes",
+                rarity = tag.uppercase(),
+                textureUrl = normalizeHttps(url),
+                assetPath = null,
+                previewUrl = null,
+                animatedHint = obj.optBoolean("animated", false),
+            )
+        }
+        perPlayer
+    }.getOrDefault(emptyList())
+
+    private fun encodeCapeListJson(list: List<MillidaCapeItem>): String {
+        val arr = JSONArray()
+        for (c in list) {
+            arr.put(JSONObject().apply {
+                put("id", c.id)
+                put("name", c.name)
+                put("category", c.category)
+                put("rarity", c.rarity)
+                put("textureUrl", c.textureUrl.orEmpty())
+                put("animatedHint", c.animatedHint)
+            })
+        }
+        return arr.toString()
+    }
+
+    private fun decodeCapeListJson(raw: String): List<MillidaCapeItem> = runCatching {
+        val arr = JSONArray(raw)
+        val out = ArrayList<MillidaCapeItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val url = o.optString("textureUrl").takeIf { it.startsWith("http") } ?: continue
+            out += MillidaCapeItem(
+                id = o.optString("id"),
+                name = o.optString("name"),
+                category = o.optString("category", "Community Capes"),
+                rarity = o.optString("rarity", "COMMUNITY"),
+                textureUrl = normalizeHttps(url),
+                assetPath = null,
+                previewUrl = null,
+                animatedHint = o.optBoolean("animatedHint", false),
+            )
+        }
+        out
+    }.getOrDefault(emptyList())
 
     suspend fun loadMaskBitmaps(items: List<MillidaCosmeticItem>, slim: Boolean): List<Bitmap> = withContext(Dispatchers.IO) {
         val urls = items.mapNotNull { item ->
@@ -383,16 +645,16 @@ object MillidaWardrobeCatalog {
     }
 
     /**
-     * Splits a vertical cape spritesheet (e.g., 64x512 or 64x1024 from Millida CDN) into animation frames.
-     * Standard 64x32 or 22x17 static capes return a single-element list.
+     * Splits a vertical cape spritesheet (e.g., 64x512 or 64x1568 from Millida CDN) into animation frames.
+     * Standard 64x32, 46x22 OptiFine, or 22x17 LabyMod static capes return a single-element list.
      */
     fun sliceCapeFrames(source: Bitmap): List<Bitmap> {
         val w = source.width
         val h = source.height
         if (w < 22 || h < 17) return emptyList()
-        val frameHeight = if (w >= 64) w / 2 else h
+        val frameHeight = capeFrameHeight(w, h)
         if (frameHeight <= 0 || h < frameHeight * 2) return listOf(source)
-        val count = (h / frameHeight).coerceIn(1, 48)
+        val count = (h / frameHeight).coerceIn(1, 64)
         return List(count) { idx ->
             Bitmap.createBitmap(source, 0, idx * frameHeight, w, frameHeight)
         }
@@ -400,9 +662,47 @@ object MillidaWardrobeCatalog {
 
     suspend fun loadBitmap(url: String?): Bitmap? {
         if (url.isNullOrBlank()) return null
-        bitmapCache[url]?.let { return it }
-        return withContext(Dispatchers.IO) {
-            fetchBitmapRaw(url)?.also { bitmapCache[url] = it }
+        val normalized = normalizeHttps(url)
+        bitmapCache[normalized]?.let { return it }
+
+        val deferred: CompletableDeferred<Bitmap?>
+        val shouldFetch: Boolean
+        inFlightMutex.withLock {
+            bitmapCache[normalized]?.let { return it }
+            val existing = inFlightBitmaps[normalized]
+            if (existing != null) {
+                deferred = existing
+                shouldFetch = false
+            } else {
+                deferred = CompletableDeferred()
+                inFlightBitmaps[normalized] = deferred
+                shouldFetch = true
+            }
+        }
+        if (!shouldFetch) return deferred.await()
+
+        return try {
+            val loaded = withContext(Dispatchers.IO) {
+                val key = urlCacheKey(normalized)
+                val diskFile = bitmapDiskDir?.let { File(it, "$key.png") }
+                if (diskFile != null && diskFile.exists() && diskFile.length() > 32L) {
+                    val decoded = runCatching { BitmapFactory.decodeFile(diskFile.absolutePath) }.getOrNull()
+                    if (decoded != null) return@withContext decoded
+                }
+                downloadSemaphore.withPermit {
+                    fetchBitmapRaw(normalized, diskFile)
+                }
+            }
+            if (loaded != null) {
+                bitmapCache[normalized] = loaded
+            }
+            deferred.complete(loaded)
+            loaded
+        } catch (t: Throwable) {
+            deferred.complete(null)
+            null
+        } finally {
+            inFlightMutex.withLock { inFlightBitmaps.remove(normalized) }
         }
     }
 
@@ -462,16 +762,18 @@ object MillidaWardrobeCatalog {
         for (item in items) {
             val previewRaw = loadBitmap(item.previewUrl)?.let { cropFirstSquareFrame(it) }
             val texRaw = loadBitmap(item.textureUrl)?.let { cropFirstSquareFrame(it) }
-            val primaryRaw = texRaw ?: previewRaw ?: continue
+            // Millida textureUrl files are raw UV atlases for Bedrock geometry.* models, not front sprites.
+            // Prefer previewRaw for 3D hats/glasses/ears/wings/backpacks/pets so they render cleanly instead of garbled UV slices.
+            val isCutoutSlot = item.slot in setOf("HAT", "HEAD", "EARS", "FACE", "WINGS", "BACK", "BANNER", "PET", "EFFECT")
+            val primaryRaw = (if (isCutoutSlot) previewRaw ?: texRaw else texRaw ?: previewRaw) ?: continue
 
             val croppedSprite = cropOpaqueBounds(primaryRaw)
-            val clothSource = texRaw ?: primaryRaw
+            val clothSource = if (isCutoutSlot) primaryRaw else (texRaw ?: primaryRaw)
             val clothFaces = buildTexSwatchFaces(clothSource)
-            val isSkinSheet = texRaw != null && (
+            val isSkinSheet = !isCutoutSlot && texRaw != null && (
                 (texRaw.width == 64 && (texRaw.height == 64 || texRaw.height == 32)) ||
-                    (texRaw.width == 128 && (texRaw.height == 128 || texRaw.height == 64)) ||
-                    (texRaw.width >= 64 && texRaw.width == texRaw.height && (texRaw.width and (texRaw.width - 1)) == 0)
-                )
+                    (texRaw.width == 128 && (texRaw.height == 128 || texRaw.height == 64))
+                ) && looksLikeSkinSheet(texRaw)
 
             fun emitExtrudedCutout(
                 sprite: Bitmap,
@@ -950,6 +1252,7 @@ object MillidaWardrobeCatalog {
     }
 
     suspend fun restoreSavedWardrobe(context: Context) {
+        init(context)
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val capeId = prefs.getString(KEY_ANIM_CAPE_ID, "").orEmpty()
         val capeUrl = prefs.getString(KEY_ANIM_CAPE_URL, "").orEmpty()
@@ -1005,25 +1308,89 @@ object MillidaWardrobeCatalog {
             ?: JSONArray()
     }
 
-    private fun httpGet(urlString: String): String? = runCatching {
-        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 6000
-            readTimeout = 8000
-            setRequestProperty("User-Agent", "CubiqLauncher/1.2.1")
-        }
-        if (conn.responseCode !in 200..299) return@runCatching null
-        conn.inputStream.bufferedReader().use { it.readText() }
-    }.getOrNull()
+    private fun looksLikeSkinSheet(bmp: Bitmap): Boolean {
+        val safe = if (bmp.config == Bitmap.Config.HARDWARE) bmp.copy(Bitmap.Config.ARGB_8888, false) else bmp
+        val unit = (safe.width / 64).coerceAtLeast(1)
+        val x0 = (20 * unit).coerceIn(0, safe.width - 1)
+        val y0 = (20 * unit).coerceIn(0, safe.height - 1)
+        val cw = (8 * unit).coerceIn(1, safe.width - x0)
+        val ch = (12 * unit).coerceIn(1, safe.height - y0)
+        val pixels = IntArray(cw * ch)
+        safe.getPixels(pixels, 0, cw, x0, y0, cw, ch)
+        val opaque = pixels.count { (it ushr 24) > 160 }
+        return opaque >= (pixels.size * 0.7f)
+    }
 
-    private fun fetchBitmapRaw(url: String): Bitmap? = runCatching {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 6000
-            readTimeout = 8000
-            setRequestProperty("User-Agent", "CubiqLauncher/1.2.1")
+    private fun httpGet(urlString: String): String? {
+        val candidates = buildFallbackUrls(urlString)
+        for (candidate in candidates) {
+            val body = runCatching {
+                val req = Request.Builder()
+                    .url(candidate)
+                    .header("User-Agent", "CubiqLauncher/1.2.1")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    resp.body.string()
+                }
+            }.getOrNull()
+            if (!body.isNullOrBlank()) return body
         }
-        if (conn.responseCode !in 200..299) return@runCatching null
-        conn.inputStream.use { BitmapFactory.decodeStream(it) }
-    }.getOrNull()
+        return null
+    }
+
+    private fun fetchBitmapRaw(url: String, diskFile: File? = null): Bitmap? {
+        val candidates = buildFallbackUrls(url)
+        for (candidate in candidates) {
+            val bytes = runCatching {
+                val req = Request.Builder()
+                    .url(candidate)
+                    .header("User-Agent", "CubiqLauncher/1.2.1")
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    resp.body.bytes()
+                }
+            }.getOrNull() ?: continue
+            val bmp = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+            if (bmp != null) {
+                if (diskFile != null) {
+                    runCatching {
+                        diskFile.parentFile?.mkdirs()
+                        diskFile.writeBytes(bytes)
+                    }
+                }
+                return bmp
+            }
+        }
+        return null
+    }
+
+    private fun buildFallbackUrls(url: String): List<String> {
+        val out = ArrayList<String>(3)
+        out += url
+        if (url.contains("cdn.millida.trade")) {
+            out += url.replace("cdn.millida.trade", "cdn.millida.net")
+        } else if (url.contains("cdn.millida.net")) {
+            out += url.replace("cdn.millida.net", "cdn.millida.trade")
+        } else if (url.contains("api.millida.net/v2/heads/texture/")) {
+            val hash = url.substringAfter("api.millida.net/v2/heads/texture/").substringBefore('?')
+            if (hash.isNotBlank()) out += "https://textures.minecraft.net/texture/$hash"
+        } else if (url.contains("api.millida.net/v2/heads/skin/")) {
+            val nick = url.substringAfter("api.millida.net/v2/heads/skin/").substringBefore('?')
+            if (nick.isNotBlank()) {
+                out += "https://mc-heads.net/skin/$nick"
+                out += "https://minotar.net/skin/$nick"
+            }
+        } else if (url.contains("api.millida.net/v2/heads/avatar/")) {
+            val nick = url.substringAfter("api.millida.net/v2/heads/avatar/").substringBefore('?')
+            if (nick.isNotBlank()) {
+                out += "https://mc-heads.net/avatar/$nick/96"
+                out += "https://minotar.net/helm/$nick/96.png"
+            }
+        }
+        return out
+    }
 
     private fun mojangSkin(id: String, name: String, hash: String, slim: Boolean): MillidaSkinItem =
         MillidaSkinItem(

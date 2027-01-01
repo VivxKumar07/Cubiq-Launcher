@@ -342,6 +342,48 @@ suspend fun CompressZipFile.extractFromZip(internalPath: String, outputDir: File
 }
 
 /**
+ * Resolves [relativePath] strictly inside this directory, preventing zip-slip / path traversal.
+ *
+ * Allows directory entries that normalize back to the root directory itself (e.g. `""`, `"."`,
+ * or `"./"`). Rejects absolute paths, null bytes, Windows drive prefixes, and any `..` segment
+ * that escapes outside this directory.
+ *
+ * @throws SecurityException if [relativePath] attempts to escape this directory.
+ */
+fun File.resolveInside(relativePath: String): File {
+    if (relativePath.indexOf('\u0000') >= 0) {
+        throw SecurityException("Illegal null byte in archive entry path: $relativePath")
+    }
+    val normalizedRelative = relativePath.replace('\\', '/')
+    if (normalizedRelative.startsWith("/") || Regex("^[a-zA-Z]:").containsMatchIn(normalizedRelative)) {
+        throw SecurityException("Illegal absolute archive entry path: $relativePath")
+    }
+
+    val rootFile = try {
+        this.canonicalFile
+    } catch (_: IOException) {
+        this.absoluteFile.toPath().normalize().toFile()
+    }
+    val rootPath = rootFile.toPath().normalize()
+    val candidatePath = rootPath.resolve(normalizedRelative).normalize()
+
+    if (!candidatePath.startsWith(rootPath)) {
+        throw SecurityException("Illegal path outside output directory: $relativePath")
+    }
+
+    val candidateFile = candidatePath.toFile()
+    val canonicalCandidate = try {
+        candidateFile.canonicalFile.toPath().normalize()
+    } catch (_: IOException) {
+        candidatePath
+    }
+    if (!canonicalCandidate.startsWith(rootPath)) {
+        throw SecurityException("Illegal symlink/canonical path outside output directory: $relativePath")
+    }
+    return candidateFile
+}
+
+/**
  * 抽象核心提取逻辑，适用于任何类型的 ZIP 条目
  */
 private suspend fun <T : ZipEntryBase> extractZipEntries(
@@ -360,8 +402,6 @@ private suspend fun <T : ZipEntryBase> extractZipEntries(
         else -> "$internalPath/"
     }
 
-    val rootPath = outputDir.absoluteFile.toPath().normalize()
-
     val createdDirs = HashSet<String>()
 
     withContext(Dispatchers.IO) {
@@ -377,23 +417,16 @@ private suspend fun <T : ZipEntryBase> extractZipEntries(
             val relative = name.removePrefix(prefix)
             if (relative.isEmpty()) continue
 
-            //防止路径穿越
-            if (relative.contains("../") || relative.contains("..\\")) {
-                throw SecurityException("Illegal path traversal detected: $name")
-            }
-
-            val targetFile = File(outputDir, relative)
-            val targetPath = targetFile.toPath().normalize()
-
-            if (!targetPath.startsWith(rootPath)) {
-                throw SecurityException("Illegal path outside output directory: $name")
-            }
-
+            //防止路径穿越（统一使用 resolveInside 校验，放行指向输出根目录的目录条目）
+            val targetFile = outputDir.resolveInside(relative)
             if (entry.isDirectory) {
                 val absDir = targetFile.absolutePath
                 if (createdDirs.add(absDir)) {
                     targetFile.mkdirs()
                 }
+                continue
+            }
+            if (targetFile.canonicalFile == outputDir.canonicalFile) {
                 continue
             }
 

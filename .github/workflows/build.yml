@@ -2,10 +2,35 @@ name: Build APK
 
 on:
   workflow_dispatch:
+    inputs:
+      variant:
+        description: "Build variant"
+        required: false
+        default: "Release"
+        type: choice
+        options:
+          - Release
+          - Debug
+      arch:
+        description: "Target architecture"
+        required: false
+        default: "arm64"
+        type: choice
+        options:
+          - arm64
+          - arm
+          - x86
+          - x86_64
+          - universal
+          - all
   workflow_call:
     inputs:
       variant:
         required: true
+        type: string
+      arch:
+        required: false
+        default: "all"
         type: string
     secrets:
       KEY_PASSWORD:
@@ -23,7 +48,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        arch: ["all", "arm", "arm64", "x86", "x86_64"]
+        arch: ${{ (inputs.arch == '' || inputs.arch == 'all') && fromJSON('["all","arm","arm64","x86","x86_64"]') || fromJSON(format('["{0}"]', inputs.arch)) }}
       fail-fast: false
 
     env:
@@ -52,10 +77,10 @@ jobs:
       - name: Build APK for ${{ matrix.arch }}
         run: |
           chmod +x gradlew
-          ./gradlew CubiqLauncher:assemble${{ inputs.variant }} -Darch=${{ matrix.arch }}
+          ./gradlew CubiqLauncher:assemble${{ inputs.variant || 'Release' }} -Darch=${{ matrix.arch }}
 
       - name: Upload Release APK for ${{ matrix.arch }}
-        if: inputs.variant == 'Release'
+        if: (inputs.variant || 'Release') == 'Release'
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
@@ -63,7 +88,7 @@ jobs:
           path: CubiqLauncher/build/outputs/apk/release/*.apk
 
       - name: Upload Release Mapping for ${{ matrix.arch }}
-        if: inputs.variant == 'Release'
+        if: (inputs.variant || 'Release') == 'Release'
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
@@ -71,7 +96,7 @@ jobs:
           path: CubiqLauncher/build/outputs/mapping/release/mapping.txt
 
       - name: Upload Debug APK for ${{ matrix.arch }}
-        if: inputs.variant == 'Debug'
+        if: (inputs.variant || 'Release') == 'Debug'
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
