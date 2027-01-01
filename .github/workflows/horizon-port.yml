@@ -13,8 +13,8 @@ jobs:
       RUSTC_BOOTSTRAP: "1"
       CARGO_PROFILE_RELEASE_DEBUG: "0"
       CARGO_PROFILE_RELEASE_LTO: "off"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "64"
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: "2"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "32"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "3"
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "3"
       CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-lc++_shared"
@@ -32,8 +32,18 @@ jobs:
       - name: Configure Android toolchain
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          if [ ! -d "$ANDROID_NDK_HOME" ]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+          if [ ! -d "$ANDROID_NDK_HOME/toolchains" ]; then
+            for attempt in 1 2 3; do
+              echo "Installing NDK 28.2.13676358 (attempt $attempt)..."
+              rm -rf "$ANDROID_NDK_HOME" "$ANDROID_HOME/.temp"
+              set +e
+              yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
+              rc=$?
+              set -e
+              if [ "$rc" -eq 0 ] && [ -d "$ANDROID_NDK_HOME/toolchains" ]; then break; fi
+              sleep 5
+            done
+            test -d "$ANDROID_NDK_HOME/toolchains"
           fi
           echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
           rustup component add rust-src

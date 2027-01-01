@@ -125,3 +125,85 @@ touch=client/"game/interface/android_touch.rs"
 anchor="fn touch_seen(&mut self) {"
 assert touch.read_text().count(anchor)==1
 touch.write_text(touch.read_text().replace(anchor,anchor+"\n        if winit::cubiq::active() { return; }"))
+
+# --- Cubiq Edition branding: replace H mark with green C emblem & RUST/JAVA EDITION with CUBIQ EDITION ---
+import json
+mark_dst = root / "crates/horizon-client/assets/horizon/textures/gui/mark.png"
+shutil.copy("native/assets/cubiq_mark.png", mark_dst)
+
+profile_lines = root / "crates/horizon-client-gameplay/src/profile_lines.rs"
+pl_text = profile_lines.read_text(encoding="utf-8")
+assert 'fallback: "H".into()' in pl_text
+profile_lines.write_text(pl_text.replace('fallback: "H".into()', 'fallback: "C".into()', 1), encoding="utf-8")
+
+settings_draw = root / "crates/horizon-client-ui/src/settings_shell/draw.rs"
+sd_text = settings_draw.read_text(encoding="utf-8")
+old_mark = '''pub(crate) fn mark(batch: &mut HudBatch, atlas: &HudAtlas, cols: &Columns, title: &str) {
+    let (x, y) = (cols.side_x, cols.side_y);
+    style::fill(batch, atlas, [x, y + 2.0, 6.0, 6.0], style::accent());
+    let horizon = Text::literal("Horizon");
+    batch.text_styled(atlas, &horizon, x + 10.0, y, style::WHITE, true);
+    let title = Text::literal(title);
+    batch.text_styled(atlas, &title, x, y + 10.0, style::muted(), true);
+}'''
+new_mark = '''pub(crate) fn mark(batch: &mut HudBatch, atlas: &HudAtlas, cols: &Columns, title: &str) {
+    let (x, y) = (cols.side_x, cols.side_y);
+    if let Some(r) = atlas.sprites.get("horizon:gui/mark").copied() { batch.rect_uv(x, y, 9.0, 9.0, r, u32::MAX); }
+    let cubiq = Text::literal("Cubiq");
+    batch.text_styled(atlas, &cubiq, x + 12.0, y, style::WHITE, true);
+    let title = Text::literal(title);
+    batch.text_styled(atlas, &title, x, y + 10.0, style::muted(), true);
+}'''
+assert sd_text.count(old_mark) == 1
+settings_draw.write_text(sd_text.replace(old_mark, new_mark, 1), encoding="utf-8")
+
+edition_dst = root / "crates/horizon-client-render/src/title_edition/cubiq_edition.rgba"
+shutil.copy("native/assets/cubiq_edition.rgba", edition_dst)
+atlas_rs = root / "crates/horizon-client-render/src/hud/atlas.rs"
+at_text = atlas_rs.read_text(encoding="utf-8")
+old_ed_block = '''        let extras_enabled =
+            crate::extras::HORIZON_EXTRAS.load(std::sync::atomic::Ordering::Relaxed);
+        let live_edition = extras_enabled
+            && !images
+                .iter()
+                .any(|i| i.0 == crate::title_edition::LIVE_SPRITE);
+        let edition_palette = if extras_enabled
+            && let Some(edition) = images
+                .iter_mut()
+                .find(|i| i.0 == crate::title_edition::SPRITE)
+            && let Some((pixels, palette)) =
+                crate::title_edition::rust_edition_with_palette(edition.1, edition.2, &edition.3)
+        {
+            edition.3 = pixels;
+            live_edition.then_some(palette)
+        } else {
+            None
+        };'''
+new_ed_block = '''        let cubiq_edition_rgba = include_bytes!("../title_edition/cubiq_edition.rgba");
+        if let Some(edition) = images
+            .iter_mut()
+            .find(|i| i.0 == crate::title_edition::SPRITE)
+        {
+            edition.1 = crate::title_edition::WIDTH as u32;
+            edition.2 = crate::title_edition::HEIGHT as u32;
+            edition.3 = cubiq_edition_rgba.to_vec();
+        } else {
+            images.push((
+                crate::title_edition::SPRITE.into(),
+                crate::title_edition::WIDTH as u32,
+                crate::title_edition::HEIGHT as u32,
+                cubiq_edition_rgba.to_vec(),
+            ));
+        }
+        let edition_palette: Option<crate::title_edition::Palette> = None;'''
+assert at_text.count(old_ed_block) == 1
+atlas_rs.write_text(at_text.replace(old_ed_block, new_ed_block, 1), encoding="utf-8")
+
+# Rebrand user-visible Horizon labels in en_us.json to Cubiq Edition (keep URLs/commands/keys intact).
+lang_path = root / "crates/horizon-client/assets/horizon/lang/en_us.json"
+lang = json.loads(lang_path.read_text(encoding="utf-8"))
+for k, v in list(lang.items()):
+    if isinstance(v, str) and "http" not in v and "horizon-prepare" not in v:
+        lang[k] = v.replace("Horizon's", "Cubiq's").replace("Horizon", "Cubiq")
+lang_path.write_text(json.dumps(lang, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+print("Applied Cubiq C mark, CUBIQ EDITION title banner, and Cubiq UI labels!")
