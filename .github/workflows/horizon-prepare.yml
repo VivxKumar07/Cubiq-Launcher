@@ -1,0 +1,21 @@
+name: Build Cubiq 26.4.1 resource preparer
+on:
+  push:
+    branches: [port/horizon-26.4.1]
+    paths: ['.github/workflows/horizon-prepare.yml']
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: horizon-rust/horizon
+          ref: 03eb48c5ff19390eebe025892885fa6f82c3fedb
+          persist-credentials: false
+      - run: cargo build --locked --release -p horizon-prepare
+      - uses: actions/upload-artifact@v4
+        with:
+          name: horizon-prepare-windows
+          path: target/release/horizon-prepare.exe
