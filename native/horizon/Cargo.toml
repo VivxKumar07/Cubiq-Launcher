@@ -1,0 +1,15 @@
+[package]
+name = "cubiq-horizon-android"
+version = "0.1.0"
+edition = "2021"
+license = "LGPL-3.0-or-later"
+
+[lib]
+name = "horizon_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+horizon-client = { path = "../horizon-client", default-features = false, features = ["audio"] }
+horizon-mod-host = { path = "../horizon-mod-host", default-features = false }
+winit = { version = "0.30.13", features = ["android-native-activity"] }
+jni = "0.21.1"

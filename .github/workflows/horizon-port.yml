@@ -1,0 +1,99 @@
+name: Cubiq Horizon 26.4.1 ARM64
+on:
+  push:
+    branches: [fix/rust-2641-install-and-input]
+    paths: ['native/**', '.github/workflows/horizon-port.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      RUSTC_BOOTSTRAP: "1"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "32"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "3"
+      CARGO_INCREMENTAL: "0"
+      CARGO_BUILD_JOBS: "3"
+      CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-lc++_shared"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: horizon-rust/horizon
+          ref: 03eb48c5ff19390eebe025892885fa6f82c3fedb
+          path: engine
+          persist-credentials: false
+      - run: python3 native/prepare.py
+      - name: Configure Android toolchain
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          if [ ! -d "$ANDROID_NDK_HOME/toolchains" ]; then
+            for attempt in 1 2 3; do
+              echo "Installing NDK 28.2.13676358 (attempt $attempt)..."
+              rm -rf "$ANDROID_NDK_HOME" "$ANDROID_HOME/.temp"
+              set +e
+              yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
+              rc=$?
+              set -e
+              if [ "$rc" -eq 0 ] && [ -d "$ANDROID_NDK_HOME/toolchains" ]; then break; fi
+              sleep 5
+            done
+            test -d "$ANDROID_NDK_HOME/toolchains"
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
+          rustup component add rust-src
+          rustup target add aarch64-linux-android
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$bin/aarch64-linux-android28-clang"
+          # Starling build_apk.py uses LLVM emulated TLS for the entire graph,
+          # including std, to avoid exhausting Bionic's pthread key pool.
+          runtime=("$bin"/../lib/clang/*/lib/linux/libclang_rt.builtins-aarch64-android.a)
+          test -f "${runtime[0]}"
+          # Extract the weak emutls definition as an object. A lazy archive can
+          # leave the helper undefined in a cdylib even with -u.
+          echo "CUBIQ_BUILTINS=${runtime[0]}" >> "$GITHUB_ENV"
+          member=$("$bin/llvm-ar" t "${runtime[0]}" | grep -E '(^|/)emutls(\.c)?\.o$')
+          "$bin/llvm-ar" p "${runtime[0]}" "$member" > "$RUNNER_TEMP/emutls.o"
+          "$bin/llvm-nm" --defined-only "$RUNNER_TEMP/emutls.o" | grep __emutls_get_address
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS=$CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS -Z has-thread-local=yes" >> "$GITHUB_ENV"
+          echo "$bin" >> "$GITHUB_PATH"
+          echo "CC_aarch64_linux_android=$bin/aarch64-linux-android28-clang" >> "$GITHUB_ENV"
+          echo "CXX_aarch64_linux_android=$bin/aarch64-linux-android28-clang++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$bin/llvm-ar" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android28-clang" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            engine/target
+          key: horizon-arm64-03eb48c-v1-${{ github.run_id }}
+          restore-keys: horizon-arm64-03eb48c-v1-
+          save-always: true
+      - name: Build game library
+        working-directory: engine
+        run: |
+          cargo rustc --release -Zbuild-std=std,panic_unwind --target aarch64-linux-android -p cubiq-horizon-android --lib -- -C link-arg="$RUNNER_TEMP/emutls.o" -C link-arg="$CUBIQ_BUILTINS" -C link-arg=-Wl,-z,defs
+      - name: Verify ARM64 NativeActivity exports
+        run: |
+          cp engine/target/aarch64-linux-android/release/libhorizon_android.so .
+          llvm-readelf -h libhorizon_android.so | grep AArch64
+          llvm-nm -D --defined-only libhorizon_android.so > exports.txt
+          grep ' ANativeActivity_onCreate$' exports.txt
+          llvm-readelf --dyn-syms --wide libhorizon_android.so | awk '$7=="UND" {print $8}' | tee unresolved.txt
+          if grep -x __emutls_get_address unresolved.txt; then echo "Emulated TLS missing"; exit 1; fi
+          test "$(grep -c Java_dev_horizon_android_HorizonActivity_native exports.txt)" = 7
+          llvm-readelf -d libhorizon_android.so | grep libaaudio.so
+          llvm-strip --strip-unneeded libhorizon_android.so
+          sha256sum libhorizon_android.so > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: experimental-26.4.1-arm64-v8a
+          path: |
+            libhorizon_android.so
+            exports.txt
+            SHA256SUMS

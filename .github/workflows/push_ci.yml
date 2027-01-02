@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - '**'
+    paths-ignore: ['native/**', '.github/workflows/horizon-port.yml', '.github/workflows/push_ci.yml']
   workflow_dispatch:
 
 jobs:
@@ -11,6 +12,7 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       variant: Debug
+      arch: arm64
     secrets:
       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
       STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
