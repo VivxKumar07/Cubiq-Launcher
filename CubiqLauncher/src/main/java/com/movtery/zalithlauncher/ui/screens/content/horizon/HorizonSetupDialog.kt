@@ -57,7 +57,11 @@ fun HorizonSetupDialog(
     val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
     val installState by HorizonManager.installState.collectAsState()
     var forceReinstall by remember { mutableStateOf(false) }
-    val isAlreadyInstalled = remember(installState, forceReinstall) { HorizonManager.isInstalled(context) }
+    val revision by HorizonManager.installationRevision.collectAsState()
+    val selected by HorizonManager.selectedEditionId.collectAsState()
+    val isAlreadyInstalled = remember(installState, forceReinstall, selected, revision) {
+        HorizonManager.isInstalled(context)
+    }
     val customColors = com.movtery.zalithlauncher.ui.theme.CubiqCustomizationManager.state.resolveColors()
 
     Dialog(
@@ -118,7 +122,7 @@ fun HorizonSetupDialog(
                             fontSize = 17.sp
                         )
                         Text(
-                            text = "Minecraft Cubiq Edition (26.3) is ready to play.",
+                            text = "Minecraft Cubiq Edition (${HorizonManager.getSelectedEditionId(context)}) is ready to play.",
                             color = Color(0xFF9CA3AF),
                             fontFamily = MinecraftFontFamily,
                             fontSize = 12.sp

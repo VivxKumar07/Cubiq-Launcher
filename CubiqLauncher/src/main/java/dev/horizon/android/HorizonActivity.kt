@@ -160,7 +160,7 @@ import kotlin.math.roundToInt
  * Native host activity for Horizon (Minecraft Rust Edition).
  * Hosts the launcher controls UI (ZL1, ZL2, Mojo, Pocket) and forwards all game controls,
  * mouse/cursor, scroll, gamepad, gyro, and unconsumed multi-touch gestures directly into
- * NativeActivity's AInputQueue for libhorizon_android.so (winit).
+ * NativeActivity's AInputQueue for libhorizon_2641.so (winit).
  */
 open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner, OnBackPressedDispatcherOwner, ActivityResultRegistryOwner, CubiqScreenRecorder.GameSurfaceProvider {
 
@@ -432,22 +432,8 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 // Activate Cubiq's existing controls, layouts, layers, and pointer grab bridge inside 26.4.1.
                 runCatching { android.system.Os.setenv("CUBIQ_OVERLAY", "1", true) }
 
-                val horizonLoaded = runCatching {
-                    System.loadLibrary("horizon_android")
-                    Log.i(TAG, "Loaded bundled libhorizon_android.so via System.loadLibrary")
-                    true
-                }.getOrDefault(false)
-
-                if (!horizonLoaded) {
-                    val v264Lib = File(nativeLibDir, "26.4.1/libhorizon_android.so")
-                    val fallbackLib = if (v264Lib.isFile) v264Lib else File(nativeLibDir, "libhorizon_android.so")
-                    if (fallbackLib.exists()) {
-                        runCatching {
-                            System.load(fallbackLib.absolutePath)
-                            Log.i(TAG, "Loaded fallback libhorizon_android.so from ${fallbackLib.absolutePath}")
-                        }
-                    }
-                }
+                // The JNI input queue and NativeActivity must come from the same engine.
+                System.loadLibrary("horizon_2641")
             } catch (_: Throwable) {}
         }
     }
@@ -1951,7 +1937,7 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         }
 
         LaunchedEffect(Unit) {
-            // libhorizon_android.so does not invoke firstFrame(), so dismiss quickly once running.
+            // libhorizon_2641.so does not invoke firstFrame(), so dismiss quickly once running.
             val deadline = splashStartedAt + 4_000L
             var step = 0
             while (isActive && showSplash) {

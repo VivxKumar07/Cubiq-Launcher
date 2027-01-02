@@ -165,7 +165,8 @@ fun CubiqEditionInstallationsManager(
     var refreshTick by remember { mutableIntStateOf(0) }
     val editions = HorizonManager.availableEditions
 
-    val installedCount = remember(refreshTick, installState) {
+    val revision by HorizonManager.installationRevision.collectAsState()
+    val installedCount = remember(refreshTick, installState, revision) {
         editions.count { HorizonManager.isInstalled(context, it.id) }
     }
 
@@ -205,10 +206,10 @@ fun CubiqEditionInstallationsManager(
         }
 
         editions.forEach { release ->
-            val installed = remember(release.id, refreshTick, installState) {
+            val installed = remember(release.id, refreshTick, installState, revision) {
                 HorizonManager.isInstalled(context, release.id)
             }
-            val engineReady = remember(release.id, refreshTick, installState) {
+            val engineReady = remember(release.id, refreshTick, installState, revision) {
                 HorizonManager.isEngineDownloadableOrLocal(context, release.id)
             }
             val isInstallingThis = activeSetupVersion == release.id &&
@@ -228,7 +229,7 @@ fun CubiqEditionInstallationsManager(
                     } else {
                         Toast.makeText(
                             context,
-                            "Horizon ${release.vanillaVersion} desktop is out! Android arm64 engine (.so) is coming soon.",
+                            "Install the ARM64 build with the ${release.vanillaVersion} engine.",
                             Toast.LENGTH_LONG,
                         ).show()
                     }
@@ -349,7 +350,7 @@ fun RustInstallationCard(
 
                         Text(
                             text = if (!engineAvailable && !isInstalled) {
-                                "Desktop 26.4.1 released · Android .so pending"
+                                "Requires the ARM64 engine build"
                             } else {
                                 release.subtitle
                             },

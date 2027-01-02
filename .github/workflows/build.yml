@@ -100,16 +100,34 @@ jobs:
           gh release download cubiq-rust-engine-v1 --repo "${{ github.repository }}" \
             --pattern "libsunrise_android.so" \
             --dir CubiqLauncher/src/main/jniLibs/arm64-v8a --clobber
-          # Replace bundled 26.3 libhorizon_android.so with Cubiq's optimized 26.4.1 engine (C emblem + CUBIQ EDITION logo + Cubiq controls).
+          # Package the dedicated ARM64 engine and verify its JNI-compatible build.
           gh release download cubiq-horizon-26.4.1-v1 --repo "${{ github.repository }}" \
-            --pattern "libhorizon_android.so" \
-            --dir CubiqLauncher/src/main/jniLibs/arm64-v8a --clobber
-          ls -lh CubiqLauncher/src/main/jniLibs/arm64-v8a/libsunrise_android.so CubiqLauncher/src/main/jniLibs/arm64-v8a/libhorizon_android.so CubiqLauncher/src/main/assets/prepare-kit.zip
+            --pattern "libhorizon_android.so" --dir /tmp/engine2641
+          echo "87ff9b5e7d791bc0d246cdeaa09ad8c5a60d80bd521cc659c3b2e783f81c24b7  /tmp/engine2641/libhorizon_android.so" | sha256sum -c -
+          mv /tmp/engine2641/libhorizon_android.so CubiqLauncher/src/main/jniLibs/arm64-v8a/libhorizon_2641.so
+          ls -lh CubiqLauncher/src/main/jniLibs/arm64-v8a/libsunrise_android.so CubiqLauncher/src/main/jniLibs/arm64-v8a/libhorizon_2641.so CubiqLauncher/src/main/assets/prepare-kit.zip
 
       - name: Build APK for ${{ matrix.arch }}
         run: |
           chmod +x gradlew
           ./gradlew CubiqLauncher:assemble${{ inputs.variant || 'Release' }} -Darch=${{ matrix.arch }}
+
+      - name: Verify ARM64 Rust engines and 26.4.1 resources
+        if: matrix.arch == 'arm64'
+        run: |
+          python3 - <<'PY'
+          import io, json, pathlib, zipfile
+          apk, = pathlib.Path("CubiqLauncher/build/outputs/apk").glob("*/*.apk")
+          with zipfile.ZipFile(apk) as package:
+              for lib in ("libsunrise_android.so", "libhorizon_2641.so"):
+                  assert package.getinfo("lib/arm64-v8a/" + lib).file_size > 1_000_000, lib
+              with zipfile.ZipFile(io.BytesIO(package.read("assets/engine-data-26.4.1.zip"))) as tables:
+                  manifest = json.loads(tables.read("horizon-resources.json"))
+                  assert manifest["minecraft"] == "26.4.1" and manifest["schema"] == 7
+                  assert len(tables.namelist()) == 34 and tables.testzip() is None
+                  for name in ("registries.json", "facts.json", "model-states.json", "worldgen/block_flags.json"):
+                      assert tables.getinfo(name).file_size > 2, name
+          PY
 
       - name: Upload Release APK for ${{ matrix.arch }}
         if: (inputs.variant || 'Release') == 'Release'

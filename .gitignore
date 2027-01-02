@@ -52,3 +52,5 @@ generate_asset_pack.py
 .vs/
 .zcodeignore
 release-apks/
+
+/CubiqLauncher/src/main/jniLibs/arm64-v8a/libhorizon_2641.so

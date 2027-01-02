@@ -33,6 +33,9 @@ data class CubiqEditionRelease(
 )
 
 object HorizonManager {
+    private const val CURRENT = "26.4.1"
+    private val _installationRevision = MutableStateFlow(0)
+    val installationRevision = _installationRevision.asStateFlow()
     const val VANILLA_VERSION = "26.3"
     const val PINNED_CLIENT_SHA1 = "e877b6a07acd633fb3bb475002175cec036e7b87"
     const val VERSION_MANIFEST_URL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
@@ -63,7 +66,7 @@ object HorizonManager {
             subtitle = "Cubiq Rust Engine · Latest 26.4.1",
             badge = "LATEST",
             engineSoUrl = null,
-            pinnedClientSha1 = null,
+            pinnedClientSha1 = "c51ee711a01fe08367403248f57ab6be85b372ac",
             bundledEngineSupported = true,
         ),
     )
@@ -81,7 +84,7 @@ object HorizonManager {
         val saved = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_SELECTED_EDITION, VANILLA_VERSION)
             .orEmpty()
-        val resolved = availableEditions.find { it.id == saved }?.id ?: VANILLA_VERSION
+        val resolved = if (saved == "26.4") CURRENT else getRelease(saved).id
         if (_selectedEditionId.value != resolved) _selectedEditionId.value = resolved
         return resolved
     }
@@ -155,20 +158,12 @@ object HorizonManager {
     }
 
     fun hasEngineBinary(context: Context, versionId: String): Boolean {
-        if (versionId == VANILLA_VERSION) {
-            val starlingSo = File(context.applicationInfo.nativeLibraryDir, "libsunrise_android.so")
-            if (starlingSo.isFile && starlingSo.length() > 100_000L) return true
+        val name = when (versionId) {
+            VANILLA_VERSION -> "libsunrise_android.so"
+            CURRENT -> "libhorizon_2641.so"
+            else -> return false
         }
-        val isolated = getEngineSoFile(context, versionId)
-        if (isolated.isFile && isolated.length() > 1_000_000L) return true
-        val rel = getRelease(versionId)
-        if (rel.bundledEngineSupported) {
-            val sysSo = File(context.applicationInfo.nativeLibraryDir, "libhorizon_android.so")
-            if (sysSo.isFile && sysSo.length() > 1_000_000L) return true
-            val legacySo = File(context.filesDir, "app_data/lib/libhorizon_android.so")
-            if (legacySo.isFile && legacySo.length() > 1_000_000L) return true
-        }
-        return false
+        return File(context.applicationInfo.nativeLibraryDir, name).length() > 100_000L
     }
 
     fun isEngineDownloadableOrLocal(context: Context, versionId: String): Boolean {
@@ -181,6 +176,7 @@ object HorizonManager {
             if (dir.exists()) dir.deleteRecursively()
             val soFile = getEngineSoFile(context, versionId)
             if (soFile.exists()) soFile.delete()
+            _installationRevision.value++
             true
         }.getOrDefault(false)
     }
@@ -272,16 +268,23 @@ object HorizonManager {
 
     fun isInstalled(context: Context, versionId: String = getSelectedEditionId(context)): Boolean {
         // 26.3 launches the clean Starling engine directly; Starling handles its own 26.3 setup/data.
-        if (versionId == VANILLA_VERSION) {
-            val starlingSo = File(context.applicationInfo.nativeLibraryDir, "libsunrise_android.so")
-            if (starlingSo.isFile && starlingSo.length() > 100_000L) return true
-        }
+        if (versionId == VANILLA_VERSION) return hasEngineBinary(context, versionId)
         val root = getHorizonClientDir(context, versionId)
-        val hasResources = File(root, "horizon-resources.json").isFile
-        val hasManifest = File(root, "android-downloads-v2.json").isFile
-        val hasTextures = File(root, "assets/minecraft/textures").isDirectory
+        return hasEngineBinary(context, versionId) && prepared(root, versionId)
+    }
 
-        return hasResources && hasManifest && hasTextures
+    private fun prepared(root: File, version: String): Boolean {
+        if (!File(root, "android-downloads-v2.json").isFile ||
+            !File(root, "assets/minecraft/textures").isDirectory) return false
+        if (version == VANILLA_VERSION) return File(root, "horizon-resources.json").isFile
+        return runCatching {
+            val manifest = JSONObject(File(root, "horizon-resources.json").readText())
+            manifest.optString("minecraft") == version && manifest.optInt("schema") == 7 &&
+                manifest.optString("client_sha256") == "32a48281531d930e37901a7dda4bfa945f4ad92cbd3bd00308bfcc63a52809a1" &&
+                listOf("registries.json", "facts.json", "model-states.json", "items.json",
+                    "worldgen/block_flags.json", "block-tags.json", "assets/minecraft/lang/en_us.json")
+                    .all { File(root, it).length() > 2 }
+        }.getOrDefault(false)
     }
 
     fun prepareEngineData(context: Context): Boolean {
@@ -343,7 +346,10 @@ object HorizonManager {
             }
         }
 
-        return candidates.firstOrNull { it.exists() && it.isFile && it.length() > 5_000_000L }
+        val expected = getRelease(versionId).pinnedClientSha1
+        return candidates.distinct().firstOrNull {
+            it.isFile && it.length() > 5_000_000L && (expected == null || calculateSha1(it) == expected)
+        }
     }
 
     fun prepareResourcesFromJar(
@@ -354,14 +360,22 @@ object HorizonManager {
     ) {
         targetDir.mkdirs()
 
-        // 1. Only unpack 26.3's bundled engine-data.zip tables for 26.3 — never overwrite 26.4.1 with 26.3 tables.
-        val isLegacy263 = targetDir.name.contains(VANILLA_VERSION)
-        if (isLegacy263) {
-            onProgress("Unpacking engine data tables...", 0.05f)
-            unpackEngineData(context, targetDir, force = true)
-            prepareEngineData(context)
+        onProgress("Unpacking engine data tables...", 0.05f)
+        if (targetDir.name.removePrefix("stage-") == CURRENT) {
+            context.assets.open("engine-data-26.4.1.zip").use { input ->
+                java.util.zip.ZipInputStream(input.buffered()).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        if (entry.isDirectory) continue
+                        val output = File(targetDir, entry.name)
+                        require(output.canonicalFile.startsWith(targetDir.canonicalFile))
+                        output.parentFile?.mkdirs()
+                        output.outputStream().use { zip.copyTo(it) }
+                    }
+                }
+            }
         } else {
-            onProgress("Preparing ${targetDir.name} client data...", 0.05f)
+            check(unpackEngineData(context, targetDir, force = true)) { "Failed to load 26.3 tables" }
         }
 
         // 2. Extract client.jar assets and data preserving hierarchy
@@ -374,7 +388,8 @@ object HorizonManager {
                 val entry = entries.nextElement()
                 count++
                 val name = entry.name
-                if ((name.startsWith("assets/") || name.startsWith("data/")) && !entry.isDirectory) {
+                if ((name == "pack.png" || name.startsWith("assets/") || name.startsWith("data/")) && !entry.isDirectory) {
+                    require(".." !in name.split('/'))
                     val outFile = File(targetDir, name)
                     outFile.parentFile?.mkdirs()
                     zip.getInputStream(entry).use { inStream ->
@@ -407,7 +422,9 @@ object HorizonManager {
         // 5. Finalize metadata markers
         onProgress("Finalizing metadata markers...", 0.95f)
         File(targetDir, "android-downloads-v2.json").writeText("{\"schema\":2}", Charsets.UTF_8)
-        File(targetDir, "audio-complete.json").writeText("{}", Charsets.UTF_8)
+        if (targetDir.name.removePrefix("stage-") == VANILLA_VERSION) {
+            File(targetDir, "audio-complete.json").writeText("{}", Charsets.UTF_8)
+        }
 
         Logger.info("HorizonManager", "Completed preparation of Horizon resources in ${targetDir.absolutePath}")
     }
@@ -546,54 +563,12 @@ object HorizonManager {
         setupJob = CoroutineScope(Dispatchers.IO).launch {
             try {
                 _installState.value = InstallState.Preparing
-                prepareEngineData(context)
-
-                // 1. Ensure Rust Engine Native Binary (libhorizon_android.so) exists for this edition
-                val nativeLibDir = File(context.filesDir, "app_data/lib")
-                nativeLibDir.mkdirs()
-                val isolatedSoFile = getEngineSoFile(context, release.id)
-                isolatedSoFile.parentFile?.mkdirs()
-
-                if (!isolatedSoFile.exists() || isolatedSoFile.length() < 1_000_000L) {
-                    val sysSo = File(context.applicationInfo.nativeLibraryDir, "libhorizon_android.so")
-                    val legacySo = File(nativeLibDir, "libhorizon_android.so")
-                    if (release.bundledEngineSupported && sysSo.exists() && sysSo.length() > 1_000_000L) {
-                        sysSo.copyTo(isolatedSoFile, overwrite = true)
-                        Logger.info("HorizonManager", "Copied bundled libhorizon_android.so for ${release.id} (${sysSo.length()} bytes)")
-                    } else if (release.bundledEngineSupported && legacySo.exists() && legacySo.length() > 1_000_000L) {
-                        legacySo.copyTo(isolatedSoFile, overwrite = true)
-                    } else if (!release.engineSoUrl.isNullOrBlank()) {
-                        _installState.value = InstallState.Downloading(
-                            currentBytes = 0,
-                            totalBytes = 35_000_000L,
-                            currentItem = "Downloading ${release.displayName} Engine...",
-                            percent = 0.05f
-                        )
-                        val tempSo = File(isolatedSoFile.parentFile, "libhorizon_android.so.tmp")
-                        runCatching {
-                            var dlBytes = 0L
-                            downloadFileWithProgress(release.engineSoUrl, tempSo) { chunk ->
-                                dlBytes += chunk
-                                _installState.value = InstallState.Downloading(
-                                    currentBytes = dlBytes,
-                                    totalBytes = 35_000_000L,
-                                    currentItem = "${release.displayName} Engine",
-                                    percent = (dlBytes.toFloat() / 35_000_000f).coerceIn(0f, 1f)
-                                )
-                            }
-                            if (tempSo.exists() && tempSo.length() > 1_000_000L) {
-                                tempSo.renameTo(isolatedSoFile)
-                            }
-                        }.onFailure {
-                            tempSo.delete()
-                        }
-                    }
-                }
+                check(hasEngineBinary(context, release.id)) { "This APK lacks the ${release.id} engine. Install the ARM64 build." }
 
                 val targetDir = getHorizonClientDir(context, release.id)
                 val stage = File(context.filesDir, ".local/horizon-client/stage-${release.id}")
-                if (stage.exists()) stage.deleteRecursively()
-                stage.mkdirs()
+                if (stage.exists()) check(stage.deleteRecursively())
+                check(stage.mkdirs())
 
                 // Check if local client jar already exists for this edition
                 val localJar = findLocalClientJar(context, release.id)
@@ -615,18 +590,9 @@ object HorizonManager {
                     for (i in 0 until versions.length()) {
                         val v = versions.getJSONObject(i)
                         val id = v.getString("id")
-                        if (id == release.vanillaVersion || id.startsWith("${release.vanillaVersion}.")) {
+                        if (id == release.vanillaVersion) {
                             versionMetaUrl = v.getString("url")
-                            if (id == release.vanillaVersion) break
-                        }
-                    }
-                    if (versionMetaUrl == null) {
-                        for (i in 0 until versions.length()) {
-                            val v = versions.getJSONObject(i)
-                            if (v.getString("type") == "release") {
-                                versionMetaUrl = v.getString("url")
-                                break
-                            }
+                            break
                         }
                     }
                     if (versionMetaUrl == null) {
@@ -653,6 +619,10 @@ object HorizonManager {
                             percent = pct
                         )
                     }
+                    check(downloadedJar.length() == clientSize &&
+                        calculateSha1(downloadedJar) == (release.pinnedClientSha1 ?: clientObj.getString("sha1"))) {
+                        "Minecraft ${release.id} download is incomplete or has the wrong checksum"
+                    }
                     downloadedJar
                 }
 
@@ -667,8 +637,18 @@ object HorizonManager {
 
                 // Finalizing
                 _installState.value = InstallState.Finalizing
-                if (targetDir.exists()) targetDir.deleteRecursively()
-                stage.renameTo(targetDir)
+                check(prepared(stage, release.id)) { "Incomplete ${release.id} resources. Retry installation." }
+                val backup = File(targetDir.parentFile, "backup-${release.id}")
+                if (backup.exists() && !targetDir.exists()) check(backup.renameTo(targetDir))
+                if (backup.exists()) check(backup.deleteRecursively())
+                if (targetDir.exists()) check(targetDir.renameTo(backup)) { "Cannot back up current installation" }
+                if (!stage.renameTo(targetDir)) {
+                    if (backup.exists()) check(backup.renameTo(targetDir)) { "Could not restore ${backup.path}" }
+                    error("Cannot move prepared files into place")
+                }
+                check(isInstalled(context, release.id)) { "Installed files failed verification" }
+                backup.deleteRecursively()
+                _installationRevision.value++
 
                 Logger.info("HorizonManager", "Setup for ${release.id} completed at ${targetDir.absolutePath}")
                 _installState.value = InstallState.Success
@@ -734,7 +714,7 @@ object HorizonManager {
             // 2. Ensure official horizon-resources.json exists with valid data hashes
             val resourcesJson = File(root, "horizon-resources.json")
             val resResourcesJson = File(context.filesDir, "resources/horizon-resources.json")
-            try {
+            if (root.name == VANILLA_VERSION) try {
                 val fullRes = context.assets.open("horizon/horizon-resources.json").use { it.reader().readText() }
                 if (!resourcesJson.exists() || !resourcesJson.readText().contains("client_sha256")) {
                     resourcesJson.writeText(fullRes, Charsets.UTF_8)
@@ -1018,6 +998,8 @@ discordPresence:true
         setSelectedEditionId(context, release.id)
         val appContext = context.applicationContext
 
+        if (!isInstalled(context, release.id)) return setupHorizon(context, release.id)
+
         // Clean Cubiq-branded Starling v0.9.4 engine for 26.3: skip Starling's launcher UI and pass Cubiq account.
         if (release.id == VANILLA_VERSION) {
             runCatching {
@@ -1086,7 +1068,7 @@ discordPresence:true
     }
 
     private fun prepareLaunchFilesSync(context: Context, versionId: String = getSelectedEditionId(context)) {
-        prepareEngineData(context)
+        if (versionId == VANILLA_VERSION) prepareEngineData(context)
 
         val targetDir = getHorizonClientDir(context, versionId)
         if (targetDir.exists()) {
@@ -1097,30 +1079,6 @@ discordPresence:true
             repairStringResourceBundles(targetDir)
             ensureBundledPanorama(context, targetDir)
         }
-        // If not completely installed, but local jar is available, auto-prepare immediately!
-        if (!isInstalled(context, versionId)) {
-            val localJar = findLocalClientJar(context, versionId)
-            if (localJar != null) {
-                Logger.info("HorizonManager", "Auto-preparing Horizon $versionId resources from ${localJar.absolutePath}")
-                prepareResourcesFromJar(context, localJar, targetDir) { step, _ ->
-                    Logger.info("HorizonManager", "Preparation ($versionId): $step")
-                }
-            }
-        }
-
-        // NativeActivity and JNI must resolve the same library and share one input queue.
-        val bundledSo = File(context.applicationInfo.nativeLibraryDir, "libhorizon_android.so")
-        if (!getRelease(versionId).bundledEngineSupported || !bundledSo.isFile) runCatching {
-            val isolatedSo = getEngineSoFile(context, versionId)
-            if (isolatedSo.isFile && isolatedSo.length() > 1_000_000L) {
-                val activeSo = File(context.filesDir, "app_data/lib/libhorizon_android.so")
-                activeSo.parentFile?.mkdirs()
-                if (!activeSo.exists() || activeSo.length() != isolatedSo.length()) {
-                    isolatedSo.copyTo(activeSo, overwrite = true)
-                }
-            }
-        }
-
         ensureAssetsAndTouch(context)
         syncHorizonPaths(context)
 
@@ -1665,7 +1623,7 @@ discordPresence:true
                 }
             }
         }
-        temp.renameTo(dest)
+        check(temp.renameTo(dest)) { "Could not save ${dest.name}" }
     }
 
     fun calculateSha1(file: File): String {

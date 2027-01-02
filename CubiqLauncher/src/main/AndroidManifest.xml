@@ -289,7 +289,7 @@
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|density|screenLayout"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
             android:theme="@style/HorizonGameTheme">
-            <meta-data android:name="android.app.lib_name" android:value="horizon_android" />
+            <meta-data android:name="android.app.lib_name" android:value="horizon_2641" />
         </activity>
 
         <provider

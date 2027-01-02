@@ -983,7 +983,7 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
             }
         )
         ZLNativeInvoker.staticLauncher = vmViewModel.session.launcher
-        com.movtery.zalithlauncher.utils.vulkanLandscape = usesVulkan
+        com.movtery.zalithlauncher.utils.vulkanLandscape = withHandler { type } == HandlerType.GAME
 
         //设置画面渲染输出回调
 
@@ -1661,7 +1661,7 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
         if (screenSize.width <= 0 || screenSize.height <= 0) return
 
-        if (usesVulkan && screenSize.width < screenSize.height && vmViewModel.screenSize != screenSize) return
+        if (screenSize.width < screenSize.height && vmViewModel.screenSize != screenSize) return
         pendingRefreshSize = screenSize
 
         refreshSizeJob?.cancel()
@@ -1711,7 +1711,7 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
         }
 
         // Reapplying setFixedSize from surfaceChanged can trigger another resize.
-        if (usesVulkan && lastWindowSize == newSize && surfaceBufferSize.value == newSize) return newSize
+        if (lastWindowSize == newSize && surfaceBufferSize.value == newSize) return newSize
         lastWindowSize = newSize
 
 
@@ -2101,6 +2101,10 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
         if (viewWidth <= 0 || viewHeight <= 0) return
 
+        if (vmViewModel.isRunning && !usesVulkan && holder.surface.isValid) {
+            ZLBridge.setupBridgeWindow(holder.surface)
+        }
+
         requestRefreshWindowSize(screenSize = referenceScreenSize(fallback = IntSize(viewWidth, viewHeight)))
 
     }
@@ -2195,6 +2199,10 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
         }
 
+        if (!usesVulkan) {
+            ZLBridge.releaseBridgeWindow()
+        }
+
         withHandler { mIsSurfaceDestroyed = true }
 
     }
@@ -2237,14 +2245,13 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
                 val isGamePortrait = withHandler { type } == HandlerType.GAME && screenSize.width < screenSize.height
                 if (screenSize.width <= 0 || screenSize.height <= 0) return@LaunchedEffect
                 if (isGamePortrait) {
-                    if (!usesVulkan) return@LaunchedEffect
                     // A rotation cancels this effect. In persistent portrait windows,
                     // fit a landscape buffer instead of waiting forever for rotation.
                     delay(500L)
                 }
                 vmViewModel.screenSize = screenSize
                 vmViewModel.screenSizeBridge.provideData(screenSize)
-                if (changed || (usesVulkan && vmViewModel.isRunning)) {
+                if (changed || vmViewModel.isRunning) {
                     requestRefreshWindowSize(screenSize = screenSize)
                     vmViewModel.onConfigurationChanged(false)
                 }

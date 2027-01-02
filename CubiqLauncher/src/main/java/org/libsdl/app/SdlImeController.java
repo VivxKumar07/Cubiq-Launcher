@@ -43,7 +43,8 @@ final class SdlImeController {
     private static final int HEIGHT_PADDING = 15;
 
     private static SDLDummyEdit mEdit;
-    private static boolean mTextInputActive;
+    private static volatile boolean mTextInputActive;
+    private static boolean fieldKnown;
     private static boolean mKeyboardShown;
     // 游戏侧通道关闭时由启动器显式唤起输入法代开的 native 文本输入通道
     // 参考 Fold Craft Launcher（https://github.com/FCL-Team/FoldCraftLauncher/blob/cacd666292d9646ceb622c39b82123d8671e5b41/FCL/src/main/java/org/libsdl/app/SdlImeController.java）
@@ -58,7 +59,12 @@ final class SdlImeController {
     }
 
     static void onGameTouch(float rawX, float rawY) {
-        if (SDLActivity.mLayout == null || !SdlBridge.getSdlImeAutoShowEnabled()) return;
+        if (SDLActivity.mLayout == null || !SdlBridge.getSdlImeAutoShowEnabled()
+                || org.lwjgl.glfw.CallbackBridge.isGrabbing() || mKeyboardShown) {
+            taps.clear();
+            lastGameTapAt = -1L;
+            return;
+        }
         int[] origin = new int[2];
         SDLActivity.mLayout.getLocationOnScreen(origin);
         float lx = rawX - origin[0];
@@ -68,7 +74,7 @@ final class SdlImeController {
         lastGameTapX = lx;
         lastGameTapY = ly;
         taps.record(lx, ly, now);
-        if (mTextInputActive && !mKeyboardShown && fieldWidth > 0) {
+        if (mTextInputActive && fieldKnown) {
             doShow(Source.GAME, fieldType, fieldX, fieldY, fieldWidth, fieldHeight);
         }
     }
@@ -93,7 +99,7 @@ final class SdlImeController {
     static void reset() {
         taps.clear();
         lastGameTapAt = -1L;
-        fieldWidth = 0;
+        fieldKnown = false;
         if (mEdit != null) {
             ViewParent parent = mEdit.getParent();
             if (parent instanceof ViewGroup) {
@@ -168,6 +174,8 @@ final class SdlImeController {
 
         if (source == Source.GAME) {
             if (!mTextInputActive) return;
+            boolean alreadyFocused = fieldKnown;
+            fieldKnown = true;
             fieldX = x;
             fieldY = y;
             fieldWidth = w;
@@ -196,13 +204,18 @@ final class SdlImeController {
             }
             if (!SdlBridge.getSdlImeAutoShowEnabled()) return;
             long now = android.os.SystemClock.uptimeMillis();
-            boolean insideStrict = taps.consume(tapX, tapY, tapW, tapH, now);
-            boolean recentTap = lastGameTapAt >= 0 && now >= lastGameTapAt && (now - lastGameTapAt) <= 1500L;
-            boolean insideScaled = recentTap && tapW > 1 && tapH > 1
-                    && lastGameTapX >= tapX - 24f && lastGameTapX <= tapX + tapW + 24f
-                    && lastGameTapY >= tapY - 24f && lastGameTapY <= tapY + tapH + 24f;
-            boolean placeholderTap = recentTap && (now - lastGameTapAt) <= 1000L && (tapW <= 1 || tapH <= 1);
-            if (!insideStrict && !insideScaled && !placeholderTap) return;
+            if (org.lwjgl.glfw.CallbackBridge.isGrabbing()) return;
+            if (tapW > 1 && tapH > 1) {
+                if (!taps.consume(tapX, tapY, tapW, tapH, now)) return;
+            } else {
+                // Some SDL builds report only a caret. Restrict fallback to search/chat
+                // bands, and never reuse the tap that opened the inventory or chat.
+                if (!alreadyFocused || lastGameTapAt < 0 || now - lastGameTapAt > 400 ||
+                        layoutW <= 0 || layoutH <= 0) return;
+                float nx = lastGameTapX / layoutW;
+                float ny = lastGameTapY / layoutH;
+                if (!FieldTapGate.inTextBand(nx, ny)) return;
+            }
             lastGameTapAt = -1L;
             taps.clear();
             TouchCharInput.disableActiveInput();
@@ -251,7 +264,7 @@ final class SdlImeController {
             final SDLDummyEdit target = mEdit;
             final Source reqSource = source;
             target.post(() -> {
-                if (mEdit != target || mKeyboardShown || !isInputAccepted()) return;
+                if (mEdit != target || !target.hasFocus() || !target.isShown() || mKeyboardShown || !isInputAccepted()) return;
                 if (!target.hasFocus()) target.requestFocus();
                 if (imm.showSoftInput(target, InputMethodManager.SHOW_IMPLICIT)) {
                     mKeyboardShown = true;
@@ -283,7 +296,7 @@ final class SdlImeController {
         taps.clear();
         lastGameTapAt = -1L;
         if (source == Source.GAME) {
-            fieldWidth = 0;
+            fieldKnown = false;
             SdlBridge.updateImeFieldCenter(-1f, -1f);
         }
         if (mForcedByLauncher && source != Source.GAME) {

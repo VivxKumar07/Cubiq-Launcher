@@ -130,6 +130,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // Starling and 26.4.1 each have their own NativeActivity library.
+            excludes += "**/libhorizon_android.so"
             pickFirsts += listOf("**/libbytehook.so")
         }
     }

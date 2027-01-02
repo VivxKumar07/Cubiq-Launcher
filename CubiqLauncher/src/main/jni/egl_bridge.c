@@ -78,10 +78,18 @@ EXTERNAL_API void pojavTerminate() {
 }
 
 JNIEXPORT void JNICALL Java_com_movtery_zalithlauncher_bridge_ZLBridge_setupBridgeWindow(JNIEnv* env, ABI_COMPAT jclass clazz, jobject surface) {
+    if (surface == NULL || pojav_environ == NULL) return;
     // 首个窗口由 pojavInit 应用交换间隔；此处处理窗口重建（旋转、分屏等）：
     // 生产者状态会随新窗口重置，若不重新应用，MC 不会再次发起交换间隔调用，帧率会退回锁定在屏幕刷新率
-    bool windowRecreated = pojav_environ->pojavWindow != NULL;
-    pojav_environ->pojavWindow = ANativeWindow_fromSurface(env, surface);
+    ANativeWindow* prevWindow = pojav_environ->pojavWindow;
+    bool windowRecreated = prevWindow != NULL;
+    ANativeWindow* nextWindow = ANativeWindow_fromSurface(env, surface);
+    if (nextWindow == NULL) return;
+    pojav_environ->pojavWindow = nextWindow;
+    // fromSurface acquires a reference even if Android reuses the same window.
+    if (prevWindow != NULL) {
+        ANativeWindow_release(prevWindow);
+    }
     if (windowRecreated && pojav_environ->config_renderer != RENDERER_VULKAN) {
         if (lastSwapInterval >= 0) setNativeWindowSwapInterval(pojav_environ->pojavWindow, lastSwapInterval);
         else if (!getenv("POJAV_VSYNC_IN_ZINK")) setNativeWindowSwapInterval(pojav_environ->pojavWindow, 0);
@@ -91,7 +99,11 @@ JNIEXPORT void JNICALL Java_com_movtery_zalithlauncher_bridge_ZLBridge_setupBrid
 
 JNIEXPORT void JNICALL
 Java_com_movtery_zalithlauncher_bridge_ZLBridge_releaseBridgeWindow(ABI_COMPAT JNIEnv *env, ABI_COMPAT jclass clazz) {
-    ANativeWindow_release(pojav_environ->pojavWindow);
+    if (pojav_environ != NULL && pojav_environ->pojavWindow != NULL) {
+        ANativeWindow* oldWindow = pojav_environ->pojavWindow;
+        pojav_environ->pojavWindow = NULL;
+        ANativeWindow_release(oldWindow);
+    }
 }
 
 EXTERNAL_API void* pojavGetCurrentContext() {

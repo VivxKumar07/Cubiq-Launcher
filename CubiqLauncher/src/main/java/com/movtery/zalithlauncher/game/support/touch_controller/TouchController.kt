@@ -48,6 +48,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.PlatformTextInputModifierNode
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.establishTextInputSession
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -600,7 +603,7 @@ private class TouchControllerInputModifierNode(
     var screenSize: IntSize,
     var onCursorRectUpdated: (IntRect?) -> Unit,
     var onInputAreaRectUpdated: (IntRect?) -> Unit,
-) : Modifier.Node(), PlatformTextInputModifierNode, androidx.compose.ui.node.PointerInputModifierNode {
+) : Modifier.Node(), PlatformTextInputModifierNode, CompositionLocalConsumerModifierNode, androidx.compose.ui.node.PointerInputModifierNode {
     private val cursorRect = MutableStateFlow<IntRect?>(null)
     private val inputAreaRect = MutableStateFlow<IntRect?>(null)
     private val inputStateChannel = Channel<TextInputState?>(Channel.BUFFERED, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
@@ -617,7 +620,7 @@ private class TouchControllerInputModifierNode(
         pointerEvent.changes.fastForEach { change ->
             if (!change.isConsumed && change.changedToDownIgnoreConsumed()) {
                 taps.record(change.position.x, change.position.y, change.uptimeMillis)
-                tryStartEditing()
+                tryStartEditing(fromTap = true)
             }
         }
     }
@@ -625,11 +628,17 @@ private class TouchControllerInputModifierNode(
     override fun onCancelPointerInput() = taps.clear()
 
     @Synchronized
-    private fun tryStartEditing() {
+    private fun tryStartEditing(fromTap: Boolean = false) {
         val state = pending ?: return
         val area = inputAreaRect.value ?: return
-        if (!editing && taps.consume(area.left, area.top, area.width, area.height,
+        if (editing && !fromTap) return
+        if (taps.consume(area.left, area.top, area.width, area.height,
                 android.os.SystemClock.uptimeMillis())) {
+            // Back can hide the IME while Compose keeps the input session alive.
+            if (editing) {
+                currentValueOf(LocalSoftwareKeyboardController)?.show()
+                return
+            }
             editing = true
             inputStateChannel.trySend(state)
         }
