@@ -1228,7 +1228,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         int req; /* Requested orientation */
 
         /* Keep Minecraft strictly in landscape even if SDL reports a transient w <= h during Vulkan/MobileGlues startup. */
-        int req = (orientation_landscape != -1) ? orientation_landscape : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        req = (orientation_landscape != -1) ? orientation_landscape : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
 
         Log.v(TAG, "setOrientation() requestedOrientation=" + req + " width=" + w +" height="+ h +" resizable=" + resizable + " hint=" + hint);
         mSingleton.setRequestedOrientation(req);
