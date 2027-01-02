@@ -68,9 +68,8 @@ final class SdlImeController {
         lastGameTapX = lx;
         lastGameTapY = ly;
         taps.record(lx, ly, now);
-        if (mTextInputActive && !mKeyboardShown && fieldWidth > 0) {
-            doShow(Source.GAME, fieldType, fieldX, fieldY, fieldWidth, fieldHeight);
-        }
+        // Never blindly reopen the soft keyboard on arbitrary gameplay taps/swipes;
+        // SDL explicitly calls showTextInput() when a real text field/search bar takes focus.
     }
 
     static boolean isTextInputActive() {
@@ -195,14 +194,10 @@ final class SdlImeController {
                 SdlBridge.updateImeFieldCenter(lastGameTapX / layoutW, lastGameTapY / layoutH);
             }
             if (!SdlBridge.getSdlImeAutoShowEnabled()) return;
-            long now = android.os.SystemClock.uptimeMillis();
-            boolean insideStrict = taps.consume(tapX, tapY, tapW, tapH, now);
-            boolean recentTap = lastGameTapAt >= 0 && now >= lastGameTapAt && (now - lastGameTapAt) <= 1500L;
-            boolean insideScaled = recentTap && tapW > 1 && tapH > 1
-                    && lastGameTapX >= tapX - 24f && lastGameTapX <= tapX + tapW + 24f
-                    && lastGameTapY >= tapY - 24f && lastGameTapY <= tapY + tapH + 24f;
-            boolean placeholderTap = recentTap && (now - lastGameTapAt) <= 1000L && (tapW <= 1 || tapH <= 1);
-            if (!insideStrict && !insideScaled && !placeholderTap) return;
+            // Match DroidBridge behavior: never auto-open the soft keyboard while pointer grab is active
+            // (active gameplay buttons, attack/use/jump, camera swipes). When ungrabbed (menus, Mods search,
+            // Select World search, Creative search, Sodium search, chat), trust SDL's showTextInput() signal.
+            if (org.lwjgl.glfw.CallbackBridge.isGrabbing()) return;
             lastGameTapAt = -1L;
             taps.clear();
             TouchCharInput.disableActiveInput();

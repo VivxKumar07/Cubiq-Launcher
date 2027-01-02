@@ -1661,7 +1661,7 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
         if (screenSize.width <= 0 || screenSize.height <= 0) return
 
-        if (usesVulkan && screenSize.width < screenSize.height && vmViewModel.screenSize != screenSize) return
+        if (screenSize.width < screenSize.height && vmViewModel.screenSize != screenSize) return
         pendingRefreshSize = screenSize
 
         refreshSizeJob?.cancel()
@@ -2101,6 +2101,10 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
         if (viewWidth <= 0 || viewHeight <= 0) return
 
+        if (vmViewModel.isRunning && !usesVulkan && holder.surface.isValid) {
+            ZLBridge.setupBridgeWindow(holder.surface)
+        }
+
         requestRefreshWindowSize(screenSize = referenceScreenSize(fallback = IntSize(viewWidth, viewHeight)))
 
     }
@@ -2193,6 +2197,10 @@ class VMActivity : BaseAppCompatActivity(), SurfaceTextureListener, SurfaceHolde
 
             SdlBridge.unregisterSurface(nativeSurface)
 
+        }
+
+        if (!usesVulkan) {
+            ZLBridge.releaseBridgeWindow()
         }
 
         withHandler { mIsSurfaceDestroyed = true }
