@@ -414,30 +414,10 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         init {
             unsealHiddenApis()
             try {
-                var filesDir = File("/data/user/0/com.cubiq.app/files")
-                if (!filesDir.exists()) {
-                    filesDir = File("/data/data/com.cubiq.app/files")
-                }
-                val gfx = File(filesDir, "horizon-graphics.txt").takeIf { it.exists() }
-                    ?: File(filesDir, ".local/horizon-client/26.3/horizon-graphics.txt")
-                val api = if (gfx.exists()) {
-                    Regex("""(?m)^graphicsApi:\s*(\S+)""").find(gfx.readText())?.groupValues?.getOrNull(1)
-                } else null
-                if (api == "gl" || api == "gles") {
-                    val nativeLibDir = com.movtery.zalithlauncher.path.PathManager.DIR_NATIVE_LIB
-                    val angleGles = File(nativeLibDir, "libGLESv2_angle.so")
-                    val angleEgl = File(nativeLibDir, "libEGL_angle.so")
-                    if (angleGles.exists()) runCatching { System.load(angleGles.absolutePath) }
-                    if (angleEgl.exists()) runCatching { System.load(angleEgl.absolutePath) }
-                    android.system.Os.setenv("WGPU_BACKEND", "gl", true)
-                    android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
-                } else if (api == "vulkan") {
-                    android.system.Os.setenv("WGPU_BACKEND", "vulkan", true)
-                    android.system.Os.unsetenv("WGPU_GL_FENCE_BEHAVIOR")
-                } else {
-                    android.system.Os.unsetenv("WGPU_BACKEND")
-                    android.system.Os.unsetenv("WGPU_GL_FENCE_BEHAVIOR")
-                }
+                // Never pre-force WGPU_BACKEND=gl from 26.3's horizon-graphics.txt here;
+                // onCreate() configures the backend per EXTRA_HORIZON_VERSION before super.onCreate().
+                android.system.Os.unsetenv("WGPU_BACKEND")
+                android.system.Os.unsetenv("WGPU_GL_FENCE_BEHAVIOR")
             } catch (_: Throwable) {}
             try {
                 var filesDir = File("/data/user/0/com.cubiq.app/files")
@@ -459,11 +439,12 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
                 }.getOrDefault(false)
 
                 if (!horizonLoaded) {
-                    val horizonLib = File(nativeLibDir, "libhorizon_android.so")
-                    if (horizonLib.exists()) {
+                    val v264Lib = File(nativeLibDir, "26.4.1/libhorizon_android.so")
+                    val fallbackLib = if (v264Lib.isFile) v264Lib else File(nativeLibDir, "libhorizon_android.so")
+                    if (fallbackLib.exists()) {
                         runCatching {
-                            System.load(horizonLib.absolutePath)
-                            Log.i(TAG, "Loaded fallback libhorizon_android.so from ${horizonLib.absolutePath}")
+                            System.load(fallbackLib.absolutePath)
+                            Log.i(TAG, "Loaded fallback libhorizon_android.so from ${fallbackLib.absolutePath}")
                         }
                     }
                 }
@@ -1249,26 +1230,35 @@ open class HorizonActivity : NativeActivity(), LifecycleOwner, ViewModelStoreOwn
         try {
             val existingLd = android.system.Os.getenv("LD_LIBRARY_PATH") ?: ""
             android.system.Os.setenv("LD_LIBRARY_PATH", "${nativeLibDir.absolutePath}:$existingLd", true)
+            android.system.Os.setenv("CUBIQ_OVERLAY", "1", true)
 
-            val clientDir = com.movtery.zalithlauncher.game.horizon.HorizonManager.getHorizonClientDir(this)
-            val gfx = File(clientDir, "horizon-graphics.txt").takeIf { it.exists() }
-                ?: File(filesDir, "horizon-graphics.txt")
-            val api = if (gfx.exists()) {
-                Regex("""(?m)^graphicsApi:\s*(\S+)""").find(gfx.readText())?.groupValues?.getOrNull(1)
-            } else null
-            if (api == "gl" || api == "gles") {
-                val angleGles = File(nativeLibDir, "libGLESv2.so")
-                val angleEgl = File(nativeLibDir, "libEGL.so")
-                if (angleGles.exists()) runCatching { System.load(angleGles.absolutePath) }
-                if (angleEgl.exists()) runCatching { System.load(angleEgl.absolutePath) }
-                android.system.Os.setenv("WGPU_BACKEND", "gl", true)
-                android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
-            } else if (api == "vulkan") {
+            val launchVersion = intent?.getStringExtra("EXTRA_HORIZON_VERSION")
+                ?: com.movtery.zalithlauncher.game.horizon.HorizonManager.getSelectedEditionId(this)
+            if (launchVersion == "26.4.1") {
+                // Horizon 26.4.1 runs native Vulkan directly; never inherit 26.3's GL/ANGLE override.
                 android.system.Os.setenv("WGPU_BACKEND", "vulkan", true)
                 android.system.Os.unsetenv("WGPU_GL_FENCE_BEHAVIOR")
             } else {
-                android.system.Os.unsetenv("WGPU_BACKEND")
-                android.system.Os.unsetenv("WGPU_GL_FENCE_BEHAVIOR")
+                val clientDir = com.movtery.zalithlauncher.game.horizon.HorizonManager.getHorizonClientDir(this, launchVersion)
+                val gfx = File(clientDir, "horizon-graphics.txt").takeIf { it.exists() }
+                    ?: File(filesDir, "horizon-graphics.txt")
+                val api = if (gfx.exists()) {
+                    Regex("""(?m)^graphicsApi:\s*(\S+)""").find(gfx.readText())?.groupValues?.getOrNull(1)
+                } else null
+                if (api == "gl" || api == "gles") {
+                    val angleGles = File(nativeLibDir, "libGLESv2.so")
+                    val angleEgl = File(nativeLibDir, "libEGL.so")
+                    if (angleGles.exists()) runCatching { System.load(angleGles.absolutePath) }
+                    if (angleEgl.exists()) runCatching { System.load(angleEgl.absolutePath) }
+                    android.system.Os.setenv("WGPU_BACKEND", "gl", true)
+                    android.system.Os.setenv("WGPU_GL_FENCE_BEHAVIOR", "ignore", true)
+                } else if (api == "vulkan") {
+                    android.system.Os.setenv("WGPU_BACKEND", "vulkan", true)
+                    android.system.Os.unsetenv("WGPU_GL_FENCE_BEHAVIOR")
+                } else {
+                    android.system.Os.unsetenv("WGPU_BACKEND")
+                    android.system.Os.unsetenv("WGPU_GL_FENCE_BEHAVIOR")
+                }
             }
         } catch (_: Throwable) {}
 

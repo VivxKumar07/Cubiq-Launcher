@@ -8,6 +8,7 @@ Run in GitHub Actions against an extracted starling-client/starling v0.9.4 tree:
 """
 
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -362,12 +363,243 @@ def patch_lang_branding(root: Path) -> None:
     print(f"OK [lang rebrand]: updated {changed} strings in {p}")
 
 
+def patch_cubiq_branding(root: Path, assets_dir: Path) -> None:
+    # 1. Copy Cubiq green isometric C emblem & exact MINECRAFT / CUBIQ EDITION logo (512x128 RGBA).
+    mark_src = assets_dir / "cubiq_mark.png"
+    logo_src = assets_dir / "cubiq_full_logo.rgba"
+    if not mark_src.is_file() or not logo_src.is_file():
+        sys.exit(f"Missing branding assets in {assets_dir}: expected cubiq_mark.png and cubiq_full_logo.rgba")
+    mark_dst = root / "crates/sunrise-client/assets/sunrise/textures/gui/mark.png"
+    mark_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(mark_src, mark_dst)
+    print(f"OK [cubiq_mark.png]: {mark_dst}")
+
+    logo_dst = root / "crates/sunrise-client-render/src/title_edition/cubiq_full_logo.rgba"
+    logo_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(logo_src, logo_dst)
+    print(f"OK [cubiq_full_logo.rgba]: {logo_dst}")
+
+    # 2. Replace Starling's black wordmark + raw log dump boot screen (both ui_theme & android_control_theme).
+    p_ui_theme = root / "crates/sunrise-client/src/ui_theme.rs"
+    old_boot_1 = """pub fn draw_boot(atlas: &HudAtlas, batch: &mut HudBatch, logs: &[String]) {
+    // Pure black under everything: the frame's panorama (the title artwork
+    // once the bundle is in) must not leak through.
+    batch.fill_target(atlas, color::hex(0x000000, 255));
+    wordmark(atlas, batch);
+    draw_boot_log(atlas, batch, logs);
+}"""
+    new_boot_1 = """pub fn draw_boot(atlas: &HudAtlas, batch: &mut HudBatch, _logs: &[String]) {
+    // Clean Cubiq dark backdrop; Cubiq's native loading animation Dialog renders on top.
+    batch.fill_target(atlas, color::hex(0x121318, 255));
+}"""
+    replace_exact(p_ui_theme, old_boot_1, new_boot_1, "ui_theme::draw_boot -> clean Cubiq backdrop")
+
+    p_android_theme = root / "crates/sunrise-client/src/android_control_theme.rs"
+    old_boot_2 = """pub fn draw_boot(atlas: &HudAtlas, batch: &mut HudBatch, logs: &[String]) {
+    // Pure black under everything: the frame's panorama (the title artwork
+    // once the bundle is in) must not leak through.
+    batch.fill(
+        atlas,
+        0.0,
+        0.0,
+        batch.width,
+        batch.height,
+        color::hex(0x000000, 255),
+    );
+    wordmark(atlas, batch);
+    draw_boot_log(atlas, batch, logs);
+}"""
+    new_boot_2 = """pub fn draw_boot(atlas: &HudAtlas, batch: &mut HudBatch, _logs: &[String]) {
+    // Clean Cubiq dark backdrop; Cubiq's native loading animation Dialog renders on top.
+    batch.fill(
+        atlas,
+        0.0,
+        0.0,
+        batch.width,
+        batch.height,
+        color::hex(0x121318, 255),
+    );
+}"""
+    replace_exact(p_android_theme, old_boot_2, new_boot_2, "android_control_theme::draw_boot -> clean Cubiq backdrop")
+
+    # 3. Reshape Icon::SunriseLogo fallback from 'H' to a crisp blocky 'C'.
+    old_icon_h = """        Icon::SunriseLogo => {
+            let left_bar = seg_dist(u, v, 0.22, 0.16, 0.22, 0.84) <= 0.095;
+            let right_bar = seg_dist(u, v, 0.78, 0.16, 0.78, 0.84) <= 0.095;
+            let bridge = seg_dist(u, v, 0.22, 0.56, 0.78, 0.42) <= 0.088;
+            left_bar || right_bar || bridge
+        }"""
+    new_icon_c = """        Icon::SunriseLogo => {
+            let left_bar = seg_dist(u, v, 0.24, 0.22, 0.24, 0.78) <= 0.105;
+            let top_bar = seg_dist(u, v, 0.24, 0.22, 0.76, 0.22) <= 0.105;
+            let bot_bar = seg_dist(u, v, 0.24, 0.78, 0.76, 0.78) <= 0.105;
+            left_bar || top_bar || bot_bar
+        }"""
+    replace_exact(p_android_theme, old_icon_h, new_icon_c, "android_control_theme::icon_hit(SunriseLogo) -> C")
+
+    # Add Ui::cubiq_mark helper to draw the full-color green isometric C emblem from the HUD atlas.
+    old_sunrise_logo_fn = """    /// Draw the stylized two-tone Sunrise `H` mark at `(x, y)` in `size x size` dp.
+    pub fn sunrise_logo(&mut self, x: f32, y: f32, size: f32) {
+        let theme = active_theme();
+        let primary = theme.accent;
+        let shadow = color::with_alpha(theme.surface_selected, 0.92);
+        self.icon(Icon::SunriseLogo, x, y + 0.5, size, shadow);
+        self.icon(Icon::SunriseLogo, x, y, size, primary);
+    }"""
+    new_sunrise_logo_fn = """    /// Draw Cubiq's green isometric C emblem from the HUD atlas, falling back to vector C.
+    pub fn cubiq_mark(&mut self, x: f32, y: f32, size: f32, alpha: f32) {
+        let a = alpha.clamp(0.0, 1.0);
+        if a <= 0.001 || size <= 0.0 {
+            return;
+        }
+        if let Some(rect) = self.atlas.sprites.get("sunrise:gui/mark").copied() {
+            let (x0, y0) = (self.px_x(x), self.px_y(y));
+            let px = (size * self.density).max(4.0);
+            self.emit_clipped_uv(
+                x0,
+                y0,
+                x0 + px,
+                y0 + px,
+                rect.u0,
+                rect.v0,
+                rect.u1,
+                rect.v1,
+                color::with_alpha(0xFFFF_FFFF, a),
+            );
+        } else {
+            self.icon(Icon::SunriseLogo, x, y, size, color::with_alpha(active_theme().accent, a));
+        }
+    }
+
+    /// Draw Cubiq's mark at `(x, y)` in `size x size` dp.
+    pub fn sunrise_logo(&mut self, x: f32, y: f32, size: f32) {
+        self.cubiq_mark(x, y, size, 1.0);
+    }"""
+    replace_exact(p_android_theme, old_sunrise_logo_fn, new_sunrise_logo_fn, "android_control_theme::Ui::cubiq_mark")
+
+    # 4. Replace top-left [H] button & Control Hub title in android_control_ui.rs.
+    p_ctrl_ui = root / "crates/sunrise-client/src/android_control_ui.rs"
+    old_top_left = """                ui.icon(
+                    Icon::SunriseLogo,
+                    bx + bw * 0.25,
+                    by + bh * 0.1,
+                    bh * 0.8,
+                    color::with_alpha(text_c, bubble_alpha),
+                );"""
+    new_top_left = """                let mark_sz = bh * 0.82;
+                ui.cubiq_mark(
+                    bx + (bw - mark_sz) * 0.5,
+                    by + (bh - mark_sz) * 0.5,
+                    mark_sz,
+                    bubble_alpha,
+                );"""
+    replace_exact(p_ctrl_ui, old_top_left, new_top_left, "android_control_ui -> top-left Cubiq C emblem")
+    replace_exact(p_ctrl_ui, '"Starling Control Hub"', '"Cubiq Control Hub"', "android_control_ui -> Cubiq Control Hub")
+
+    # 5. Replace gui/title/minecraft with exact 512x128 CUBIQ EDITION logo and blank out gui/title/edition.
+    p_atlas = root / "crates/sunrise-client-render/src/hud/atlas_pack.rs"
+    old_atlas_ed = """        // Starling: the title screen's "JAVA EDITION" banner reads "RUST EDITION", as before
+        // the sync with Sunrise (which draws vanilla's banner).
+        if let Some(edition) = images
+            .iter_mut()
+            .find(|i| i.0 == crate::title_edition::SPRITE)
+            && let Some(pixels) =
+                crate::title_edition::rust_edition(edition.1, edition.2, &edition.3)
+        {
+            edition.3 = pixels;
+        }"""
+    new_atlas_ed = """        // Cubiq Edition: exact MINECRAFT / CUBIQ EDITION title logo (512x128) and blank edition banner.
+        let cubiq_logo = include_bytes!("../title_edition/cubiq_full_logo.rgba");
+        if let Some(logo) = images.iter_mut().find(|i| i.0 == "gui/title/minecraft") {
+            logo.1 = 512;
+            logo.2 = 128;
+            logo.3 = cubiq_logo.to_vec();
+        } else {
+            images.push(("gui/title/minecraft".into(), 512, 128, cubiq_logo.to_vec()));
+        }
+        if let Some(edition) = images
+            .iter_mut()
+            .find(|i| i.0 == crate::title_edition::SPRITE)
+        {
+            edition.1 = 4;
+            edition.2 = 4;
+            edition.3 = vec![0u8; 64];
+        }"""
+    replace_exact(p_atlas, old_atlas_ed, new_atlas_ed, "atlas_pack -> cubiq_full_logo.rgba + blank edition")
+
+    # 6. Draw full 512x128 title logo (aspect 4:1 -> 256x64) without slicing off CUBIQ EDITION.
+    p_title = root / "crates/sunrise-client/src/title.rs"
+    old_draw_logo = """fn draw_logo(atlas: &HudAtlas, batch: &mut HudBatch, w: f32) {
+    batch.sprite_region(
+        atlas,
+        "gui/title/minecraft",
+        [(w / 2.0).floor() - 128.0, 30.0, 256.0, 44.0],
+        256.0,
+        64.0,
+    );
+    batch.sprite_region(
+        atlas,
+        "gui/title/edition",
+        [(w / 2.0).floor() - 64.0, 30.0 + 44.0 - 7.0, 128.0, 14.0],
+        128.0,
+        16.0,
+    );
+}"""
+    new_draw_logo = """fn draw_logo(atlas: &HudAtlas, batch: &mut HudBatch, w: f32) {
+    batch.sprite_region(
+        atlas,
+        "gui/title/minecraft",
+        [(w / 2.0).floor() - 128.0, 22.0, 256.0, 64.0],
+        256.0,
+        64.0,
+    );
+}"""
+    replace_exact(p_title, old_draw_logo, new_draw_logo, "title.rs::draw_logo -> full 256x64 Cubiq logo")
+
+    p_win = root / "crates/sunrise-client/src/win_screen.rs"
+    old_win_logo = """        // LogoRenderer(false) at full alpha.
+        let edition_x = (w / 2.0).floor() - 64.0;
+        batch.sprite_region(
+            atlas,
+            "gui/title/minecraft",
+            [logo_x, logo_y + y_offs, 256.0, 44.0],
+            256.0,
+            64.0,
+        );
+        batch.sprite_region(
+            atlas,
+            "gui/title/edition",
+            [edition_x, logo_y + 44.0 - 7.0 + y_offs, 128.0, 14.0],
+            128.0,
+            16.0,
+        );"""
+    new_win_logo = """        // LogoRenderer(false) at full alpha with Cubiq Edition full logo.
+        batch.sprite_region(
+            atlas,
+            "gui/title/minecraft",
+            [logo_x, logo_y + y_offs, 256.0, 64.0],
+            256.0,
+            64.0,
+        );"""
+    replace_exact(p_win, old_win_logo, new_win_logo, "win_screen.rs -> full 256x64 Cubiq logo")
+
+    # 7. Bottom-left footer branding: Sunrise 26.3 (Rust) -> Cubiq Edition 26.3.
+    p_title_draw = root / "crates/sunrise-client/src/title/draw.rs"
+    replace_exact(
+        p_title_draw,
+        'let version = format!("Sunrise {} (Rust)", sunrise_core::VANILLA_VERSION);',
+        'let version = format!("Cubiq Edition {}", sunrise_core::VANILLA_VERSION);',
+        "title/draw.rs -> Cubiq Edition footer",
+    )
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         sys.exit(f"Usage: {sys.argv[0]} <starling-source-root>")
     root = Path(sys.argv[1]).resolve()
     if not (root / "Cargo.toml").is_file():
         sys.exit(f"Not a Starling source tree: {root}")
+    assets_dir = Path(__file__).resolve().parent / "starling_assets"
     patch_ha_launcher(root)
     patch_notices(root)
     patch_files_offer(root)
@@ -376,6 +608,7 @@ def main() -> None:
     patch_setup_mod(root)
     patch_account_bridge(root)
     patch_lang_branding(root)
+    patch_cubiq_branding(root, assets_dir)
     print("All Cubiq UI patches applied cleanly!")
 
 

@@ -207,6 +207,8 @@ public class StarlingActivity extends NativeActivity {
     private android.widget.Button cubiqSetupRetry;
     private final android.os.Handler cubiqOverlayHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean cubiqOverlayActive = false;
+    private boolean cubiqSetupMode = false;
+    private android.animation.ObjectAnimator cubiqPulseAnim;
 
     private void applyCubiqAccountEnv() {
         Intent intent = getIntent();
@@ -226,9 +228,7 @@ public class StarlingActivity extends NativeActivity {
 
     private void maybeShowCubiqSetupOverlay() {
         File resourcesManifest = new File(new File(getFilesDir(), "resources"), "sunrise-resources.json");
-        if (resourcesManifest.isFile()) {
-            return;
-        }
+        cubiqSetupMode = !resourcesManifest.isFile();
         cubiqOverlayActive = true;
         int bgColor = 0xFF121318;
         int cardColor = 0xFF1B1D24;
@@ -251,11 +251,18 @@ public class StarlingActivity extends NativeActivity {
         card.setBackground(cardBg);
 
         android.widget.ImageView icon = new android.widget.ImageView(this);
-        icon.setImageResource(R.drawable.ic_cubiq_edition_logo);
-        int iconSize = (int) (56 * getResources().getDisplayMetrics().density);
+        icon.setImageResource(R.drawable.img_cubiq_emblem);
+        int iconSize = (int) (64 * getResources().getDisplayMetrics().density);
         android.widget.LinearLayout.LayoutParams iconLp = new android.widget.LinearLayout.LayoutParams(iconSize, iconSize);
         iconLp.bottomMargin = (int) (12 * getResources().getDisplayMetrics().density);
         card.addView(icon, iconLp);
+
+        // Gentle breathing pulse animation while Minecraft Cubiq Edition loads.
+        cubiqPulseAnim = android.animation.ObjectAnimator.ofFloat(icon, "alpha", 1.0f, 0.55f);
+        cubiqPulseAnim.setDuration(850);
+        cubiqPulseAnim.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+        cubiqPulseAnim.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        cubiqPulseAnim.start();
 
         android.widget.TextView title = new android.widget.TextView(this);
         title.setText("Minecraft Cubiq Edition");
@@ -265,7 +272,7 @@ public class StarlingActivity extends NativeActivity {
         card.addView(title);
 
         cubiqSetupStatus = new android.widget.TextView(this);
-        cubiqSetupStatus.setText("Setting up 26.3 for first launch...");
+        cubiqSetupStatus.setText(cubiqSetupMode ? "Setting up 26.3 for first launch..." : "Loading Minecraft Cubiq Edition (26.3)...");
         cubiqSetupStatus.setTextColor(0xFFD1D5DB);
         cubiqSetupStatus.setTextSize(13);
         android.widget.LinearLayout.LayoutParams statusLp = new android.widget.LinearLayout.LayoutParams(
@@ -278,13 +285,14 @@ public class StarlingActivity extends NativeActivity {
         cubiqSetupBar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         cubiqSetupBar.setMax(1000);
         cubiqSetupBar.setIndeterminate(true);
+        cubiqSetupBar.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(accent));
         cubiqSetupBar.setProgressTintList(android.content.res.ColorStateList.valueOf(accent));
         int barW = (int) (320 * getResources().getDisplayMetrics().density);
-        int barH = (int) (10 * getResources().getDisplayMetrics().density);
+        int barH = (int) (8 * getResources().getDisplayMetrics().density);
         card.addView(cubiqSetupBar, new android.widget.LinearLayout.LayoutParams(barW, barH));
 
         cubiqSetupMeta = new android.widget.TextView(this);
-        cubiqSetupMeta.setText("One-time setup");
+        cubiqSetupMeta.setText(cubiqSetupMode ? "One-time setup" : "Preparing textures & world engine...");
         cubiqSetupMeta.setTextColor(0xFF9CA3AF);
         cubiqSetupMeta.setTextSize(11);
         android.widget.LinearLayout.LayoutParams metaLp = new android.widget.LinearLayout.LayoutParams(
@@ -327,7 +335,9 @@ public class StarlingActivity extends NativeActivity {
             cubiqSetupDialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
         cubiqSetupDialog.show();
-        cubiqOverlayHandler.postDelayed(cubiqOverlayPoll, 250);
+        if (cubiqSetupMode) {
+            cubiqOverlayHandler.postDelayed(cubiqOverlayPoll, 250);
+        }
     }
 
     private final Runnable cubiqOverlayPoll = new Runnable() {
@@ -390,6 +400,10 @@ public class StarlingActivity extends NativeActivity {
     private void dismissCubiqSetupOverlay() {
         cubiqOverlayActive = false;
         cubiqOverlayHandler.removeCallbacks(cubiqOverlayPoll);
+        if (cubiqPulseAnim != null) {
+            cubiqPulseAnim.cancel();
+            cubiqPulseAnim = null;
+        }
         if (cubiqSetupDialog != null) {
             final android.app.Dialog d = cubiqSetupDialog;
             cubiqSetupDialog = null;
@@ -777,6 +791,9 @@ public class StarlingActivity extends NativeActivity {
             public void run() {
                 drawn = true;
                 getWindow().getDecorView().invalidate();
+                if (!cubiqSetupMode) {
+                    dismissCubiqSetupOverlay();
+                }
                 askModPermissions();
             }
         });

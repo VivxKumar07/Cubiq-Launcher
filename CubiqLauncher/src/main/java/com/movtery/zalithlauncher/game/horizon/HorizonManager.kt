@@ -92,7 +92,7 @@ object HorizonManager {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_SELECTED_EDITION, resolved)
-            .apply()
+            .commit()
     }
 
     private val WORLDGEN_TABLES = listOf(
@@ -354,10 +354,15 @@ object HorizonManager {
     ) {
         targetDir.mkdirs()
 
-        // 1. Unpack engine-data.zip tables
-        onProgress("Unpacking engine data tables...", 0.05f)
-        unpackEngineData(context, targetDir, force = true)
-        prepareEngineData(context)
+        // 1. Only unpack 26.3's bundled engine-data.zip tables for 26.3 — never overwrite 26.4.1 with 26.3 tables.
+        val isLegacy263 = targetDir.name.contains(VANILLA_VERSION)
+        if (isLegacy263) {
+            onProgress("Unpacking engine data tables...", 0.05f)
+            unpackEngineData(context, targetDir, force = true)
+            prepareEngineData(context)
+        } else {
+            onProgress("Preparing ${targetDir.name} client data...", 0.05f)
+        }
 
         // 2. Extract client.jar assets and data preserving hierarchy
         onProgress("Extracting Minecraft client assets & data...", 0.15f)
@@ -1085,7 +1090,10 @@ discordPresence:true
 
         val targetDir = getHorizonClientDir(context, versionId)
         if (targetDir.exists()) {
-            unpackEngineData(context, targetDir)
+            // Never overwrite 26.4.1 resources with 26.3's engine-data.zip tables.
+            if (versionId == VANILLA_VERSION) {
+                unpackEngineData(context, targetDir)
+            }
             repairStringResourceBundles(targetDir)
             ensureBundledPanorama(context, targetDir)
         }
@@ -1216,8 +1224,8 @@ discordPresence:true
             com.movtery.zalithlauncher.setting.AllSettings.showFPS.state
         )
 
-        val selectedRenderer = readConfiguredGraphicsApi(context)
-        // Deploy ANGLE only when explicitly using OpenGL ES fallback; native Vulkan needs no ANGLE shim.
+        val selectedRenderer = if (versionId == "26.4.1") "vulkan" else readConfiguredGraphicsApi(context)
+        // Deploy ANGLE only when explicitly using OpenGL ES fallback on 26.3; 26.4.1 uses native Vulkan.
         if (selectedRenderer == "gl") {
             setupAngleNativeLibs(context)
         }

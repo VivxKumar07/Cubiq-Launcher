@@ -6,6 +6,7 @@ on:
       - test/starling-engine
     paths:
       - tools/patch_starling_to_cubiq.py
+      - tools/starling_assets/**
       - .github/workflows/build_cubiq_engine.yml
   workflow_dispatch:
     inputs:
