@@ -242,15 +242,21 @@ fun CubiqUpdateDialog(
                                 if (contentLength > 0) {
                                     val frac = (totalRead.toFloat() / contentLength.toFloat()).coerceIn(0f, 1f)
                                     val mbTotal = contentLength / (1024f * 1024f)
+                                    val pct = (frac * 100).toInt()
+                                    val readStr = String.format(java.util.Locale.US, "%.1f", mbRead)
+                                    val totalStr = String.format(java.util.Locale.US, "%.1f", mbTotal)
+                                    val speedStr = String.format(java.util.Locale.US, "%.1f", speedMbps)
                                     withContext(Dispatchers.Main) {
                                         downloadProgress = frac
-                                        downloadStatusText = "Downloading: ${(frac * 100).toInt()}% • %.1f / %.1f MB".format(mbRead, mbTotal)
-                                        downloadSpeedText = "%.1f MB/s".format(speedMbps)
+                                        downloadStatusText = "Downloading: $pct% • $readStr / $totalStr MB"
+                                        downloadSpeedText = "$speedStr MB/s"
                                     }
                                 } else {
+                                    val readStr = String.format(java.util.Locale.US, "%.1f", mbRead)
+                                    val speedStr = String.format(java.util.Locale.US, "%.1f", speedMbps)
                                     withContext(Dispatchers.Main) {
-                                        downloadStatusText = "Downloading: %.1f MB".format(mbRead)
-                                        downloadSpeedText = "%.1f MB/s".format(speedMbps)
+                                        downloadStatusText = "Downloading: $readStr MB"
+                                        downloadSpeedText = "$speedStr MB/s"
                                     }
                                 }
                             }
