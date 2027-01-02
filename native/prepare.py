@@ -157,8 +157,8 @@ new_mark = '''pub(crate) fn mark(batch: &mut HudBatch, atlas: &HudAtlas, cols: &
 assert sd_text.count(old_mark) == 1
 settings_draw.write_text(sd_text.replace(old_mark, new_mark, 1), encoding="utf-8")
 
-edition_dst = root / "crates/horizon-client-render/src/title_edition/cubiq_edition.rgba"
-shutil.copy("native/assets/cubiq_edition.rgba", edition_dst)
+logo_dst = root / "crates/horizon-client-render/src/title_edition/cubiq_full_logo.rgba"
+shutil.copy("native/assets/cubiq_full_logo.rgba", logo_dst)
 atlas_rs = root / "crates/horizon-client-render/src/hud/atlas.rs"
 at_text = atlas_rs.read_text(encoding="utf-8")
 old_ed_block = '''        let extras_enabled =
@@ -179,25 +179,86 @@ old_ed_block = '''        let extras_enabled =
         } else {
             None
         };'''
-new_ed_block = '''        let cubiq_edition_rgba = include_bytes!("../title_edition/cubiq_edition.rgba");
+new_ed_block = '''        let cubiq_logo_rgba = include_bytes!("../title_edition/cubiq_full_logo.rgba");
+        if let Some(logo) = images.iter_mut().find(|i| i.0 == "gui/title/minecraft") {
+            logo.1 = 512;
+            logo.2 = 128;
+            logo.3 = cubiq_logo_rgba.to_vec();
+        } else {
+            images.push(("gui/title/minecraft".into(), 512, 128, cubiq_logo_rgba.to_vec()));
+        }
         if let Some(edition) = images
             .iter_mut()
             .find(|i| i.0 == crate::title_edition::SPRITE)
         {
-            edition.1 = crate::title_edition::WIDTH as u32;
-            edition.2 = crate::title_edition::HEIGHT as u32;
-            edition.3 = cubiq_edition_rgba.to_vec();
-        } else {
-            images.push((
-                crate::title_edition::SPRITE.into(),
-                crate::title_edition::WIDTH as u32,
-                crate::title_edition::HEIGHT as u32,
-                cubiq_edition_rgba.to_vec(),
-            ));
+            edition.1 = 4;
+            edition.2 = 4;
+            edition.3 = vec![0u8; 64];
         }
         let edition_palette: Option<crate::title_edition::Palette> = None;'''
 assert at_text.count(old_ed_block) == 1
 atlas_rs.write_text(at_text.replace(old_ed_block, new_ed_block, 1), encoding="utf-8")
+
+logo_rs = root / "crates/horizon-client/src/title/logo.rs"
+lr_text = logo_rs.read_text(encoding="utf-8")
+old_lr = '''pub(super) fn draw_minecraft_logo(atlas: &HudAtlas, batch: &mut HudBatch, w: f32) {
+    batch.texture_blit(
+        atlas,
+        "gui/title/minecraft",
+        [(w / 2.0).floor() - 128.0, 30.0, 256.0, 44.0],
+        [0.0; 2],
+        [256.0, 64.0],
+    );
+}
+
+pub(super) fn draw_static_edition(atlas: &HudAtlas, batch: &mut HudBatch, rect: [f32; 4]) {
+    // The edition banner is generated in the atlas for Horizon's branding.
+    batch.sprite_region(atlas, crate::title_edition::SPRITE, rect, 128.0, 16.0);
+}'''
+new_lr = '''pub(super) fn draw_minecraft_logo(atlas: &HudAtlas, batch: &mut HudBatch, w: f32) {
+    batch.texture_blit(
+        atlas,
+        "gui/title/minecraft",
+        [(w / 2.0).floor() - 128.0, 22.0, 256.0, 64.0],
+        [0.0; 2],
+        [256.0, 64.0],
+    );
+}
+
+pub(super) fn draw_static_edition(_atlas: &HudAtlas, _batch: &mut HudBatch, _rect: [f32; 4]) {
+    // Cubiq Edition banner is baked directly into gui/title/minecraft (512x128).
+}'''
+assert lr_text.count(old_lr) == 1
+logo_rs.write_text(lr_text.replace(old_lr, new_lr, 1), encoding="utf-8")
+
+win_rs = root / "crates/horizon-client/src/win_screen.rs"
+wr_text = win_rs.read_text(encoding="utf-8")
+old_wr = '''        // LogoRenderer(false) at full alpha.
+        let edition_x = (w / 2.0).floor() - 64.0;
+        batch.sprite_region(
+            atlas,
+            "gui/title/minecraft",
+            [logo_x, logo_y + y_offs, 256.0, 44.0],
+            256.0,
+            64.0,
+        );
+        batch.sprite_region(
+            atlas,
+            crate::title_edition::SPRITE,
+            [edition_x, logo_y + 44.0 - 7.0 + y_offs, 128.0, 14.0],
+            128.0,
+            16.0,
+        );'''
+new_wr = '''        // LogoRenderer(false) at full alpha with Cubiq Edition full logo.
+        batch.sprite_region(
+            atlas,
+            "gui/title/minecraft",
+            [logo_x, logo_y + y_offs, 256.0, 64.0],
+            256.0,
+            64.0,
+        );'''
+assert wr_text.count(old_wr) == 1
+win_rs.write_text(wr_text.replace(old_wr, new_wr, 1), encoding="utf-8")
 
 # Rebrand user-visible Horizon labels in en_us.json to Cubiq Edition (keep URLs/commands/keys intact).
 lang_path = root / "crates/horizon-client/assets/horizon/lang/en_us.json"

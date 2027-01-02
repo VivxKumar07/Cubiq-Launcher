@@ -6,6 +6,10 @@ use winit::platform::android::activity::AndroidApp;
 #[no_mangle]
 fn android_main(app: AndroidApp) {
     let Some(files) = app.internal_data_path() else { return };
+    let err_path = files.join("android-error.txt");
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = std::fs::write(&err_path, format!("26.4.1 panic: {info}"));
+    }));
     winit::cubiq::ACTIVE.store(std::env::var_os("CUBIQ_OVERLAY").is_some(), std::sync::atomic::Ordering::Relaxed);
     let home = files.join("app_data/26.4.1");
     if std::fs::create_dir_all(&home).and_then(|_| std::env::set_current_dir(&home)).is_err() {

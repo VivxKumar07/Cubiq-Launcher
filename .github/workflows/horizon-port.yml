@@ -4,7 +4,7 @@ on:
     branches: [port/horizon-26.4.1]
     paths: ['native/**', '.github/workflows/horizon-port.yml']
 permissions:
-  contents: read
+  contents: write
 jobs:
   native:
     runs-on: ubuntu-24.04
@@ -95,6 +95,14 @@ jobs:
             libhorizon_android.so
             exports.txt
             SHA256SUMS
+      - name: Publish libhorizon_android.so to prerelease cubiq-horizon-26.4.1-v1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view cubiq-horizon-26.4.1-v1 > /dev/null 2>&1; then
+            gh release create cubiq-horizon-26.4.1-v1 --prerelease --title "Cubiq Horizon 26.4.1 Engine (arm64-v8a)" --notes "Optimized arm64-v8a libhorizon_android.so with Cubiq branding."
+          fi
+          gh release upload cubiq-horizon-26.4.1-v1 libhorizon_android.so SHA256SUMS --clobber
       - name: Package isolated NativeActivity smoke test
         run: bash native/probe.sh
       - uses: actions/upload-artifact@v4
