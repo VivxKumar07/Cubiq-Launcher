@@ -384,13 +384,27 @@ def patch_cubiq_branding(root: Path, assets_dir: Path) -> None:
     old_boot_1 = """pub fn draw_boot(atlas: &HudAtlas, batch: &mut HudBatch, logs: &[String]) {
     // Pure black under everything: the frame's panorama (the title artwork
     // once the bundle is in) must not leak through.
-    batch.fill_target(atlas, color::hex(0x000000, 255));
+    batch.fill(
+        atlas,
+        0.0,
+        0.0,
+        batch.width,
+        batch.height,
+        color::hex(0x000000, 255),
+    );
     wordmark(atlas, batch);
     draw_boot_log(atlas, batch, logs);
 }"""
     new_boot_1 = """pub fn draw_boot(atlas: &HudAtlas, batch: &mut HudBatch, _logs: &[String]) {
     // Clean Cubiq dark backdrop; Cubiq's native loading animation Dialog renders on top.
-    batch.fill_target(atlas, color::hex(0x121318, 255));
+    batch.fill(
+        atlas,
+        0.0,
+        0.0,
+        batch.width,
+        batch.height,
+        color::hex(0x121318, 255),
+    );
 }"""
     replace_exact(p_ui_theme, old_boot_1, new_boot_1, "ui_theme::draw_boot -> clean Cubiq backdrop")
 
